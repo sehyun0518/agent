@@ -14,8 +14,15 @@ steps:
     capability: specification
     trigger: automatic
     dependsOn: [requirements]
-    expect:
-      - { evidence: completeness-check, status: passed, from: requirements }
+    # 슬롯이 찼는가(completeness-check)와 묻지 않고 채운 값을 사용자가 확인했는가
+    # (inference-confirmation)를 둘 다 본다. 미확인을 뜻하는 값은 없다 (ADR-0048).
+    expectAnyOf:
+      - conditions:
+          - { evidence: completeness-check, status: passed, from: requirements }
+          - { evidence: inference-confirmation, status: none, from: requirements }
+      - conditions:
+          - { evidence: completeness-check, status: passed, from: requirements }
+          - { evidence: inference-confirmation, status: confirmed, from: requirements }
     produces: [specification.contract, specification.testids, specification.test-plan, specification.completed]
 
   # unit — 동작 변경 작업에서 생략할 수 없다.

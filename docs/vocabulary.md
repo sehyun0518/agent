@@ -86,6 +86,7 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | 토큰 | 담는 것 | 허용 status |
 |---|---|---|
 | `completeness-check` | 완결성 게이트 판정 (어느 슬롯이 왜 미달인지 포함) | `passed` · `failed` |
+| `inference-confirmation` | 에이전트가 묻지 않고 채운 항목을 사용자가 확인했는가. 미확인을 뜻하는 값이 없다 — 남아 있으면 이 증거를 남길 수 없다 (ADR-0048) | `none` · `confirmed` |
 | `changed-files` | 이 단계가 만든/고친 파일 목록 | `recorded` |
 | `contract-diff` | 계약이 이전 고정본에서 어떻게 달라졌는지 | `recorded` · `violated` |
 | `contract-deviation` | 하류가 계약의 모호·모순을 만나 내린 잠정 선택과 그 근거 | `recorded` |

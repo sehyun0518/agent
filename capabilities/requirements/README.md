@@ -29,6 +29,7 @@ Requirements는 표준 변경과 버그 수정 흐름의 시작점입니다. 이
 | 출력 | `requirements.spec` | 요구사항 스키마를 만족하는 문서를 생성합니다. |
 | 완료 신호 | `requirements.completed` | 완결성 검사를 통과했음을 알립니다. |
 | 증거 | `completeness-check` | 필수 슬롯과 수용 기준의 완결 여부를 기록합니다. |
+| 증거 | `inference-confirmation` | 묻지 않고 채운 항목을 사용자가 확인했는지 기록합니다. |
 
 ## 실행 단위
 
@@ -38,7 +39,8 @@ Requirements는 표준 변경과 버그 수정 흐름의 시작점입니다. 이
 
 ## 완료와 실패
 
-`completeness-check: passed`가 기록되어야 레이어를 완료합니다. 완결성 hook은 필수 슬롯
+`completeness-check: passed`와 `inference-confirmation`(`none` 또는 `confirmed`)이 기록되어야
+레이어를 완료합니다. 완결성 hook은 필수 슬롯
 6개, 수용 기준 2개 이상, 미확인 추론 0개를 검사합니다.
 
 | 상황 | 처리 방식 |

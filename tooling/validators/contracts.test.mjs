@@ -3072,3 +3072,54 @@ test('하네스 경로도 플랫폼과 무관하게 슬래시다', () => {
   const winRelative = () => '.agent-harness\\harness'
   assert.equal(harnessPathFrom('/r', '/r/.agent-harness/harness', winRelative), '.agent-harness/harness')
 })
+
+// ---------------------------------------------------------------- 추론 확인 (ADR-0048)
+// 완결성 검사는 89번 통과하고 한 번도 실패하지 않았다. 미확인 추론을 비고에 적으면
+// 통과하는 절이 있었다. 그 절이 돌아오거나, 미확인을 뜻하는 값이 생기면 문이 다시 열린다.
+{
+  const { readFileSync } = await import('node:fs')
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+
+  test('미확인 추론을 뜻하는 status가 없다', () => {
+    const { evidence } = JSON.parse(read('packages/manifest-contracts/vocabulary.json'))
+    assert.deepEqual(evidence['inference-confirmation'].statuses, ['none', 'confirmed'])
+  })
+
+  test('요구사항 단계는 추론 확인 증거 없이 끝나지 않는다', () => {
+    const capability = parseYaml(read('capabilities/requirements/capability.yaml'))
+    assert.ok(capability.completion.requiresEvidence.includes('inference-confirmation'))
+    assert.ok(capability.evidence.some((e) => e.kind === 'inference-confirmation' && e.required))
+  })
+
+  test('change · bugfix의 specification은 추론 확인을 전이 조건으로 본다', () => {
+    for (const name of ['change', 'bugfix']) {
+      const step = parseYaml(read(`workflows/${name}.yaml`)).steps.find((s) => s.id === 'specification')
+      assert.equal(step.expect, undefined, `${name}: expect만으로는 추론 확인을 못 본다`)
+      const statuses = []
+      for (const { conditions } of step.expectAnyOf) {
+        assert.ok(
+          conditions.some((c) => c.evidence === 'completeness-check' && c.status === 'passed'),
+          `${name}: 완결성 검사를 보지 않는 분기가 있다`,
+        )
+        const confirmation = conditions.find((c) => c.evidence === 'inference-confirmation')
+        assert.ok(confirmation, `${name}: 추론 확인을 보지 않는 분기가 있다`)
+        assert.equal(confirmation.from, 'requirements')
+        statuses.push(confirmation.status)
+      }
+      assert.deepEqual(statuses.sort(), ['confirmed', 'none'])
+    }
+  })
+
+  // 단일 출처와 그것을 요약하는 문서가 갈라져 있었다. 실행은 문구를 따랐다.
+  test('비고에 적으면 통과한다는 절이 어디에도 없다', () => {
+    for (const path of [
+      'packages/boundary-contracts/requirements-spec/SKILL.md',
+      'capabilities/requirements/hooks/completeness-gate.md',
+      'capabilities/requirements/agents/discussion.md',
+    ]) {
+      const text = read(path)
+      assert.doesNotMatch(text, /확인을 받았거나/, path)
+      assert.doesNotMatch(text, /확인됐거나/, path)
+    }
+  })
+}
