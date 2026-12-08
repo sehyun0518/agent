@@ -16,7 +16,7 @@ criteria:
   - id: no-design-tokens
     weight: blocking
     check: 디자인 토큰을 정의하지 않았다.
-    why: 토큰은 도메인 프로파일의 소유다. 계약과 토큰이 섞이면 프로파일 교체가 불가능해진다.
+    why: 토큰은 팩 목록의 소유다. 계약과 토큰이 섞이면 프로파일 교체가 불가능해진다.
 
   - id: no-placeholders
     weight: blocking

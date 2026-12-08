@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// capabilities/ + profiles/ + packages/orchestrator/ 를 단일 출처로 플랫폼 미러를 생성한다.
+// capabilities/ + packs/ + packages/orchestrator/ 를 단일 출처로 플랫폼 미러를 생성한다.
 //
 //   node tooling/generators/generate.mjs           미러를 쓴다
 //   node tooling/generators/generate.mjs --check   쓰지 않고 드리프트만 보고한다 (CI 게이트)
@@ -15,7 +15,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { renderCodexMcp, mergeCodexMcp } from './mcp.mjs'
 import { renderCodexAgentConfig } from './codex-agent.mjs'
 import { applyPacks, findPackProblems, describePackProblem, chosenPacks, packIds } from '../validators/profile-packs.mjs'
-import { readPackCatalog } from '../validators/pack-catalog.mjs'
+import { readPackCatalog, baseProfile, packCatalogDir, PACK_CATALOG_DIR, PACK_CATALOG_FILE } from '../validators/pack-catalog.mjs'
 import {
   buildSettings,
   findPermissionMismatches,
@@ -66,6 +66,7 @@ if (INTO && !statSync(INTO).isDirectory()) {
 // 소비 저장소의 프로파일. 팩을 고르는 자리다 (ADR-0051). 없거나 깨졌으면 팩 없이 낸다 —
 // 프로파일 자체의 검증은 이 명령의 일이 아니다.
 const MANIFEST_DIR_PROFILE = '.agent-harness/profile.yaml'
+const CATALOG_LABEL = `${PACK_CATALOG_DIR}/${PACK_CATALOG_FILE}`
 function readConsumerProfile() {
   if (!INTO) return null
   const path = join(INTO, MANIFEST_DIR_PROFILE)
@@ -207,18 +208,17 @@ function collectSources() {
     })
   }
 
-  for (const id of listDirs(join(ROOT, 'profiles'))) {
-    const dir = join(ROOT, 'profiles', id)
-    const profilePath = join(dir, 'profile.yaml')
-    if (!existsSync(profilePath)) continue
-    const rawProfile = parseYaml(readFileSync(profilePath, 'utf8'))
-    if (!isDocument(rawProfile)) {
-      errors.push(`profiles/${id}/profile.yaml: 파싱 결과가 객체가 아니다. 빈 파일이거나 문법이 깨졌다.`)
-      continue
-    }
-    const catalog = readPackCatalog(profilePath)
-    if (catalog) catalogs.push({ profile: rawProfile, catalog })
-    const profile = applyPacks(rawProfile, catalog, PACKS)
+  // 하네스 쪽 선언은 팩 목록 하나다. 그 `base`에 고른 팩을 더한다 (ADR-0059).
+  const catalog = readPackCatalog(ROOT)
+  const rawProfile = baseProfile(catalog)
+  if (existsSync(join(packCatalogDir(ROOT), PACK_CATALOG_FILE)) && !rawProfile) {
+    errors.push(`${CATALOG_LABEL}: 읽지 못했다. 문법이 깨졌거나 namespace가 없다.`)
+  }
+  for (const base of rawProfile ? [rawProfile] : []) {
+    const id = base.id
+    const dir = packCatalogDir(ROOT)
+    catalogs.push({ profile: base, catalog })
+    const profile = applyPacks(base, catalog, PACKS)
     profiles.push(profile)
 
     for (const agent of profile.agents ?? []) {
@@ -235,7 +235,7 @@ function collectSources() {
     for (const skill of profile.skills ?? []) {
       const path = join(dir, skill.path)
       if (!existsSync(path) || !statSync(path).isDirectory() || !existsSync(join(path, 'SKILL.md'))) {
-        errors.push(`profiles/${id}: 스킬 "${skill.id}"는 SKILL.md를 가진 디렉터리여야 한다.`)
+        errors.push(`${CATALOG_LABEL}: 스킬 "${skill.id}"는 SKILL.md를 가진 디렉터리여야 한다.`)
         continue
       }
       skills.set(skill.id, path)
@@ -245,7 +245,7 @@ function collectSources() {
     for (const binding of profile.bindings ?? []) {
       const targets = agents.filter((a) => a.owner === `capability:${binding.capability}`)
       if (targets.length === 0) {
-        errors.push(`profiles/${id}: 바인딩 대상 capability "${binding.capability}"를 찾을 수 없다.`)
+        errors.push(`${CATALOG_LABEL}: 바인딩 대상 capability "${binding.capability}"를 찾을 수 없다.`)
         continue
       }
       for (const target of targets) {
@@ -344,7 +344,7 @@ function sourcePathOf(agent) {
 
 function ownerLabel(agent) {
   if (agent.owner === 'orchestrator') return '조정자 (Capability 아님)'
-  if (agent.profile) return `프로파일 \`${agent.profile}\``
+  if (agent.profile) return `팩 목록(\`${CATALOG_LABEL}\`)`
   return `Capability \`${agent.capability}\``
 }
 
@@ -369,8 +369,8 @@ function renderInsertions(insertions) {
     byProfile.get(profile).push(id)
   }
   const lines = [...byProfile].map(
-    ([profile, ids]) =>
-      `- \`profiles/${profile}/profile.yaml\`의 \`workflowExtensions\` — ` +
+    ([, ids]) =>
+      `- \`${CATALOG_LABEL}\`의 팩이 \`workflowExtensions\`로 끼운다 — ` +
       ids.map((id) => `\`${id}\``).join(' · '),
   )
   return (
@@ -423,7 +423,7 @@ function renderCommand(command) {
   const source =
     command.kind === 'variant'
       ? `capabilities/${command.capability}/capability.yaml`
-      : `profiles/*/profile.yaml`
+      : CATALOG_LABEL
 
   return (
     `---\n${stringifyYaml(front, { lineWidth: 0 })}---\n\n` +
@@ -468,8 +468,8 @@ function renderCodexEntry({ capabilities, workflows, profiles }) {
     `## 단일 출처\n\n` +
     `| 영역 | 위치 |\n|---|---|\n` +
     `| 작업 계약 | \`capabilities/<id>/capability.yaml\` |\n` +
-    `| 역할 본문 | \`capabilities/<id>/agents/\` · \`profiles/<id>/agents/\` |\n` +
-    `| 도메인 바인딩 | \`profiles/<id>/profile.yaml\` |\n` +
+    `| 역할 본문 | \`capabilities/<id>/agents/\` |\n` +
+    `| 팩 목록 · 스킬 | \`${CATALOG_LABEL}\` · \`${PACK_CATALOG_DIR}/skills/\` |\n` +
     `| 조정자 | \`packages/orchestrator/\` |\n` +
     `| 워크플로 | \`workflows/\` |\n` +
     `| 정책 | \`policies/\` |\n` +
@@ -545,7 +545,7 @@ const stepAgents = stepRunners.steps.map((step) => {
     owner: `profile:${step.profile}`,
     capability: null,
     profile: step.profile,
-    dir: join(ROOT, 'profiles', step.profile),
+    dir: packCatalogDir(ROOT),
     file: `${step.path}/SKILL.md`,
     tools: executor.tools,
     readonly: executor.readonly,
@@ -619,7 +619,7 @@ for (const [platform, config] of Object.entries(platforms)) {
       emit(out(config.agentDir, `${agent.id}.md`), renderCodexAgent(agent))
       const manifest = agent.capability
         ? `capabilities/${agent.capability}/capability.yaml`
-        : agent.profile ? `profiles/${agent.profile}/profile.yaml` : 'packages/orchestrator/orchestrator.yaml'
+        : agent.profile ? CATALOG_LABEL : 'packages/orchestrator/orchestrator.yaml'
       emit(out(config.agentDir, `${agent.id}.toml`), renderCodexAgentConfig(agent, {
         source: sourcePathOf(agent), manifest, harnessPath: HARNESS_PATH, serverNames,
       }))
@@ -637,7 +637,7 @@ for (const [platform, config] of Object.entries(platforms)) {
         `- \`skills/\` — \`SKILL.md\` 미러. 규칙 팩은 \`rules/\` 하위까지 그대로 옮긴다.\n` +
         `- \`rules/permissions.rules\` — 승인·금지 명령을 Codex 런타임에 투영한 생성 규칙이다.\n\n` +
         `- \`config.toml\` — MCP 서버 설정. 하네스 관리 블록만 생성하며 나머지 설정은 보존한다.\n\n` +
-        `수정은 \`capabilities/\`·\`profiles/\`·\`packages/orchestrator/\`에서 하고\n` +
+        `수정은 \`capabilities/\`·\`${PACK_CATALOG_DIR}/\`·\`packages/orchestrator/\`에서 하고\n` +
         `\`npm run generate\`를 돌린다. CI가 재생성 결과와 커밋 상태를 대조한다.\n`,
     )
   } else {

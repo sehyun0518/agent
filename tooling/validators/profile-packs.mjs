@@ -1,4 +1,4 @@
-// 팩 목록에서 저장소가 고른 것을 도메인 프로파일에 더한다 (ADR-0051).
+// 팩 목록에서 저장소가 고른 것을 팩 목록에 더한다 (ADR-0051).
 //
 // 프론트엔드 프로파일 하나에 웹 · React Native · Lynx의 규칙 팩과 도구가 함께 있었고
 // 전부 주입됐다. Lynx 저장소의 역할에 웹 브라우저 도구가 붙고, E2E 계층의 기본값이 웹
@@ -89,7 +89,7 @@ export function expandPacks(catalog, ids) {
 }
 
 /**
- * 팩을 더한 도메인 프로파일. 목록이 없거나 도메인 프로파일이 아니면 그대로 돌려준다.
+ * 팩을 더한 문서 — 팩 목록의 base에서 만든 것이다 (ADR-0059). 목록이 없거나 고른 팩이 아니면 그대로 돌려준다.
  *
  * - 고른 팩과 그것이 `requires`로 기대는 팩의 스킬 · 바인딩 · 역할 도구 · 끼워 넣는 단계 ·
  *   배정표 · 연결표 · 지식 경로를 더한다 (ADR-0058). 목록에 없는 이름은 건너뛴다 — 틀린
@@ -228,7 +228,7 @@ export function findPackProblems({ catalogs = [], profiles = [] }) {
  * - `same-signature` — 두 계층의 라이브러리 집합이 같다. 계층을 도구로 구분할 수 없다.
  * - `both-runner-and-manual` — 팩의 계층이 러너와 수동 절차를 함께 적었다 (ADR-0013).
  *
- * @param {object} profile 도메인 프로파일
+ * @param {object} profile 팩 목록의 base에서 만든 문서
  * @param {object} catalog
  * @returns {Array<{pack: string, layer: string, problem: string, other?: string}>}
  */

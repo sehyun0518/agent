@@ -83,7 +83,7 @@ function commandFor(variant, profiles) {
   for (const kind of ['repository', 'domain']) {
     for (const profile of profiles ?? []) {
       if (profile?.kind !== kind) continue
-      // 빈 객체는 봤다고 세지 않는다 — 도메인 프로파일이 `commands: {}`를 갖고 있다.
+      // 빈 객체는 봤다고 세지 않는다 — 팩 목록의 문서가 `commands: {}`를 가질 수 있다.
       if (Object.keys(profile?.commands ?? {}).length > 0) sawCommands = true
       const found = profile?.commands?.[key]
       if (found?.command) {

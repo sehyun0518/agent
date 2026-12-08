@@ -71,10 +71,10 @@
 | — | `project-design-inspect` → `decide` → `scaffold` | **사람이 명시적으로.** 프로젝트당 한 번 |
 | — | `commit` · `push` · `pr-create` | **사람이 명시적으로** |
 
-**이 표에 없는 단계가 있다.** 프로파일이 `workflowExtensions`로 도메인 단계를 끼운다.
-그 목록은 여기 적지 않는다 — 프로파일이 소유하고 프로파일마다 다르다. 생성된 커맨드
+**이 표에 없는 단계가 있다.** 팩이 `workflowExtensions`로 단계를 끼운다.
+그 목록은 여기 적지 않는다 — 팩이 소유하고 저장소가 고른 팩마다 다르다. 생성된 커맨드
 (`.claude/commands/<workflow>.md`)가 무엇이 몇 개 붙는지 알려주고, 어디에 붙는지는
-`profiles/<id>/profile.yaml`에서 읽는다. 워크플로 파일과 이 표만 따르면 도메인 단계가
+`packs/packs.yaml`에서 읽는다. 워크플로 파일과 이 표만 따르면 팩의 단계가
 통째로 빠지고, 아무것도 그것을 지적하지 않는다.
 
 0단계는 소비 저장소가 `commands.preflight`를 선언했을 때만 있다. 툴체인 같은 흐름 밖
@@ -162,7 +162,7 @@ integration·e2e를 생략하려면 **사유와 승인**이 있어야 한다.
 | 문서 영향 판정이 없음 | `spec` |
 | 키보드·포커스·ARIA | `implementation` (발견은 `accessibility-audit`) |
 
-이 표의 단일 출처는 `routing`이다 — 코어 줄은 `profiles/frontend/profile.yaml`에, 화면 · 프로젝트 설계 줄은 `packs.yaml`의 `ui` · `project-design` 팩에 있다 (ADR-0058).
+이 표의 단일 출처는 `routing`이다 — 코어 줄은 `packs/packs.yaml`의 `base`에, 화면 · 프로젝트 설계 줄은 같은 파일의 `ui` · `project-design` 팩에 있다 (ADR-0058 · ADR-0059).
 
 **재시도는 1회까지.** 같은 브리프로 두 번 실패하면 브리프를 보강하거나 상위로 올린다.
 정책 거부(`policy-denied`)는 재시도 대상이 아니다 — 다시 해도 같은 이유로 거부된다.
@@ -362,9 +362,9 @@ capability·프로파일·게이트를 **호출 시점에** 읽으므로 내용�
 | 역할이 하는 일 | `capabilities/<id>/agents/*.md` | `npm run check` |
 | 도구·모델·권한 | `capabilities/<id>/capability.yaml` | `npm run check` |
 | 선행조건·산출물·증거 | 같은 파일 | `npm run check` |
-| 도메인 지식 (토큰·규칙) | `profiles/<id>/` | `npm run check` |
-| 삽입 단계의 증거·생략 조건 | `profiles/<id>/profile.yaml`의 `workflowExtensions[].insert[]` | `npm run check` |
-| 실행자 이름·단계 구성 | `profiles/<id>/profile.yaml` | `npm run check` |
+| 저장소마다 다른 지식 (토큰·규칙) | `packs/` | `npm run check` |
+| 삽입 단계의 증거·생략 조건 | `packs/packs.yaml`의 팩 `workflowExtensions[].insert[]` | `npm run check` |
+| 실행자 이름·단계 구성 | `packs/packs.yaml`의 `base` · 팩 `roster` | `npm run check` |
 | 작업 순서 | `workflows/*.yaml` | `npm run check` |
 | 금지 규칙 | `policies/` | `npm run check` |
 | 검증기 규칙 | `tooling/validators/` + `policy-enforcement.mjs` 레지스트리 | `npm run check` |
@@ -372,7 +372,7 @@ capability·프로파일·게이트를 **호출 시점에** 읽으므로 내용�
 | 새 토큰 | `docs/vocabulary.md` **+** `vocabulary.json` | `npm run check` |
 | 승인의 명령 패턴 | `tooling/generators/permissions.json` | `npm run generate` |
 | 플랫폼 모델 이름 | `tooling/generators/platforms.json` | `npm run generate` |
-| 벤더링 팩을 새로 받음 | `profiles/<id>/skills/<pack>/` | `npm run vendor:record` **+** 그 diff를 리뷰 |
+| 벤더링 팩을 새로 받음 | `packs/skills/<pack>/` | `npm run vendor:record` **+** 그 diff를 리뷰 |
 
 **새 검증기 규칙은 순수 함수로 쓴다.** `validate.mjs`에 인라인으로 쓰면
 `contracts.test.mjs`가 닿지 못해 **그 통제의 회귀가 없다** — 통제는 있는데 그것이 나중에
@@ -392,9 +392,9 @@ capability·프로파일·게이트를 **호출 시점에** 읽으므로 내용�
 | 답 | 위치 |
 |---|---|
 | 예 | `capabilities/` |
-| 아니오 | `profiles/frontend/` |
+| 아니오 | `packs/` |
 
-React 규칙 → 아니오 → 프로파일. 테스트 실행 → 예 → Capability.
+React 규칙 → 아니오 → 팩. 테스트 실행 → 예 → Capability.
 디자인 토큰 → 아니오 → 프로파일. 계약 고정 → 예 → Capability.
 
 판단이 애매하면 **프로파일에 넣는다.** 나중에 Capability로 올리는 건 쉽고,
@@ -533,7 +533,7 @@ git status             # 미러가 손으로 고쳐지지 않았는지
 - `policies/README.md`의 ⏳ 항목이 아직도 강제되지 않는가 → ADR-0002 조건 재검토
 - `docs/vocabulary.md`에 아무도 안 쓰는 토큰이 쌓이지 않았는가
 - 에이전트 `description`이 길어지지 않았는가 (세션마다 로드되는 유일한 부분)
-- `profiles/`가 하나뿐인가 → 하나면 "도메인 무관"은 아직 검증되지 않은 주장이다
+- 팩 목록의 `base`가 늘지 않았는가 → 어느 저장소에나 붙는 것만 있어야 한다 (ADR-0059)
 
 ---
 

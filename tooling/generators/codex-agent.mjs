@@ -7,13 +7,13 @@ export function renderCodexAgentConfig(agent, { source, manifest, harnessPath = 
   const instructions = [
     `역할 원본 ${prefix}${source}를 읽고 따른다.`,
     `작업 계약과 권한은 ${prefix}${manifest}에서 읽는다. 호출된 변형과 파일 경계를 지킨다.`,
-    `프로젝트 상수는 ${prefix}AGENT.md, 도메인 바인딩과 knowledge 경로는 ${prefix}profiles/*/profile.yaml을 따른다.`,
+    `프로젝트 상수는 ${prefix}AGENT.md, 팩이 주는 바인딩과 knowledge 경로는 ${prefix}packs/packs.yaml을 따른다.`,
     ...skills.map((skill) => `필요한 경우 .codex/skills/${skill}/SKILL.md를 읽는다. 택일 규칙 팩은 타깃에 맞는 것만 적용한다.`),
     'MCP가 연결되지 않았거나 인증이 필요하면 부모에게 서버 이름과 오류를 보고한다. 연결 성공을 추측하지 않는다.',
     'MCP 연결이 계약 밖 원격 변경을 허용하지 않는다. 인증 비밀은 출력하거나 저장소에 기록하지 않는다.',
   ].join('\n')
   const lines = [
-    '# 생성물: capabilities/ · profiles/ · packages/orchestrator/를 고치고 npm run generate를 실행한다.',
+    '# 생성물: capabilities/ · packs/ · packages/orchestrator/를 고치고 npm run generate를 실행한다.',
     `name = ${JSON.stringify(agent.id)}`,
     `description = ${JSON.stringify(agent.description)}`,
     `developer_instructions = ${JSON.stringify(instructions)}`,

@@ -146,7 +146,7 @@ green 단계는 넘어가고, red 단계가 같은 실행의 결과를 `test.<la
 ## 4. 프로파일 확장 예시
 
 ```yaml
-# profiles/frontend/profile.yaml → namespace: frontend
+# packs/packs.yaml → namespace: frontend
 frontend:a11y.audited              # 접근성 점검 완료 신호
 frontend:a11y.axe-result           # axe 실행 결과 증거
 frontend:visual.snapshot-result    # 비주얼 스냅샷 증거

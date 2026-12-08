@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-harness/schemas/profile.schema.json",
   "title": "Profile",
-  "description": "Capability에 도메인/저장소 특화 요소를 바인딩한다. kind:domain은 이 저장소의 profiles/<id>/profile.yaml, kind:repository는 소비 저장소의 .agent-harness/profile.yaml이 쓴다. 프로파일은 권한을 좁힐 수만 있고 넓힐 수 없다.",
+  "description": "Capability에 도메인/저장소 특화 요소를 바인딩한다. 소비 저장소의 .agent-harness/profile.yaml이 쓴다. 하네스 쪽 선언은 팩 목록(packs/packs.yaml)이고, 그 팩과 base가 이 계약의 속성 모양을 빌린다 (ADR-0059). 프로파일은 권한을 좁힐 수만 있고 넓힐 수 없다.",
   "type": "object",
   "required": [
     "schemaVersion",
@@ -22,10 +22,9 @@
     },
     "kind": {
       "enum": [
-        "domain",
         "repository"
       ],
-      "description": "domain은 공용 하네스가 소유하는 도메인 바인딩(예: frontend). repository는 소비 저장소가 소유하는 로컬 설정."
+      "description": "소비 저장소가 소유하는 로컬 설정. 전에는 domain도 있었다 — 하네스가 두던 도메인 프로파일 파일이 사라져 값이 하나 남았다 (ADR-0059)."
     },
     "namespace": {
       "type": "string",
@@ -640,7 +639,7 @@
         "type": "string",
         "pattern": "^[a-z][a-z0-9-]*$"
       },
-      "description": "repository 프로파일이 쓰는 팩. 도메인 프로파일 옆 packs.yaml(팩 목록)에 있는 이름이어야 한다. 적은 팩의 규칙 팩 · 도구 · 테스트 계층만 받는다. 여러 개를 적을 수 있다 (ADR-0051)."
+      "description": "repository 프로파일이 쓰는 팩. 팩 목록(packs/packs.yaml)에 있는 이름이어야 한다. 적은 팩의 규칙 팩 · 도구 · 테스트 계층만 받는다. 여러 개를 적을 수 있다 (ADR-0051)."
     }
   },
   "$defs": {
@@ -737,7 +736,7 @@
       }
     },
     {
-      "$comment": "팩을 고르는 것은 저장소다. 도메인 프로파일은 고르지 않는다.",
+      "$comment": "팩을 고르는 것은 저장소다. 팩 목록은 고르지 않는다.",
       "if": {
         "properties": {
           "kind": {

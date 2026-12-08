@@ -13,7 +13,7 @@ import addFormats from 'ajv-formats'
 import { parse as parseYaml } from 'yaml'
 import { librarySignature, findTestLayerConflicts } from './profile-testing.mjs'
 import { applyPacks, findPackProblems, findPackLayerProblems, describePackProblem, chosenPacks } from './profile-packs.mjs'
-import { readPackCatalog, packCatalogPath } from './pack-catalog.mjs'
+import { readPackCatalog, packCatalogPath, baseProfile } from './pack-catalog.mjs'
 import { createWorkflowGraph } from './workflow-graph.mjs'
 import { resolveRunners, findUnresolvedRunners, findDuplicateInserts } from './profile-roster.mjs'
 import { findDocumentationBypass } from './documentation-gate.mjs'
@@ -163,8 +163,18 @@ function consumerProfileArgs() {
   return paths
 }
 
+// 팩 목록은 하네스에 하나다. 도메인 프로파일 파일은 없다 — 전에 그것을 읽던 자리는
+// 목록의 `base`를 읽는다 (ADR-0059). 아래 검사들이 경로로 문서를 찾으므로 목록의 경로를
+// 그 문서의 경로로 쓴다.
+const CATALOG_PATH = packCatalogPath(ROOT)
+const CATALOG = existsSync(CATALOG_PATH) ? readPackCatalog(ROOT) : null
+/** 프로파일 문서. 목록의 경로면 `base`를, 아니면 그 파일을 읽는다. */
+const readProfile = (path) => (path === CATALOG_PATH ? baseProfile(CATALOG) : readYaml(path))
+/** 그 문서에 더해지는 팩 목록. 저장소 프로파일에는 없다. */
+const catalogFor = (path) => (path === CATALOG_PATH ? CATALOG : null)
+
 function collectProfilePaths() {
-  const paths = walk(join(ROOT, 'profiles'), (p) => basename(p) === 'profile.yaml')
+  const paths = baseProfile(CATALOG) ? [CATALOG_PATH] : []
   const consumer = join(ROOT, 'examples', 'consumer-repo', '.agent-harness', 'profile.yaml')
   if (existsSync(consumer)) paths.push(consumer)
   for (const path of consumerProfileArgs()) {
@@ -181,9 +191,7 @@ function collectProfilePaths() {
 
 const PROFILE_PATHS = collectProfilePaths()
 
-/** 도메인 프로파일 옆의 팩 목록 (ADR-0051). */
-const PACK_CATALOG_PATHS = PROFILE_PATHS.map(packCatalogPath).filter((p) => existsSync(p))
-const PACK_CATALOGS = PROFILE_PATHS.map((p) => ({ profile: readYaml(p), catalog: readPackCatalog(p) }))
+const PACK_CATALOGS = PROFILE_PATHS.map((p) => ({ profile: readProfile(p), catalog: catalogFor(p) }))
   .filter(({ profile, catalog }) => profile && catalog)
 
 /**
@@ -192,14 +200,14 @@ const PACK_CATALOGS = PROFILE_PATHS.map((p) => ({ profile: readYaml(p), catalog:
  */
 function domainsFor(consumer) {
   const chosen = chosenPacks([consumer]) ?? []
-  return PROFILE_PATHS.map((p) => applyPacks(readYaml(p), readPackCatalog(p), chosen)).filter(Boolean)
+  return PROFILE_PATHS.map((p) => applyPacks(readProfile(p), catalogFor(p), chosen)).filter(Boolean)
 }
 
 /** 프로파일이 선언한 네임스페이스. 확장 토큰의 접두사는 여기 등록돼 있어야 한다. */
 function collectNamespaces() {
   const namespaces = new Set()
   for (const path of PROFILE_PATHS) {
-    const doc = readYaml(path)
+    const doc = readProfile(path)
     if (doc?.namespace) namespaces.add(doc.namespace)
   }
   return namespaces
@@ -442,10 +450,10 @@ function resolveSkill(ref) {
   if (ref.includes(':')) {
     const [namespace, name] = ref.split(':')
     for (const path of PROFILE_PATHS) {
-      const profile = readYaml(path)
+      const profile = readProfile(path)
       if (profile?.namespace !== namespace) continue
       // 팩의 스킬도 같은 네임스페이스로 가리킨다 (ADR-0051).
-      const entry = (applyPacks(profile, readPackCatalog(path), 'all').skills ?? []).find((s) => s.id === name)
+      const entry = (applyPacks(profile, catalogFor(path), 'all').skills ?? []).find((s) => s.id === name)
       if (entry && existsSync(join(dirname(path), entry.path, 'SKILL.md'))) return true
     }
     return false
@@ -933,7 +941,7 @@ function checkProfilePermissions(file, raw) {
   }
   // 나머지 검사는 목록의 팩을 전부 더한 모양에 건다 — 어느 팩의 바인딩도 권한 상한과
   // 주입 축 검사를 빠져나가지 못한다. 팩의 테스트 계층은 팩마다 따로 본다.
-  const doc = applyPacks(raw, readPackCatalog(file), 'all')
+  const doc = applyPacks(raw, catalogFor(file), 'all')
 
   checkWorkflowExtensions(file, doc)
 
@@ -1071,7 +1079,9 @@ function checkProfilePermissions(file, raw) {
 // ---------------------------------------------------------------- 팩 목록 (ADR-0051)
 
 function checkPackCatalog(file, catalog) {
-  const profile = readYaml(join(dirname(file), 'profile.yaml'))
+  const profile = baseProfile(catalog)
+  // `base`는 전에 고른 팩이 받던 검사를 그대로 받는다 — 팩을 전부 더한 모양으로.
+  checkProfilePermissions(file, profile)
   for (const problem of findPackProblems({ catalogs: [{ profile, catalog }] })) {
     fail(file, describePackProblem(problem))
   }
@@ -1132,8 +1142,8 @@ const POLICY_PATHS = walk(join(ROOT, 'policies'), (p) => p.endsWith('.yaml'))
 const targets = [
   ...walk(join(ROOT, 'capabilities'), (p) => basename(p) === 'capability.yaml')
     .map((p) => [p, 'capability', checkCapabilityTokens]),
-  ...PROFILE_PATHS.map((p) => [p, 'profile', checkProfilePermissions]),
-  ...PACK_CATALOG_PATHS.map((p) => [p, 'packs', checkPackCatalog]),
+  ...PROFILE_PATHS.filter((p) => p !== CATALOG_PATH).map((p) => [p, 'profile', checkProfilePermissions]),
+  ...(existsSync(CATALOG_PATH) ? [[CATALOG_PATH, 'packs', checkPackCatalog]] : []),
   ...walk(join(ROOT, 'workflows'), (p) => p.endsWith('.yaml'))
     .map((p) => [p, 'workflow', checkWorkflowTokens]),
   ...POLICY_PATHS.map((p) => [p, 'policy', checkPolicyEnforcement]),
@@ -1222,7 +1232,7 @@ for (const { command, script } of findMissingToolScripts(
 
 // 프로파일이 없는 이벤트를 매핑하면 차원 하나를 통째로 잃고, 그 사실이 어디서도 안 보인다.
 const PROFILE_DOCS = new Map(
-  PROFILE_PATHS.map((path) => [relative(ROOT, path), readYaml(path)]).filter(([, doc]) => doc),
+  PROFILE_PATHS.map((path) => [relative(ROOT, path), readProfile(path)]).filter(([, doc]) => doc),
 )
 //
 // 코어 목록이 비면 모든 매핑이 틀린 것이 되어 오탐이 쏟아진다. 목록이 있을 때만
