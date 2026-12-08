@@ -156,7 +156,7 @@ integration·e2e를 생략하려면 **사유와 승인**이 있어야 한다.
 | 토큰 부재·대비 부족 | `design` |
 | 테스트가 돌지 않음·red rejected | `tester` |
 | 마크업·렌더 상태 | `implementation` |
-| 데이터 페칭·상태 로직 | `state-data` |
+| 데이터 페칭·상태 로직 | `implementation` |
 | 커버리지 누락 | `tester` |
 | 문서 누락·설명과 계약 불일치 | `documentation` |
 | 문서 영향 판정이 없음 | `spec` |

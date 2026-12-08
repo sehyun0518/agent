@@ -7,6 +7,7 @@ skills:
   - lynx-api-docs
   - lynx-typescript
   - rspeedy-bundle-size
+  - data-layer
   - react-best-practice
   - react-native-skills
   - reactlynx-best-practices
