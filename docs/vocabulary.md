@@ -145,7 +145,7 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 
 ```yaml
 # profiles/frontend/profile.yaml → namespace: frontend
-frontend:design.tokens-frozen      # 디자인 토큰 고정 신호
+frontend:a11y.audited              # 접근성 점검 완료 신호
 frontend:a11y.axe-result           # axe 실행 결과 증거
 frontend:visual.snapshot-result    # 비주얼 스냅샷 증거
 ```
