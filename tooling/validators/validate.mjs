@@ -12,6 +12,8 @@ import Ajv from 'ajv/dist/2020.js' // 스키마가 draft 2020-12를 쓴다
 import addFormats from 'ajv-formats'
 import { parse as parseYaml } from 'yaml'
 import { librarySignature, findTestLayerConflicts } from './profile-testing.mjs'
+import { applyPacks, findPackProblems, findPackLayerProblems, describePackProblem, chosenPacks } from './profile-packs.mjs'
+import { readPackCatalog, packCatalogPath } from './pack-catalog.mjs'
 import { createWorkflowGraph } from './workflow-graph.mjs'
 import { resolveRunners, findUnresolvedRunners, findDuplicateInserts } from './profile-roster.mjs'
 import { findDocumentationBypass } from './documentation-gate.mjs'
@@ -118,6 +120,8 @@ addFormats(ajv)
 const schemas = {
   capability: ajv.compile(readJson(join(SCHEMA_DIR, 'capability.schema.json'))),
   profile: ajv.compile(readJson(join(SCHEMA_DIR, 'profile.schema.json'))),
+  // profile 스키마를 $ref로 가리킨다. 그 뒤에 컴파일해야 한다.
+  packs: ajv.compile(readJson(join(SCHEMA_DIR, 'packs.schema.json'))),
   workflow: ajv.compile(readJson(join(SCHEMA_DIR, 'workflow.schema.json'))),
   policy: ajv.compile(readJson(join(POLICY_SCHEMA_DIR, 'policy.schema.json'))),
   orchestrator: ajv.compile(readJson(join(SCHEMA_DIR, 'orchestrator.schema.json'))),
@@ -177,8 +181,19 @@ function collectProfilePaths() {
 
 const PROFILE_PATHS = collectProfilePaths()
 
-/** 도메인 제안을 고를 때 쓰는 후보. 어느 도메인인지는 정하지 않고 전부 보여준다. */
-const PROFILE_DOCS_ALL = PROFILE_PATHS.map((p) => readYaml(p)).filter(Boolean)
+/** 도메인 프로파일 옆의 팩 목록 (ADR-0051). */
+const PACK_CATALOG_PATHS = PROFILE_PATHS.map(packCatalogPath).filter((p) => existsSync(p))
+const PACK_CATALOGS = PROFILE_PATHS.map((p) => ({ profile: readYaml(p), catalog: readPackCatalog(p) }))
+  .filter(({ profile, catalog }) => profile && catalog)
+
+/**
+ * 도메인 제안을 고를 때 쓰는 후보. 어느 도메인인지는 정하지 않고 전부 보여준다.
+ * 저장소가 고른 팩을 더한 모양이다 — 계층 규약은 팩에 있다 (ADR-0051).
+ */
+function domainsFor(consumer) {
+  const chosen = chosenPacks([consumer]) ?? []
+  return PROFILE_PATHS.map((p) => applyPacks(readYaml(p), readPackCatalog(p), chosen)).filter(Boolean)
+}
 
 /** 프로파일이 선언한 네임스페이스. 확장 토큰의 접두사는 여기 등록돼 있어야 한다. */
 function collectNamespaces() {
@@ -429,7 +444,8 @@ function resolveSkill(ref) {
     for (const path of PROFILE_PATHS) {
       const profile = readYaml(path)
       if (profile?.namespace !== namespace) continue
-      const entry = (profile.skills ?? []).find((s) => s.id === name)
+      // 팩의 스킬도 같은 네임스페이스로 가리킨다 (ADR-0051).
+      const entry = (applyPacks(profile, readPackCatalog(path), 'all').skills ?? []).find((s) => s.id === name)
       if (entry && existsSync(join(dirname(path), entry.path, 'SKILL.md'))) return true
     }
     return false
@@ -907,7 +923,15 @@ function checkWorkflowExtensions(file, doc) {
 /**
  * 프로파일 권한은 좁힐 수만 있다. 넓히면 저장소 설정으로 정책을 우회할 수 있게 된다.
  */
-function checkProfilePermissions(file, doc) {
+function checkProfilePermissions(file, raw) {
+  // 저장소가 적은 팩은 목록에 있어야 한다 (ADR-0051).
+  for (const problem of findPackProblems({ catalogs: PACK_CATALOGS, profiles: [raw] })) {
+    if (problem.problem === 'unknown-pack') fail(file, describePackProblem(problem))
+  }
+  // 나머지 검사는 목록의 팩을 전부 더한 모양에 건다 — 어느 팩의 바인딩도 권한 상한과
+  // 주입 축 검사를 빠져나가지 못한다. 팩의 테스트 계층은 팩마다 따로 본다.
+  const doc = applyPacks(raw, readPackCatalog(file), 'all')
+
   checkWorkflowExtensions(file, doc)
 
   const testLayers = doc.testing?.layers ?? {}
@@ -934,7 +958,7 @@ function checkProfilePermissions(file, doc) {
   // 명령은 있는데 계층 규약이 없으면 테스트를 쓰는 단계가 무엇을 쓸지 모른다.
   // 막지 않는다 — 저장소가 고르는 자리이고, 하네스가 라이브러리를 아는 순간
   // 도메인 무관이 무너진다 (ADR-0037).
-  for (const line of renderLayerAdvice(findLayerAdvice(doc, PROFILE_DOCS_ALL))) {
+  for (const line of renderLayerAdvice(findLayerAdvice(doc, domainsFor(raw)))) {
     advise(file, line)
   }
 
@@ -1041,6 +1065,24 @@ function checkProfilePermissions(file, doc) {
   }
 }
 
+// ---------------------------------------------------------------- 팩 목록 (ADR-0051)
+
+function checkPackCatalog(file, catalog) {
+  const profile = readYaml(join(dirname(file), 'profile.yaml'))
+  for (const problem of findPackProblems({ catalogs: [{ profile, catalog }] })) {
+    fail(file, describePackProblem(problem))
+  }
+  // 팩 하나만 고른 저장소가 받는 계층을 본다 — 프로파일의 공통 계층과 합친 모양이다.
+  for (const problem of findPackLayerProblems(profile, catalog)) fail(file, describePackProblem(problem))
+  for (const [pack, config] of Object.entries(catalog.packs ?? {})) {
+    for (const skill of config.skills ?? []) {
+      if (!existsSync(join(dirname(file), skill.path, 'SKILL.md'))) {
+        fail(file, `packs.${pack}.skills "${skill.id}": ${skill.path}/SKILL.md가 없다.`)
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------- 실행
 
 function validateFile(path, kind, extraChecks) {
@@ -1088,6 +1130,7 @@ const targets = [
   ...walk(join(ROOT, 'capabilities'), (p) => basename(p) === 'capability.yaml')
     .map((p) => [p, 'capability', checkCapabilityTokens]),
   ...PROFILE_PATHS.map((p) => [p, 'profile', checkProfilePermissions]),
+  ...PACK_CATALOG_PATHS.map((p) => [p, 'packs', checkPackCatalog]),
   ...walk(join(ROOT, 'workflows'), (p) => p.endsWith('.yaml'))
     .map((p) => [p, 'workflow', checkWorkflowTokens]),
   ...POLICY_PATHS.map((p) => [p, 'policy', checkPolicyEnforcement]),

@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-harness/schemas/packs.schema.json",
+  "title": "Pack catalog",
+  "description": "도메인 프로파일 옆에 두는 팩 목록 (profiles/<id>/packs.yaml). 실행 환경에 묶인 규칙 팩 · 도구 · 테스트 계층을 담는다. 프로파일은 이것을 주입하지 않는다 — 소비 저장소가 packs로 고른 것만 주입된다 (ADR-0051).",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "packs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "packs": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "detect": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dependencies"
+            ],
+            "description": "초기 설정이 이 팩을 제안하는 근거. 저장소의 package.json 어디에든 이 가운데 하나가 있으면 제안한다. 제안일 뿐 자동으로 주입하지 않는다.",
+            "properties": {
+              "dependencies": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          "skills": {
+            "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/skills",
+            "description": "이 팩이 내는 스킬. 팩을 고른 저장소에만 놓인다."
+          },
+          "bindings": {
+            "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/bindings",
+            "description": "이 팩이 주입하는 것. 프로파일의 bindings와 같은 모양이다."
+          },
+          "agents": {
+            "type": "array",
+            "description": "프로파일 역할이나 따로 도는 스킬(run을 단 스킬)에 이 팩이 더하는 도구. id는 역할 id 또는 그 스킬 id.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "tools": {
+                  "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/agents/items/properties/tools"
+                },
+                "mcpServers": {
+                  "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/agents/items/properties/mcpServers"
+                }
+              }
+            }
+          },
+          "testing": {
+            "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/testing"
+          }
+        }
+      }
+    }
+  }
+}

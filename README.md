@@ -263,5 +263,6 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0054](docs/adr/0054-design-step-to-visual-check.md) | 디자인은 끼워 넣는 단계가 아닙니다. 확인은 계약 고정이 하고, 새로 정할 때만 사람이 부릅니다. |
 | [ADR-0055](docs/adr/0055-step-without-role.md) | 단계를 역할 없이 돌립니다. 스킬이 따로 돌고, 실행자는 등급에서 생성됩니다. |
 | [ADR-0056](docs/adr/0056-moot-skips-noop-steps.md) | 첫 실행부터 통과한 계층은 빈 구현과 재실행을 넘어갑니다. |
+| [ADR-0051](docs/adr/0051-pack-catalog.md) | 실행 환경별 규칙 팩 · 도구 · 테스트 계층을 프로파일에서 빼 팩 목록에 둡니다. 저장소가 고른 팩만 주입되고 초기 설정이 의존성을 보고 제안합니다. |
 
 구조 이관 내역은 [docs/migration/inventory.md](docs/migration/inventory.md)에서 확인할 수 있습니다.

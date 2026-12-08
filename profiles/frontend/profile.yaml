@@ -20,15 +20,11 @@ agents:
       시안도 디자인 표준도 없어 시각 결정을 새로 내려야 할 때 직접 부르세요. 흐름에
       자동으로 끼지 않습니다. 컴포넌트를 직접 구현하지 않고, 구현이 소비할 토큰과
       스펙만 만듭니다.
-    tools: [Read, Grep, Glob, Bash, Write, Edit, mcp__playwright]
+    # 시각 확인 도구는 팩이 준다 — packs.yaml의 agents (ADR-0051).
+    tools: [Read, Grep, Glob, Bash, Write, Edit]
     modelTier: strong
     memory: project
     color: yellow
-    mcpServers:
-      - playwright:
-          type: stdio
-          command: npx
-          args: ["-y", "@playwright/mcp@latest"]
 
   # 프로젝트 상수를 정하는 세 역할. workflowExtensions에 넣지 않는다 — 그것이 곧
   # 수동 전용이라는 선언이다. 기능 요청이 프로젝트 골격을 다시 정하게 두지 않는다.
@@ -96,8 +92,9 @@ skills:
     path: skills/visual-check
     description: 화면이 바뀌는 변경에서 정해진 시각 결정을 구현 전에 확인하는 규칙
   # 따로 도는 스킬. 역할을 선언하지 않는다 — 등급과 추가 도구만 적고 실행자는 생성기가
-  # 낸다 (ADR-0055). reader 등급이라 파일을 쓰지 못한다. 모든 계층 green 뒤에 도는
+  # 낸다 (ADR-0055). reader 등급이라 쓰기 도구를 들지 않는다. 모든 계층 green 뒤에 도는
   # 단계가 코드를 고치면 그 수정을 검증할 단계가 뒤에 없다 (ADR-0007).
+  # 시각 확인 도구는 팩이 준다 — packs.yaml의 agents (ADR-0051).
   - id: accessibility-audit
     path: skills/accessibility-audit
     description: >-
@@ -107,34 +104,8 @@ skills:
       지적으로 냅니다.
     run:
       tier: reader
-      tools: [mcp__playwright]
       modelTier: strong
-      mcpServers:
-        - playwright:
-            type: stdio
-            command: npx
-            args: ["-y", "@playwright/mcp@latest"]
-  - id: react-best-practice
-    path: skills/react-best-practice
-    description: 웹 React/Next 성능 규칙 팩
-  - id: react-native-skills
-    path: skills/react-native-skills
-    description: React Native/Expo 성능 규칙 팩
-  - id: reactlynx-best-practices
-    path: skills/reactlynx-best-practices
-    description: ReactLynx 이중 스레드 규칙 팩
-  - id: vanilla-lynx
-    path: skills/vanilla-lynx
-    description: Vanilla Lynx(Element PAPI) 작성 규칙 팩
-  - id: lynx-api-docs
-    path: skills/lynx-api-docs
-    description: Lynx 요소·CSS·레이아웃·패턴 레퍼런스
-  - id: lynx-typescript
-    path: skills/lynx-typescript
-    description: Lynx 환경 TypeScript 설정·타입 레퍼런스
-  - id: rspeedy-bundle-size
-    path: skills/rspeedy-bundle-size
-    description: rspeedy/Lynx 번들 크기 분석·축소
+# 실행 환경에 묶인 규칙 팩(React · React Native · Lynx)은 여기 없다 — packs.yaml.
 
 # ---------------------------------------------------------------- Capability 바인딩
 bindings:
@@ -151,32 +122,14 @@ bindings:
       변경에서만 읽는다 (ADR-0054).
 
   - capability: implementation
-    # 택일. 타깃이 다른 규칙 팩을 섞지 않는다 — 웹 컴포넌트에 RN 규칙을, ReactLynx에
-    # 웹 렌더링 규칙을 적용하면 스레드 경계나 플랫폼 API를 어긴다.
-    # 어느 팩을 쓸지는 실행 에이전트가 저장소 의존성으로 판별한다. 프로파일에
-    # target 같은 필드를 두지 않는다 — 그 사실은 소비 저장소의 package.json에
-    # 이미 있고, 여기 다시 적으면 두 곳이 어긋난다. 판별 근거는 각 SKILL.md의
-    # 상단 배너가 소유한다.
-    skillsOneOf:
-      - frontend:react-best-practice
-      - frontend:react-native-skills
-      - frontend:reactlynx-best-practices
-      - frontend:vanilla-lynx
-    # 레퍼런스는 택일이 아니다. 위 팩 중 무엇을 고르든 함께 쓴다.
-    # Lynx가 아닌 저장소에서는 description이 맞지 않아 에이전트가 고르지 않는다.
+    # 규칙 팩과 시각 확인 도구는 팩이 준다 — packs.yaml (ADR-0051). 여기에는 어느
+    # 실행 환경에서든 쓰는 것만 둔다.
     # 데이터 레이어는 따로 도는 단계가 아니라 구현이 읽는 지식이다. 만들 것이 있을 때만
     # 읽는다 (ADR-0053).
     skills:
-      - frontend:lynx-api-docs
-      - frontend:lynx-typescript
-      - frontend:rspeedy-bundle-size
       - frontend:data-layer
-    tools: [mcp__playwright, mcp__supabase, mcp__posthog]
+    tools: [mcp__supabase, mcp__posthog]
     mcpServers:
-      - playwright:
-          type: stdio
-          command: npx
-          args: ["-y", "@playwright/mcp@latest"]
       - supabase:
           type: http
           url: https://mcp.supabase.com/mcp
@@ -184,46 +137,10 @@ bindings:
           type: http
           url: https://mcp.posthog.com/mcp
     note: >-
-      Playwright는 시각 자가 점검용이며 RN 타깃이면 RN 프리뷰를 쓴다.
       Supabase는 계약에 지정된 프로젝트의 스키마·타입·로그 확인과 허용된 통합 작업에 쓴다.
       최초 OAuth 인증과 프로젝트 범위 설정은 docs/supabase-mcp.md를 따른다.
       PostHog는 계약에 지정된 프로젝트의 이벤트·오류·기능 플래그 확인과 허용된 계측 작업에 쓴다.
       PostHog OAuth 인증과 CLI 보조 사용은 docs/posthog-mcp.md를 따른다.
-
-  - capability: test-design
-    variant: e2e
-    tools: [mcp__playwright]
-    mcpServers:
-      - playwright:
-          type: stdio
-          command: npx
-          args: ["-y", "@playwright/mcp@latest"]
-    note: 웹 E2E 작성용.
-
-  - capability: review
-    tools: [mcp__playwright]
-    mcpServers:
-      - playwright:
-          type: stdio
-          command: npx
-          args: ["-y", "@playwright/mcp@latest"]
-    note: 통합 결과 시각 확인용. 테스트 실행에는 쓰지 않는다.
-
-testing:
-  layers:
-    unit:
-      libraries: [vitest]
-      filePatterns: ["**/*.unit.test.ts", "**/*.unit.test.tsx"]
-    ui:
-      libraries: [vitest, "@testing-library/react", "@testing-library/user-event"]
-      filePatterns: ["**/*.ui.test.tsx"]
-    integration:
-      libraries: [vitest, "@testing-library/react", msw]
-      filePatterns: ["**/*.integration.test.ts", "**/*.integration.test.tsx"]
-    e2e:
-      libraries: ["@playwright/test"]
-      filePatterns: ["e2e/**/*.spec.ts"]
-      note: React Native 타깃은 repository profile에서 이 계층 매핑을 대체한다.
 
 # ---------------------------------------------------------------- 로스터
 # generic 작업 단위 → 명명된 실행자. 오케스트레이터는 이 표를 통해서만 이름을 안다.

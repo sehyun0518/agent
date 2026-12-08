@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { renderCodexMcp, mergeCodexMcp } from './mcp.mjs'
 import { renderCodexAgentConfig } from './codex-agent.mjs'
+import { applyPacks, findPackProblems, describePackProblem, chosenPacks, packIds } from '../validators/profile-packs.mjs'
+import { readPackCatalog } from '../validators/pack-catalog.mjs'
 import {
   buildSettings,
   findPermissionMismatches,
@@ -60,6 +62,26 @@ if (INTO && !statSync(INTO).isDirectory()) {
   console.error(`--into ${process.argv[intoFlag + 1]} 은 디렉터리가 아니다.`)
   process.exit(2)
 }
+
+// 소비 저장소의 프로파일. 팩을 고르는 자리다 (ADR-0051). 없거나 깨졌으면 팩 없이 낸다 —
+// 프로파일 자체의 검증은 이 명령의 일이 아니다.
+const MANIFEST_DIR_PROFILE = '.agent-harness/profile.yaml'
+function readConsumerProfile() {
+  if (!INTO) return null
+  const path = join(INTO, MANIFEST_DIR_PROFILE)
+  if (!existsSync(path)) return null
+  try {
+    const doc = parseYaml(readFileSync(path, 'utf8'))
+    return doc !== null && typeof doc === 'object' && !Array.isArray(doc) ? doc : null
+  } catch {
+    return null
+  }
+}
+const CONSUMER_PROFILE = readConsumerProfile()
+// 소비 저장소로 낼 때는 그 저장소가 고른 팩만 더한다. 하네스 자신의 생성물은 목록 전체를
+// 담는다 — 목록에 있는 것이 생성까지 되는지 여기서 확인된다.
+const CONSUMER_PACKS = chosenPacks(CONSUMER_PROFILE ? [CONSUMER_PROFILE] : [])
+const PACKS = INTO ? (CONSUMER_PACKS ?? []) : 'all'
 
 /**
  * 쓰려는 디렉터리가 정말 소비 저장소 안인지.
@@ -139,6 +161,7 @@ function collectSources() {
   const skills = new Map() // name → 소스 디렉터리
   const capabilities = []
   const profiles = []
+  const catalogs = []
   const workflows = []
 
   for (const id of listDirs(join(ROOT, 'capabilities'))) {
@@ -188,11 +211,14 @@ function collectSources() {
     const dir = join(ROOT, 'profiles', id)
     const profilePath = join(dir, 'profile.yaml')
     if (!existsSync(profilePath)) continue
-    const profile = parseYaml(readFileSync(profilePath, 'utf8'))
-    if (!isDocument(profile)) {
+    const rawProfile = parseYaml(readFileSync(profilePath, 'utf8'))
+    if (!isDocument(rawProfile)) {
       errors.push(`profiles/${id}/profile.yaml: 파싱 결과가 객체가 아니다. 빈 파일이거나 문법이 깨졌다.`)
       continue
     }
+    const catalog = readPackCatalog(profilePath)
+    if (catalog) catalogs.push({ profile: rawProfile, catalog })
+    const profile = applyPacks(rawProfile, catalog, PACKS)
     profiles.push(profile)
 
     for (const agent of profile.agents ?? []) {
@@ -229,6 +255,20 @@ function collectSources() {
         if (binding.mcpServers?.length) target.mcpServers = [...(target.mcpServers ?? []), ...binding.mcpServers]
       }
     }
+  }
+
+  // 저장소가 적은 팩이 목록에 없으면 그 팩의 규칙이 빠진 생성물이 정상처럼 나온다.
+  // 조용히 내지 않는다.
+  for (const problem of findPackProblems({ catalogs, profiles: CONSUMER_PROFILE ? [CONSUMER_PROFILE] : [] })) {
+    if (problem.problem === 'unknown-pack') errors.push(`${MANIFEST_DIR_PROFILE}: ${describePackProblem(problem)}`)
+  }
+  // 안 적은 것과 하나도 안 쓰는 것은 다르다. 안 적었으면 무엇이 있는지 알린다.
+  const available = catalogs.flatMap(({ catalog }) => packIds(catalog))
+  if (INTO && CONSUMER_PACKS === null && available.length > 0) {
+    console.log(
+      `알림: ${MANIFEST_DIR_PROFILE}에 packs가 없다. 실행 환경별 규칙 팩 없이 낸다. ` +
+        `있는 팩: ${available.join(' · ')} — npm run init이 의존성을 보고 제안한다 (ADR-0051).`,
+    )
   }
 
   for (const path of listFiles(join(ROOT, 'workflows'))) {
