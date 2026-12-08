@@ -104,10 +104,12 @@ export function findReaderWriteTools(profile, tiers, writes) {
  * @returns {{text: string} | {error: string}}
  */
 export function withForkFrontmatter(text, executor) {
-  const match = /^---\n([\s\S]*?)\n---\n/.exec(text ?? '')
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text ?? '')
   if (!match) return { error: 'no-frontmatter' }
-  const taken = match[1].split('\n').find((line) => /^(context|agent|background)\s*:/.test(line))
-  if (taken) return { error: 'already-declared' }
-  const head = `---\n${match[1]}\ncontext: fork\nagent: ${executor}\nbackground: false\n---\n`
+  if (/^(context|agent|background)\s*:/m.test(match[1])) return { error: 'already-declared' }
+  // 원본의 줄바꿈을 따른다. 섞으면 머리만 다른 줄바꿈이 된다.
+  const nl = match[0].includes('\r\n') ? '\r\n' : '\n'
+  const added = ['context: fork', `agent: ${executor}`, 'background: false']
+  const head = ['---', match[1], ...added, '---', ''].join(nl)
   return { text: head + text.slice(match[0].length) }
 }

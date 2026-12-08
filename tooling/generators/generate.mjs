@@ -512,9 +512,15 @@ const stepAgents = stepRunners.steps.map((step) => {
   }
 })
 const forkTargets = new Map(stepRunners.steps.map((step) => [step.skill, step.executor]))
-for (const { id } of [...executorAgents, ...stepAgents]) {
-  if (sources.agents.some((agent) => agent.id === id)) {
-    errors.push(`"${id}": 선언된 역할과 이름이 겹친다. 따로 도는 스킬이나 실행자의 이름을 바꾼다.`)
+// 같은 플랫폼에 나가는 것끼리 이름이 겹치면 파일을 덮어쓴다. Claude에는 역할과 실행자가,
+// Codex에는 역할과 스킬마다의 서브 에이전트가 나간다.
+for (const generated of [executorAgents, stepAgents]) {
+  const seen = new Set(sources.agents.map((agent) => agent.id))
+  for (const { id } of generated) {
+    if (seen.has(id)) {
+      errors.push(`"${id}": 선언된 역할이나 다른 따로 도는 스킬과 이름이 겹친다. 이름을 바꾼다.`)
+    }
+    seen.add(id)
   }
 }
 const CAPABILITY_MAP = new Map(sources.capabilities.map((c) => [c.id, c]))

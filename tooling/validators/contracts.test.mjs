@@ -3488,6 +3488,14 @@ test('머리가 없거나 이미 적혀 있으면 고치지 않는다', () => {
   assert.ok(exFork('---\nname: a\n---\nagent: 본문의 줄\n', 'reader').text)
 })
 
+test('머리의 줄바꿈은 원본을 따른다', () => {
+  const { text } = exFork('---\r\nname: a\r\n---\r\n본문\r\n', 'reader')
+  assert.equal(text, '---\r\nname: a\r\ncontext: fork\r\nagent: reader\r\nbackground: false\r\n---\r\n본문\r\n')
+  assert.deepEqual(exFork('---\r\nname: a\r\nagent: other\r\n---\r\n본문\r\n', 'reader'), {
+    error: 'already-declared',
+  })
+})
+
 test('run을 단 스킬의 id는 실행자 이름으로 풀린다', () => {
   const capabilities = new Map([['review', { variants: {} }]])
   const skills = [{ id: 'audit', run: { tier: 'reader' } }, { id: 'plain' }]
