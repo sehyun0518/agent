@@ -3140,3 +3140,238 @@ test('어휘와 단계 목록을 주지 않으면 필드만 본다', () => {
     ['missing-status', 'missing-step'],
   )
 })
+
+// ---------------------------------------------------------------------------
+// 증거 기록 명령 (ADR-0052)
+// ---------------------------------------------------------------------------
+
+const {
+  buildRecord: recBuild,
+  renderRecord: recRender,
+  checkRecord: recCheck,
+  undeclaredKind: recUndeclared,
+  appendRecord: recAppend,
+  describeRefusal: recRefusal,
+} = await import('../briefing/record.mjs')
+const { knownStepIds: recKnownSteps, insertedStep: recInserted } = await import('../briefing/step.mjs')
+const recFs = await import('node:fs')
+const recPath = await import('node:path')
+const recOs = await import('node:os')
+const recUrl = await import('node:url')
+const { spawnSync: recSpawn } = await import('node:child_process')
+
+const REC_VOCAB = {
+  'test.unit.result': { statuses: ['passed', 'failed', 'errored'] },
+  'changed-files': { statuses: ['recorded'] },
+}
+const REC = { kind: 'test.unit.result', status: 'failed', step: 'unit-red', artifact: 'u.json' }
+
+test('빈 값은 필드를 두지 않는다', () => {
+  assert.deepEqual(recBuild({ kind: 'a', status: 'b', step: 'c', summary: '  ', artifact: undefined }), {
+    kind: 'a',
+    status: 'b',
+    step: 'c',
+  })
+})
+
+test('레코드는 블록 모양으로 적고 요약은 따옴표로 감싼다', () => {
+  const text = recRender({ ...REC, summary: '3 failed: "x" 기대\n둘째 줄', producedBy: 'test-execution#unit' })
+  assert.match(text, /^- kind: test\.unit\.result\n {2}status: failed\n {2}step: unit-red\n/)
+  assert.match(text, /producedBy: test-execution#unit\n$/)
+  // 다시 읽으면 같은 값이다. 줄바꿈이 들어도 레코드 하나다.
+  const [back] = parseYaml(text)
+  assert.equal(back.summary, '3 failed: "x" 기대\n둘째 줄')
+  assert.equal(back.producedBy, 'test-execution#unit')
+})
+
+test('YAML이 문자열로 읽지 않는 값은 따옴표로 감싼다', () => {
+  for (const value of ['true', 'null', '123', 'a: b', 'key:', '- x', '']) {
+    const [back] = parseYaml(recRender({ kind: 'k', status: value === '' ? 's' : value, step: 's' }))
+    assert.equal(back.status, value === '' ? 's' : value)
+  }
+  // 경로는 따옴표 없이 남는다.
+  assert.match(recRender({ ...REC, artifact: '.harness/runs/r1/unit.json' }), /artifact: \.harness\/runs\/r1\/unit\.json\n/)
+})
+
+test('모양은 적은 뒤에 짚는 검사와 같은 것을 거절한다', () => {
+  const known = { evidenceVocabulary: REC_VOCAB, stepIds: ['unit-red'] }
+  assert.deepEqual(recCheck(REC, known), [])
+  assert.deepEqual(
+    recCheck({ ...REC, status: 'PASS' }, known).map((p) => p.problem),
+    ['status-not-allowed'],
+  )
+  assert.deepEqual(
+    recCheck({ ...REC, step: 'unit-rd' }, known).map((p) => p.problem),
+    ['unknown-step'],
+  )
+  assert.deepEqual(
+    recCheck({ ...REC, kind: 'test.unit.verdict' }, known).map((p) => p.problem),
+    ['unknown-kind'],
+  )
+  // 네임스페이스 kind의 값은 보지 않는다.
+  assert.deepEqual(recCheck({ kind: 'fe:visual-diff', status: 'anything', step: 'unit-red' }, known), [])
+})
+
+test('원본 경로가 필수인 증거는 경로 없이 적지 않는다', () => {
+  const declared = [{ kind: 'test.unit.result', artifactRequired: true }, { kind: 'changed-files' }]
+  const { artifact: _dropped, ...bare } = REC
+  assert.deepEqual(recCheck(bare, { declared }), [{ problem: 'artifact-required', detail: 'test.unit.result' }])
+  assert.deepEqual(recCheck(REC, { declared }), [])
+  // 필수로 선언하지 않은 것은 경로가 없어도 된다.
+  assert.deepEqual(recCheck({ kind: 'changed-files', status: 'recorded', step: 'x' }, { declared }), [])
+  assert.match(recRefusal({ problem: 'artifact-required', detail: 'test.unit.result' }), /--artifact/)
+})
+
+test('선언하지 않은 kind는 거절하지 않고 알린다', () => {
+  const declared = [{ kind: 'test.unit.result' }]
+  assert.equal(recUndeclared(REC, declared), null)
+  assert.deepEqual(recUndeclared({ ...REC, kind: 'changed-files' }, declared), {
+    kind: 'changed-files',
+    declared: ['test.unit.result'],
+  })
+  // 선언을 못 읽었으면 말하지 않는다.
+  assert.equal(recUndeclared(REC, []), null)
+})
+
+test('없는 파일과 빈 파일에는 목록으로 적는다', () => {
+  for (const text of [null, '', '\n', '# 주석만 있다\n']) {
+    const result = recAppend(text, REC, parseYaml)
+    assert.equal(result.count, 1)
+    assert.deepEqual(parseYaml(result.text), [REC])
+  }
+  // 주석은 남는다.
+  assert.match(recAppend('# 주석만 있다\n', REC, parseYaml).text, /^# 주석만 있다\n- kind:/)
+})
+
+test('있던 줄은 한 글자도 바꾸지 않고 끝에 덧붙인다', () => {
+  // 한 줄 모양 · 주석 · 끝 줄바꿈 없음 — 손으로 적은 파일이 이렇다.
+  const before = '- { kind: changed-files, status: recorded, step: logic }   # 손으로 적음\n- kind: x\n  status: y'
+  const result = recAppend(before, REC, parseYaml)
+  assert.ok(result.text.startsWith(`${before}\n`))
+  assert.equal(result.count, 3)
+  assert.deepEqual(parseYaml(result.text)[2], REC)
+})
+
+test('evidence: 아래에 적힌 파일이면 그 들여쓰기를 따른다', () => {
+  const before = 'evidence:\n    - kind: changed-files\n      status: recorded\n      step: logic\n'
+  const result = recAppend(before, REC, parseYaml)
+  assert.ok(result.text.startsWith(before))
+  assert.match(result.text, /\n {4}- kind: test\.unit\.result\n {6}status: failed\n/)
+  assert.deepEqual(parseYaml(result.text).evidence[1], REC)
+})
+
+test('덧붙일 수 없는 파일은 바꾸지 않고 이유를 말한다', () => {
+  // 깨진 파일.
+  assert.equal(recAppend('- kind: [\n', REC, parseYaml).error, 'unreadable')
+  // 레코드 목록이 아니다.
+  assert.equal(recAppend('runId: r1\n', REC, parseYaml).error, 'not-a-record-list')
+  assert.equal(recAppend('just text\n', REC, parseYaml).error, 'not-a-record-list')
+  // 한 줄 모양의 목록 끝에는 덧붙일 수 없다.
+  assert.equal(recAppend('[]\n', REC, parseYaml).error, 'cannot-append')
+  assert.equal(recAppend('evidence: []\n', REC, parseYaml).error, 'cannot-append')
+  // evidence: 뒤에 다른 키가 있으면 끝에 붙인 것이 그 키 아래로 간다.
+  const trailing = 'evidence:\n  - kind: a\n    status: b\n    step: c\nnotes:\n  - 메모\n'
+  assert.equal(recAppend(trailing, REC, parseYaml).error, 'cannot-append')
+  for (const error of ['unreadable', 'not-a-record-list', 'cannot-append']) {
+    assert.ok(recRefusal({ error }).length > 0)
+  }
+})
+
+test('프로파일이 끼워 넣은 단계도 이 흐름의 단계다', () => {
+  const workflow = {
+    id: 'change',
+    steps: [
+      { id: 'specification', capability: 'specification' },
+      { id: 'review', capability: 'review' },
+    ],
+  }
+  const profiles = [
+    {
+      id: 'fe',
+      workflowExtensions: [
+        {
+          workflow: '*',
+          insert: [
+            {
+              id: 'design',
+              anchorCapability: 'specification',
+              evidence: [{ kind: 'changed-files' }],
+              produces: ['fe:design.frozen'],
+            },
+            // 붙을 단계가 이 흐름에 없으면 이 흐름의 단계가 아니다.
+            { id: 'ghost', anchorCapability: 'implementation' },
+          ],
+        },
+        { workflow: 'bugfix', insert: [{ id: 'other', anchorCapability: 'review' }] },
+      ],
+    },
+  ]
+  assert.deepEqual(recKnownSteps(workflow, profiles), ['specification', 'review', 'design'])
+  assert.deepEqual(recKnownSteps(workflow, []), ['specification', 'review'])
+  assert.equal(recInserted(workflow, 'design', profiles).profile, 'fe')
+  assert.deepEqual(recInserted(workflow, 'design', profiles).produces, ['fe:design.frozen'])
+  assert.equal(recInserted(workflow, 'ghost', profiles), null)
+  assert.equal(recInserted(workflow, 'other', profiles), null)
+})
+
+test('브리핑이 허용 status와 적는 명령을 낸다', () => {
+  const briefing = buildStepBriefing({
+    workflow: { id: 'change', steps: [{ id: 'unit-red', capability: 'test-execution', variant: 'unit' }] },
+    stepId: 'unit-red',
+    capabilities: new Map([
+      [
+        'test-execution',
+        { variants: { unit: { evidence: [{ kind: 'test.unit.result', required: true }, { kind: 'fe:x' }] } } },
+      ],
+    ]),
+    evidenceVocabulary: REC_VOCAB,
+  })
+  assert.deepEqual(briefing.evidence[0].statuses, ['passed', 'failed', 'errored'])
+  // 어휘에 없는 kind에는 값을 지어내지 않는다.
+  assert.equal(briefing.evidence[1].statuses, undefined)
+  const text = renderStepBriefing(briefing)
+  assert.match(text, /status: passed · failed · errored/)
+  assert.match(text, /npm run record -- change unit-red <kind> <status>/)
+})
+
+// 명령 전체를 임시 소비 저장소에 돌린다. 인자 처리와 파일 자리는 순수 함수 밖에 있다.
+test('record 명령이 소비 저장소의 증거 파일에 적고, 틀린 것은 적지 않는다', () => {
+  const repo = recFs.mkdtempSync(recPath.join(recOs.tmpdir(), 'harness-record-'))
+  try {
+    const profile = recPath.join(repo, '.agent-harness', 'profile.yaml')
+    recFs.mkdirSync(recPath.dirname(profile), { recursive: true })
+    recFs.writeFileSync(profile, 'schemaVersion: 1\nid: t\nkind: repository\nnamespace: t\n')
+    const cli = recUrl.fileURLToPath(new URL('../briefing/record-cli.mjs', import.meta.url))
+    const run = (...args) =>
+      recSpawn(process.execPath, [cli, ...args, '--profile', profile], { encoding: 'utf8' })
+    const file = recPath.join(repo, '.harness', 'runs', 'r1', 'evidence.yaml')
+
+    // 흐름이 없으면 이름을 받아야 한다.
+    assert.equal(run('change', 'unit-red', 'test.unit.result', 'failed', '--artifact', 'u.json').status, 2)
+    assert.equal(recFs.existsSync(file), false)
+
+    const ok = run('change', 'unit-red', 'test.unit.result', 'failed', '--artifact', 'u.json', '--run', 'r1')
+    assert.equal(ok.status, 0, ok.stderr)
+    assert.deepEqual(parseYaml(recFs.readFileSync(file, 'utf8')), [
+      { kind: 'test.unit.result', status: 'failed', step: 'unit-red', artifact: 'u.json', producedBy: 'test-execution#unit' },
+    ])
+
+    // 흐름이 하나면 --run 없이 거기에 적는다. --dry-run은 적지 않는다.
+    assert.equal(run('change', 'unit-red', 'test.unit.red-proof', 'confirmed', '--artifact', 'r.txt', '--dry-run').status, 0)
+    assert.equal(parseYaml(recFs.readFileSync(file, 'utf8')).length, 1)
+    assert.equal(run('change', 'unit-red', 'test.unit.red-proof', 'confirmed', '--artifact', 'r.txt').status, 0)
+    assert.equal(parseYaml(recFs.readFileSync(file, 'utf8')).length, 2)
+
+    // 틀린 것은 0이 아닌 코드로 끝나고 파일은 그대로다.
+    const before = recFs.readFileSync(file, 'utf8')
+    assert.equal(run('change', 'unit-red', 'test.unit.result', 'PASS', '--artifact', 'u.json').status, 1)
+    assert.equal(run('change', 'unit-red', 'test.unit.result', 'failed').status, 1)
+    assert.equal(run('change', 'unit-rd', 'test.unit.result', 'failed', '--artifact', 'u.json').status, 2)
+    assert.equal(run('change', 'unit-red', 'test.unit.result', 'failed', '--artifact', 'u.json', '--run', '../x').status, 2)
+    assert.equal(run('change', 'unit-red', 'test.unit.result', 'failed', '--summary').status, 2)
+    assert.equal(recFs.readFileSync(file, 'utf8'), before)
+    assert.equal(recFs.existsSync(recPath.join(repo, '.harness', 'x')), false)
+  } finally {
+    recFs.rmSync(repo, { recursive: true, force: true })
+  }
+})

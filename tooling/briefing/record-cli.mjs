@@ -1,0 +1,153 @@
+#!/usr/bin/env node
+// `npm run record -- <workflow> <step> <kind> <status>` — 증거 레코드 한 건을 적는다.
+//
+// 모양이 맞지 않으면 적지 않고 0이 아닌 코드로 끝난다. 판단은 record.mjs에 있고
+// 회귀 케이스가 거기 붙는다 (ADR-0052).
+
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { dirname, relative } from 'node:path'
+import { parse as parseYaml } from 'yaml'
+import { stepIds, knownStepIds, insertedStep } from './step.mjs'
+import { buildRecord, checkRecord, undeclaredKind, appendRecord, renderRecord, describeRefusal } from './record.mjs'
+import {
+  readYaml,
+  loadCapabilities,
+  loadProfiles,
+  workflowIds,
+  workflowPath,
+  loadEvidenceVocabulary,
+  evidenceRoot,
+  resolveRun,
+  evidencePath,
+  profileArgs,
+} from './load.mjs'
+
+const USAGE =
+  '사용법: npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]\n' +
+  '        [--produced-by <capability[#variant]>] [--profile <경로>] [--run <runId>] [--dry-run]'
+
+const args = process.argv.slice(2)
+const { paths: profilePaths, used } = profileArgs(args)
+
+const VALUE_FLAGS = ['--summary', '--artifact', '--produced-by', '--run']
+const flags = {}
+for (let i = 0; i < args.length; i += 1) {
+  if (used.has(i) || !VALUE_FLAGS.includes(args[i])) continue
+  const value = args[i + 1]
+  // 값 없이 주면 다음 인자를 삼키거나 조용히 빈 값으로 적는다.
+  if (value === undefined || value.startsWith('--')) {
+    console.error(`${args[i]} 뒤에 값이 없다.`)
+    process.exit(2)
+  }
+  flags[args[i]] = value
+  used.add(i).add(i + 1)
+  i += 1
+}
+const dryRun = args.includes('--dry-run')
+args.forEach((arg, i) => arg === '--dry-run' && used.add(i))
+
+const rest = args.filter((_, i) => !used.has(i))
+const unknownFlag = rest.find((arg) => arg.startsWith('--'))
+if (unknownFlag) {
+  console.error(`모르는 옵션: ${unknownFlag}\n${USAGE}`)
+  process.exit(2)
+}
+const [workflowId, stepId, kind, status] = rest
+if (!workflowId || !stepId || !kind || !status || rest.length > 4) {
+  console.error(USAGE)
+  console.error(`워크플로: ${workflowIds().join(' · ')}`)
+  process.exit(2)
+}
+
+const path = workflowPath(workflowId)
+if (!path) {
+  console.error(`워크플로 '${workflowId}'가 없다. 있는 것: ${workflowIds().join(' · ')}`)
+  process.exit(2)
+}
+
+const workflow = readYaml(path)
+const profiles = loadProfiles(profilePaths)
+const known = knownStepIds(workflow, profiles)
+if (!known.includes(stepId)) {
+  console.error(`'${workflowId}'에 단계 '${stepId}'가 없다.\n`)
+  console.error(`단계 ${known.length}개:`)
+  console.error(known.map((id) => `  ${id}`).join('\n'))
+  process.exit(2)
+}
+
+// 이 단계가 남긴다고 선언한 증거. 워크플로의 단계면 capability에서, 끼워 넣은 단계면
+// 프로파일에서 온다.
+const step = (workflow?.steps ?? []).find((s) => s?.id === stepId)
+const capability = step ? loadCapabilities().get(step.capability) : null
+const variant = capability?.variants?.[step?.variant]
+const inserted = step ? null : insertedStep(workflow, stepId, profiles)
+const declared = step ? (variant?.evidence ?? capability?.evidence ?? []) : (inserted?.evidence ?? [])
+// 끼워 넣은 단계는 자기 네임스페이스 토큰도 레코드로 남긴다. 알림에서는 그것도 선언으로 센다.
+const expected = [...declared, ...(inserted?.produces ?? []).map((kind) => ({ kind }))]
+const producer = step?.capability ? `${step.capability}${step.variant ? `#${step.variant}` : ''}` : undefined
+
+const record = buildRecord({
+  kind,
+  status,
+  step: stepId,
+  summary: flags['--summary'],
+  artifact: flags['--artifact'],
+  producedBy: flags['--produced-by'] ?? producer,
+})
+
+const problems = checkRecord(record, {
+  evidenceVocabulary: loadEvidenceVocabulary(),
+  stepIds: known,
+  declared,
+})
+if (problems.length > 0) {
+  console.error('적지 않았다.')
+  for (const problem of problems) console.error(`  ${describeRefusal(problem)}`)
+  process.exit(1)
+}
+
+const base = evidenceRoot(profilePaths)
+const run = resolveRun(flags['--run'], base)
+if (run.ambiguous) {
+  console.error('흐름이 여럿이다. --run으로 고른다:')
+  console.error(run.ambiguous.map((r) => `  ${r}`).join('\n'))
+  process.exit(2)
+}
+if (!run.runId) {
+  console.error('흐름이 없다. 새로 시작하면 --run <runId>로 이름을 준다 (ADR-0033).')
+  process.exit(2)
+}
+// runId가 경로로 쓰인다. 구분자가 들면 runs/ 밖에 적는다.
+if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(run.runId)) {
+  console.error(`runId '${run.runId}'에 쓸 수 없는 글자가 있다 — 영문 · 숫자 · . _ - 만 쓴다.`)
+  process.exit(2)
+}
+
+const file = evidencePath(base, run.runId)
+const result = appendRecord(existsSync(file) ? readFileSync(file, 'utf8') : null, record, parseYaml)
+if (result.error) {
+  console.error(`적지 않았다 — ${relative(base, file)}`)
+  console.error(`  ${describeRefusal(result)}`)
+  process.exit(1)
+}
+
+// 소비 저장소에서는 그 저장소 기준으로 보여 준다. 하네스 기준이면 ../가 줄줄이 붙는다.
+const shown = relative(base, file)
+if (dryRun) {
+  console.log(`적지 않았다 (--dry-run). ${shown}에 이렇게 덧붙는다:\n`)
+  console.log(renderRecord(record).trimEnd())
+} else {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, result.text)
+  console.log(`적었다 — ${shown}  (${result.count}번째)`)
+  console.log(renderRecord(record).trimEnd())
+}
+
+const stray = undeclaredKind(record, expected)
+if (stray) {
+  console.log(`\n알림: ${stray.kind} 는 ${stepId} 단계가 남긴다고 선언한 증거가 아니다.`)
+  console.log(`  선언된 것: ${stray.declared.join(' · ')}`)
+}
+if (!stepIds(workflow).includes(stepId) && inserted) {
+  console.log(`\n${stepId} 는 ${inserted.profile} 프로파일이 끼워 넣은 단계다.`)
+}

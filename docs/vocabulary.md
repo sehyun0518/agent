@@ -186,6 +186,7 @@ evidence:
   `unit-red`와 `unit-green` 둘 다이고, `change`·`bugfix`에서 여덟 곳이 그렇다. 게이트의
   `expect.from`이 찾는 것은 `step`이다 (ADR-0033).
 - `status`는 워크플로 전이 조건이 대조하는 값이다. 상태 머신이 아니라 이 값이 전이를 결정한다.
+- 레코드는 `npm run record`로 적는다. 이 형식에 맞지 않으면 적지 않는다 (ADR-0052).
 - `artifact`는 코어 증거에서 **필수**다. capability manifest가 `artifactRequired: true`로
   선언하고 `npm run validate`가 대조한다. `status`와 `summary` 한 줄만 남는 증거는 세션과
   함께 사라지고, 다음 세션은 그것을 봤다고 착각한 채 게이트를 통과시킨다.
