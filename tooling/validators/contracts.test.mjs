@@ -3,6 +3,7 @@ import test from 'node:test'
 import { parse as parseYaml } from 'yaml'
 import { relative as require_relative } from 'node:path'
 import { resolveTestingLayers, findTestLayerConflicts } from './profile-testing.mjs'
+import { lintEvidenceRecords, describeEvidenceProblem } from '../briefing/evidence.mjs'
 import { createWorkflowGraph } from './workflow-graph.mjs'
 import { resolveRunners, findUnresolvedRunners, findDuplicateInserts } from './profile-roster.mjs'
 import { findDocumentationBypass } from './documentation-gate.mjs'
@@ -3071,4 +3072,61 @@ test('하네스 경로도 플랫폼과 무관하게 슬래시다', () => {
   // 문서로 나가는 줄이다. 백슬래시는 셸에서 안 먹는다.
   const winRelative = () => '.agent-harness\\harness'
   assert.equal(harnessPathFrom('/r', '/r/.agent-harness/harness', winRelative), '.agent-harness/harness')
+})
+
+// ---------------------------------------------------------------- 증거 레코드의 모양 (ADR-0044)
+// 필드 이름 하나가 달라 한 달 치 실행 34건의 대조가 0건이었다. 레코드는 118건 남겼는데
+// 단계를 step이 아니라 from에 적었다. 건수만 세면 "증거가 없다"와 구분되지 않는다.
+const 증거어휘 = {
+  'test.unit.result': { statuses: ['passed', 'failed', 'errored'] },
+  'changed-files': { statuses: ['recorded'] },
+}
+const lintRecords = (records) => lintEvidenceRecords(records, { evidenceVocabulary: 증거어휘, stepIds: ['unit-red', 'unit-green'] })
+
+test('모양이 맞는 레코드에는 지적이 없다', () => {
+  assert.deepEqual(lintRecords([{ kind: 'test.unit.result', status: 'passed', step: 'unit-green' }]), [])
+  assert.deepEqual(lintRecords({ evidence: [{ kind: 'changed-files', status: 'recorded', step: 'unit-red' }] }), [])
+})
+
+test('단계를 from에 적은 레코드를 짚는다', () => {
+  const found = lintRecords([{ kind: 'test.unit.result', status: 'passed', from: 'unit-green' }])
+  assert.deepEqual(found, [{ index: 1, problem: 'from-instead-of-step', detail: 'unit-green' }])
+  assert.match(describeEvidenceProblem(found[0]), /step 대신 from/)
+})
+
+test('없는 필드 · 없는 단계 · 어휘 밖 kind · 허용되지 않는 status를 가른다', () => {
+  const found = lintRecords([
+    { status: 'passed', step: 'unit-green' },
+    { kind: 'test.unit.result', step: 'unit-green' },
+    { kind: 'test.unit.result', status: 'passed' },
+    { kind: 'test.unit.result', status: 'passed', step: 'unit-verde' },
+    { kind: 'test.unit.outcome', status: 'passed', step: 'unit-green' },
+    { kind: 'test.unit.result', status: 'PASS', step: 'unit-green' },
+    'passed',
+  ])
+  assert.deepEqual(
+    found.map((p) => [p.index, p.problem]),
+    [
+      [1, 'missing-kind'],
+      [2, 'missing-status'],
+      [3, 'missing-step'],
+      [4, 'unknown-step'],
+      [5, 'unknown-kind'],
+      [6, 'status-not-allowed'],
+      [7, 'not-a-record'],
+    ],
+  )
+})
+
+// 프로파일이 삽입 단계로 넣은 kind는 어휘 밖이다. 그것을 틀렸다고 하면 삽입을 못 쓴다.
+test('네임스페이스 kind는 어휘로 보지 않는다', () => {
+  assert.deepEqual(lintRecords([{ kind: 'fe:visual-diff', status: 'whatever', step: 'unit-green' }]), [])
+})
+
+test('어휘와 단계 목록을 주지 않으면 필드만 본다', () => {
+  const found = lintEvidenceRecords([{ kind: 'x', status: 'y', step: 'z' }, { kind: 'x' }])
+  assert.deepEqual(
+    found.map((p) => p.problem),
+    ['missing-status', 'missing-step'],
+  )
 })
