@@ -124,21 +124,34 @@ if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(run.runId)) {
 }
 
 const file = evidencePath(base, run.runId)
-const result = appendRecord(existsSync(file) ? readFileSync(file, 'utf8') : null, record, parseYaml)
+// 소비 저장소에서는 그 저장소 기준으로 보여 준다. 하네스 기준이면 ../가 줄줄이 붙는다.
+const shown = relative(base, file)
+/** 읽기 · 쓰기가 막히면 스택 대신 무엇이 안 됐는지 말하고 끝낸다. 적은 것은 없다. */
+const orRefuse = (what, action) => {
+  try {
+    return action()
+  } catch (error) {
+    console.error(`적지 않았다 — ${shown}을 ${what} 못했다`)
+    console.error(`  ${error.message}`)
+    process.exit(1)
+  }
+}
+const current = existsSync(file) ? orRefuse('읽지', () => readFileSync(file, 'utf8')) : null
+const result = appendRecord(current, record, parseYaml)
 if (result.error) {
-  console.error(`적지 않았다 — ${relative(base, file)}`)
+  console.error(`적지 않았다 — ${shown}`)
   console.error(`  ${describeRefusal(result)}`)
   process.exit(1)
 }
 
-// 소비 저장소에서는 그 저장소 기준으로 보여 준다. 하네스 기준이면 ../가 줄줄이 붙는다.
-const shown = relative(base, file)
 if (dryRun) {
   console.log(`적지 않았다 (--dry-run). ${shown}에 이렇게 덧붙는다:\n`)
   console.log(renderRecord(record).trimEnd())
 } else {
-  mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, result.text)
+  orRefuse('쓰지', () => {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, result.text)
+  })
   console.log(`적었다 — ${shown}  (${result.count}번째)`)
   console.log(renderRecord(record).trimEnd())
 }
