@@ -15,12 +15,11 @@
 cat workflows/change.yaml     # 대본. 자동으로 돌지 않는다
 ```
 
-프론트엔드 프로파일이 켜져 있으면 여기에 세 단계가 더 끼어든다.
+프론트엔드 프로파일이 켜져 있으면 여기에 두 단계가 더 끼어든다.
 
 | 끼는 것 | 어디에 |
 |---|---|
 | `design` | `specification`과 **병렬** |
-| `state-data` | `implementation`과 **병렬** |
 | `accessibility` | `documentation` **앞** |
 
 이건 `profiles/frontend/profile.yaml`의 `workflowExtensions`가 정한다.
@@ -394,7 +393,7 @@ commit ─╳→ push ─╳→ pr-create
 | 토큰 부재·대비 부족 | `design` |
 | 테스트가 안 돌음·red `rejected` | `tester` |
 | 마크업·렌더 상태 | `implementation` |
-| 데이터 페칭·상태 로직 | `state-data` |
+| 데이터 페칭·상태 로직 | `implementation` |
 | 커버리지 누락 | `tester` |
 | 문서 누락·설명과 계약 불일치 | `documentation` |
 | 문서 영향 판정이 없음 | `spec` |

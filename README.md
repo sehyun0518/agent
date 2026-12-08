@@ -259,5 +259,6 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0040](docs/adr/0040-consumer-mirror.md) | 생성물을 소비 저장소로 냅니다. 매니페스트에 적은 것만 지웁니다. |
 | [ADR-0044](docs/adr/0044-evidence-record-lint.md) | 대조될 수 없는 증거 레코드를 브리핑이 짚습니다. 판정하지 않습니다. |
 | [ADR-0052](docs/adr/0052-evidence-record-command.md) | 증거 레코드를 명령으로 적습니다. 모양이 맞지 않으면 적지 않습니다. |
+| [ADR-0053](docs/adr/0053-data-layer-as-knowledge.md) | 데이터 레이어는 끼워 넣는 단계가 아니라 구현이 읽는 지식입니다. |
 
 구조 이관 내역은 [docs/migration/inventory.md](docs/migration/inventory.md)에서 확인할 수 있습니다.
