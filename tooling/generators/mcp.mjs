@@ -93,7 +93,7 @@ export function mergeCodexMcp(current, generated) {
       throw new Error(`Codex MCP ${name}: 개인 설정과 충돌한다. 서버 선언을 소스로 옮긴다.`)
     }
   }
-  const block = generated ? `${BEGIN}\n# 생성물: profiles/ · capabilities/를 고치고 npm run generate를 실행한다.\n${generated}${END}` : ''
+  const block = generated ? `${BEGIN}\n# 생성물: packs/ · capabilities/를 고치고 npm run generate를 실행한다.\n${generated}${END}` : ''
   const result = starts.length ? current.slice(0, start) + block + current.slice(end)
     : !block ? current : current + (current && !current.endsWith('\n') ? '\n' : '') + (current ? '\n' : '') + block + '\n'
   const expected = personal

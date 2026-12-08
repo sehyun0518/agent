@@ -1,6 +1,6 @@
 # PostHog MCP
 
-`profiles/frontend/packs.yaml`의 `posthog` 팩이 `implementation`에 거는 바인딩이 PostHog 서버와
+`packs/packs.yaml`의 `posthog` 팩이 `implementation`에 거는 바인딩이 PostHog 서버와
 `mcp__posthog` 도구 권한의 단일 출처다. `npm run generate`는 Claude 구현 에이전트와
 Codex의 `.codex/config.toml`과 `.codex/agents/implementation.toml`에 반영한다.
 TOML이 실제 서브 에이전트 등록이며 다른 하네스 역할에서는 미배정 MCP를 비활성화한다.
@@ -24,7 +24,7 @@ US·EU 데이터 리전이 자동으로 선택된다. 공용 설정에 API 키�
 계약에 지정된 조직·프로젝트·환경을 먼저 확인한다. 이벤트와 속성, 오류, 기능 플래그를
 조회해 구현 근거로 사용하고 계측 코드는 기존 `implementation#integration` 범위에서
 작성한다. 이벤트 이름·샘플링·PII 처리 기준은
-[관측성 계약](../profiles/frontend/knowledge/OBSERVABILITY.md)을 따른다.
+[관측성 계약](../packs/knowledge/OBSERVABILITY.md)을 따른다.
 
 기능 플래그 롤아웃·실험·대시보드 등 원격 변경은 현재 계약에 배정된 작업만 수행한다.
 MCP 결과는 계층별 테스트 증거를 대체하지 않는다. 인증 정보와 불필요한 사용자 데이터를

@@ -13,7 +13,7 @@ description: 버그를 가장 낮은 책임 경계에서 먼저 재현하고 uni
 
 **워크플로 파일에 없는 단계가 1개 더 있다.**
 
-- `profiles/frontend/profile.yaml`의 `workflowExtensions` — `accessibility`
+- `packs/packs.yaml`의 팩이 `workflowExtensions`로 끼운다 — `accessibility`
 
 삽입 지점은 프로파일이 소유하므로 그 파일에서 읽는다. 워크플로 파일만 따르면
 도메인 단계가 통째로 빠지고, 아무것도 그것을 지적하지 않는다.

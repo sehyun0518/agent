@@ -37,7 +37,7 @@ export function findWidenedHosts(coreAllowlist, profileAllowlist) {
  * 소비 저장소가 채워야 하는데 비어 있는 곳.
  *
  * **이 저장소에서는 돌지 않는다.** `kind: repository` 프로파일은 소비 저장소에 있고
- * 이 검증기는 `profiles/`만 걷는다. 배포가 정해져 소비 저장소에서 검증기가 돌 때 처음
+ * 이 검증기는 하네스 자신의 선언만 걷는다. 배포가 정해져 소비 저장소에서 검증기가 돌 때 처음
  * 돈다(ADR-0001 D9). `commands.test.<layer>`를 같은 조건으로 요구하는 검사가 이미 같은
  * 모양으로 있다 — 새 패턴이 아니다.
  *

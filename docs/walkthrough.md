@@ -21,7 +21,7 @@ cat workflows/change.yaml     # 대본. 자동으로 돌지 않는다
 |---|---|
 | `accessibility` | `documentation` **앞** |
 
-이건 `profiles/frontend/packs.yaml`의 `ui` 팩이 `workflowExtensions`로 정한다.
+이건 `packs/packs.yaml`의 `ui` 팩이 `workflowExtensions`로 정한다.
 
 **끼우지 않는 것도 있다.** `design`과 `project-design-inspect`·`decide`·`scaffold`는 사람이
 부를 때만 도는 스킬이다(`run.manual`). 흐름에 끼울 수 없고 모델이 스스로 고르지도
@@ -355,7 +355,7 @@ summary: "내부 헬퍼 시그니처만 변경. 외부에서 관찰되는 계약
 
 지적마다 **파일·라인·위반한 규칙**을 적는다. 모호한 피드백은 라우팅이 불가능하다.
 
-소유자 이름은 `routing`이 정한다 — 코어 줄은 `profiles/frontend/profile.yaml`에, 나머지는 고른 팩에 있다.
+소유자 이름은 `routing`이 정한다 — 코어 줄은 `packs/packs.yaml`의 `base`에, 나머지는 고른 팩에 있다.
 
 ---
 

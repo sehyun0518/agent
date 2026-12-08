@@ -2,10 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://agent-harness/schemas/packs.schema.json",
   "title": "Pack catalog",
-  "description": "팩 목록 (profiles/<id>/packs.yaml). 저장소가 고르는 것을 담는다 — 규칙 팩 · 도구 · 테스트 계층 · 끼워 넣는 단계 · 배정표 · 연결표 · 지식 문서. 프로파일은 이것을 주입하지 않는다. 소비 저장소가 packs로 고른 것과 그것이 requires로 기대는 것만 주입된다 (ADR-0051 · ADR-0058).",
+  "description": "팩 목록 (packs/packs.yaml). 하네스에 하나다. 저장소가 고르는 것(packs)과 어느 저장소에나 붙는 것(base)을 담는다. 소비 저장소가 자기 프로파일의 packs로 고른 것과 그것이 requires로 기대는 것만 주입된다 (ADR-0051 · ADR-0058 · ADR-0059).",
   "type": "object",
   "required": [
     "schemaVersion",
+    "namespace",
     "packs"
   ],
   "additionalProperties": false,
@@ -109,6 +110,29 @@
             "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/knowledge",
             "description": "이 팩이 가리키는 지식 문서. 프로파일의 같은 필드와 모양이 같다 (ADR-0058)."
           }
+        }
+      }
+    },
+    "namespace": {
+      "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/namespace",
+      "description": "팩이 내는 스킬과 확장 토큰의 접두사."
+    },
+    "base": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "팩을 하나도 고르지 않아도 놓이는 것. 코어 Capability의 배정표 · 지적 연결표, 지식 문서, Git 정책 (ADR-0059).",
+      "properties": {
+        "roster": {
+          "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/roster"
+        },
+        "routing": {
+          "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/routing"
+        },
+        "knowledge": {
+          "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/knowledge"
+        },
+        "git": {
+          "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/git"
         }
       }
     }

@@ -2240,7 +2240,7 @@ test('프로파일을 읽었는데 키가 없는 것과 안 읽은 것을 가른
   assert.match(renderStepBriefing(있음), /다른 이름으로 선언했는지/)
 })
 
-// 도메인 프로파일이 commands: {} 를 갖고 있다. 빈 객체는 봤다고 세지 않는다.
+// 고른 팩이 commands: {} 를 갖고 있다. 빈 객체는 봤다고 세지 않는다.
 test('빈 commands는 봤다고 세지 않는다', () => {
   const wf = { id: 'w', steps: [{ id: 's', capability: 'te', variant: 'ui' }] }
   const caps = new Map([['te', { variants: { ui: { commandKey: 'test.ui' } } }]])
@@ -2719,7 +2719,7 @@ test('id가 같아도 도메인 제안은 살아 있다', () => {
 
 test('suggestions가 없어도 렌더가 터지지 않는다', () => {
   assert.deepEqual(renderLayerAdvice([{ layer: 'unit' }]), [
-    'testing.layers.unit가 없다. 도메인 프로파일에도 그 계층이 없어 제안할 것이 없다.',
+    'testing.layers.unit가 없다. 팩 목록에도 그 계층이 없어 제안할 것이 없다.',
   ])
   assert.deepEqual(renderLayerAdvice(undefined), [])
 })
@@ -3546,10 +3546,10 @@ test('run을 단 스킬의 id는 실행자 이름으로 풀린다', () => {
 // 실제 프로파일과 생성물. 선언에서 역할이 빠졌고 생성물이 그것을 따로 돌리는지 본다.
 test('접근성 점검은 역할 없이 읽기 전용으로 따로 돈다', async () => {
   const read = (path) => exFs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
-  const raw = parseYaml(read('profiles/frontend/profile.yaml'))
   // 하네스 자신의 생성물은 팩 목록 전체를 담는다. 브라우저 도구는 웹 팩이 더한다 (ADR-0051).
   const packs = await import('./profile-packs.mjs')
-  const catalog = parseYaml(read('profiles/frontend/packs.yaml'))
+  const catalog = parseYaml(read('packs/packs.yaml'))
+  const raw = (await import('./pack-catalog.mjs')).baseProfile(catalog)
   const profile = packs.applyPacks(raw, catalog, 'all')
   // 접근성 점검은 화면 팩에 있다 (ADR-0058). 브라우저 도구 없이 적혀 있다.
   assert.equal(exName(catalog.packs.ui.skills.find((s) => s.id === 'accessibility-audit').run), 'reader')
@@ -3573,7 +3573,7 @@ test('접근성 점검은 역할 없이 읽기 전용으로 따로 돈다', asyn
   assert.deepEqual(exCollect([packs.applyPacks(raw, catalog, [])], tiers).steps, [])
 
   // 원본은 플랫폼을 모른다. 생성물만 실행자를 적는다.
-  assert.doesNotMatch(read('profiles/frontend/skills/accessibility-audit/SKILL.md'), /^context:/m)
+  assert.doesNotMatch(read('packs/skills/accessibility-audit/SKILL.md'), /^context:/m)
   const mirrored = read('.claude/skills/accessibility-audit/SKILL.md')
   assert.match(mirrored, /^context: fork$/m)
   assert.match(mirrored, new RegExp(`^agent: ${executor.id}$`, 'm'))
@@ -3670,7 +3670,7 @@ test('두 흐름 모두 moot이면 구현과 green을 넘어가고 결과는 red
 // 도구가 붙었다. 실행 환경에 묶인 것은 팩 목록에 있고 저장소가 고른 것만 더해져야 한다.
 {
   const { applyPacks, findPackProblems, chosenPacks, describePackProblem, detectPacks, packIds, expandPacks } = await import('./profile-packs.mjs')
-  const { readPackCatalog, repositoryDependencies } = await import('./pack-catalog.mjs')
+  const { readPackCatalog, repositoryDependencies, baseProfile } = await import('./pack-catalog.mjs')
   const { packsBlock, packsNotChosen, skeleton } = await import('../setup/init.mjs')
   const { readFileSync, mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs')
   const { fileURLToPath } = await import('node:url')
@@ -3939,10 +3939,44 @@ test('두 흐름 모두 moot이면 구현과 green을 넘어가고 결과는 red
   })
 
   // 실제 선언. 프로파일에는 실행 환경에 묶인 것이 없고, 브라우저 도구는 웹 팩에만 있다.
+  test('팩 목록의 base는 어느 저장소에나 붙는 넷만 받고, 프로파일 파일의 kind는 repository 하나다', async () => {
+    const { default: Ajv } = await import('ajv/dist/2020.js')
+    const ajv = new Ajv({ allErrors: true, strict: false })
+    const contract = (name) =>
+      JSON.parse(readFileSync(fileURLToPath(new URL(`../../packages/manifest-contracts/${name}`, import.meta.url)), 'utf8'))
+    const profileSchema = contract('profile.schema.json')
+    const validateProfile = ajv.compile(profileSchema)
+    const validatePacks = ajv.compile(contract('packs.schema.json'))
+    const ok = { schemaVersion: 1, namespace: 'x', packs: { web: { title: '웹' } } }
+    assert.equal(validatePacks(ok), true)
+    assert.equal(validatePacks({ ...ok, base: { roster: [], routing: [], knowledge: {}, git: {} } }), true)
+    // 스킬 · 바인딩 · 끼워 넣는 단계가 base로 다시 올라오지 못한다 (ADR-0059 결정 2).
+    for (const key of ['skills', 'bindings', 'workflowExtensions', 'testing', 'agents']) {
+      assert.equal(validatePacks({ ...ok, base: { [key]: [] } }), false, key)
+    }
+    // 네임스페이스가 없으면 스킬 참조와 확장 토큰의 접두사를 정할 수 없다.
+    assert.equal(validatePacks({ schemaVersion: 1, packs: ok.packs }), false)
+    const profile = { schemaVersion: 1, id: 'x', kind: 'repository', namespace: 'x' }
+    assert.equal(validateProfile(profile), true)
+    assert.equal(validateProfile({ ...profile, kind: 'domain' }), false)
+  })
+  test('base가 없거나 모양이 틀려도 죽지 않고, 네임스페이스가 없으면 문서를 내지 않는다', () => {
+    assert.equal(baseProfile(null), null)
+    assert.equal(baseProfile({ packs: {} }), null)
+    assert.deepEqual(Object.keys(baseProfile({ namespace: 'x', base: [] })).sort(), ['id', 'kind', 'namespace', 'schemaVersion', 'title'])
+    const doc = baseProfile({ namespace: 'x', base: { roster: [{ unit: 'a', runner: 'b' }] } })
+    assert.equal(doc.id, 'x')
+    assert.deepEqual(doc.roster, [{ unit: 'a', runner: 'b' }])
+  })
   test('프론트엔드 프로파일은 팩을 주입하지 않고 브라우저 자동화 도구는 웹 팩에만 있다', () => {
-    const profilePath = fileURLToPath(new URL('../../profiles/frontend/profile.yaml', import.meta.url))
-    const profile = parseYaml(readFileSync(profilePath, 'utf8'))
-    const catalog = readPackCatalog(profilePath)
+    // 도메인 프로파일 파일은 없다. 팩을 고르지 않아도 놓이는 것은 목록의 base다 (ADR-0059).
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    assert.equal(exFs.existsSync(join(root, 'profiles')), false)
+    const catalog = readPackCatalog(root)
+    const profile = baseProfile(catalog)
+    assert.deepEqual(Object.keys(catalog.base).sort(), ['git', 'knowledge', 'roster', 'routing'])
+    assert.equal(profile.kind, 'domain')
+    assert.equal(profile.namespace, catalog.namespace)
     const text = (value) => JSON.stringify(value ?? null)
 
     assert.ok(!text(profile).includes('playwright'), '프로파일')
@@ -4003,10 +4037,10 @@ test('manual 스킬을 흐름에 끼우면 짚는다', () => {
 
 test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual 스킬이다', async () => {
   const read = (path) => exFs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
-  const raw = parseYaml(read('profiles/frontend/profile.yaml'))
-  assert.equal(raw.agents, undefined)
   // 넷은 팩에 있다 — design은 화면 팩, 셋은 프로젝트 설계 팩 (ADR-0058).
-  const catalog = parseYaml(read('profiles/frontend/packs.yaml'))
+  const catalog = parseYaml(read('packs/packs.yaml'))
+  const raw = (await import('./pack-catalog.mjs')).baseProfile(catalog)
+  assert.equal(raw.agents, undefined)
   assert.deepEqual(catalog.packs['project-design'].skills.map((s) => s.id), [
     'project-design-inspect',
     'project-design-decide',
@@ -4019,7 +4053,7 @@ test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual �
     assert.equal(skill.run.tier, tier, id)
     assert.equal(skill.run.manual, true, id)
     assert.match(read(`.claude/skills/${id}/SKILL.md`), /^disable-model-invocation: true$/m, id)
-    assert.doesNotMatch(read(`profiles/frontend/skills/${id}/SKILL.md`), /^(context|disable-model-invocation):/m, id)
+    assert.doesNotMatch(read(`packs/skills/${id}/SKILL.md`), /^(context|disable-model-invocation):/m, id)
     assert.equal(exFs.existsSync(new URL(`../../.claude/agents/${id}.md`, import.meta.url)), false, id)
   }
   assert.deepEqual(exManualInserts(profile), [])

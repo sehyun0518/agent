@@ -26,7 +26,7 @@
 ## 이관 기록
 
 구 `agents/orchestration.md`의 §0~8이 이 문서다. §9 "프론트엔드 인스턴스화"는
-`profiles/frontend/profile.yaml`로 옮겨졌다.
+`profiles/frontend/profile.yaml`로 옮겨졌다가, 지금은 `packs/packs.yaml`의 `base`와 팩에 있다 (ADR-0059).
 
 분리 전에는 역할이 하나 늘 때마다 §9의 로스터·DAG·라우팅 세 곳을 고쳐야 했다.
 이제 Capability를 추가해도 이 문서는 바뀌지 않는다.

@@ -42,9 +42,7 @@ for (const path of walk(join(HARNESS, 'capabilities'), (p) => basename(p) === 'c
 const commandKeys = declaredCommandKeys(capabilities)
 
 // 팩 목록과 이 저장소의 의존성 (ADR-0051). 제안만 한다.
-const catalogs = walk(join(HARNESS, 'profiles'), (p) => basename(p) === 'profile.yaml')
-  .map(readPackCatalog)
-  .filter(Boolean)
+const catalogs = [readPackCatalog(HARNESS)].filter(Boolean)
 const available = catalogs.flatMap(packIds)
 const detected = detectPacks(catalogs, repositoryDependencies(repo))
 
