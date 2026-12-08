@@ -58,7 +58,7 @@ destructive: false < true
 
 ```yaml
 namespace: frontend
-# → frontend:design.tokens-frozen, frontend:a11y.axe-result ...
+# → frontend:a11y.audited, frontend:a11y.axe-result ...
 ```
 
 코어 어휘(`docs/vocabulary.md`)를 건드리지 않고 도메인 증거를 늘릴 수 있는 이유다.
@@ -67,4 +67,4 @@ namespace: frontend
 
 | id | 담는 것 |
 |---|---|
-| `frontend` | design·accessibility 역할, project-design 3종(수동), React/RN/Lynx 규칙 팩, Lynx 레퍼런스, 컴포넌트 API 패턴 스킬, 데이터 레이어 스킬, 끼워 넣는 단계 2개 |
+| `frontend` | accessibility 역할, design과 project-design 3종(수동), React/RN/Lynx 규칙 팩, Lynx 레퍼런스, 컴포넌트 API 패턴 스킬, 데이터 레이어 스킬, 시각 확인 스킬, 끼워 넣는 단계 1개 |

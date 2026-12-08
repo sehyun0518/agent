@@ -11,12 +11,15 @@ description: >-
 # ---------------------------------------------------------------- 도메인 전용 역할
 # Capability에 속하지 않는다. 프론트엔드가 아니면 존재하지 않는 역할들이다.
 agents:
+  # workflowExtensions에 넣지 않는다 — 수동 전용이다. 시각 결정이 이미 있는 변경에서는
+  # 할 일이 없고, 그 확인은 specification에 붙는 visual-check 스킬이 한다 (ADR-0054).
   - id: design
     file: agents/design.md
     description: >-
       기능의 디자인 토큰과 컴포넌트별 시각 스펙을 산출합니다 — 색·간격·타이포·상태·반응형.
-      계약 고정과 병렬로 기능 시작 단계에서 사용하세요. 컴포넌트를 직접 구현하지 않고,
-      구현이 소비할 토큰과 스펙만 만듭니다.
+      시안도 디자인 표준도 없어 시각 결정을 새로 내려야 할 때 직접 부르세요. 흐름에
+      자동으로 끼지 않습니다. 컴포넌트를 직접 구현하지 않고, 구현이 소비할 토큰과
+      스펙만 만듭니다.
     tools: [Read, Grep, Glob, Bash, Write, Edit, mcp__playwright]
     modelTier: strong
     memory: project
@@ -110,6 +113,9 @@ skills:
   - id: data-layer
     path: skills/data-layer
     description: 데이터 레이어(API 클라이언트·페칭 훅·상태 스토어)를 만들 때의 규칙
+  - id: visual-check
+    path: skills/visual-check
+    description: 화면이 바뀌는 변경에서 정해진 시각 결정을 구현 전에 확인하는 규칙
   - id: react-best-practice
     path: skills/react-best-practice
     description: 웹 React/Next 성능 규칙 팩
@@ -141,7 +147,10 @@ bindings:
       - frontend:patterns-children-render-props
       - frontend:patterns-explicit-variants
       - frontend:react19-no-forwardref
-    note: 컴포넌트 API를 계약으로 고정할 때 보는 설계 규칙.
+      - frontend:visual-check
+    note: >-
+      컴포넌트 API를 계약으로 고정할 때 보는 설계 규칙. visual-check는 화면이 바뀌는
+      변경에서만 읽는다 (ADR-0054).
 
   - capability: implementation
     # 택일. 타깃이 다른 규칙 팩을 섞지 않는다 — 웹 컴포넌트에 RN 규칙을, ReactLynx에
@@ -229,10 +238,11 @@ roster:
     runner: project-design-decide
   - unit: 프로젝트 골격 실체화
     runner: project-design-scaffold
-  - unit: 계약·컴포넌트 계획
-    runner: specification
+  # 시각 결정이 없을 때만. 이것도 사람이 직접 부른다 (ADR-0054).
   - unit: 토큰·시각 스펙
     runner: design
+  - unit: 계약·컴포넌트 계획
+    runner: specification
   - unit: 순수 함수 테스트 설계
     runner: test-design#unit
   - unit: UI 테스트 설계
@@ -260,21 +270,6 @@ roster:
 workflowExtensions:
   - workflow: "*"
     insert:
-      - id: design
-        runner: design
-        mode: parallel-with
-        anchorCapability: specification
-        produces: [frontend:design.tokens-frozen]
-        evidence:
-          - kind: changed-files
-            required: true
-            artifactRequired: true
-        completion:
-          requiresEvidence: [changed-files]
-        note: >-
-          계약 고정과 같은 시점에 토큰·시각 스펙을 낸다. 둘 다 끝나야 하류가 병렬로 간다.
-          review 전용 흐름에는 계약 고정 단계가 없으므로 이 삽입은 건너뛰어진다.
-
       - id: accessibility
         runner: accessibility
         mode: before
@@ -305,6 +300,9 @@ routing:
     owner: specification
   - symptom: 토큰 부재·대비 부족(뿌리가 토큰)
     owner: design
+    exception: >-
+      design은 흐름에 끼지 않으므로 사람이 부른다. 토큰을 저장소 밖에서 관리하면 그
+      관리자에게 넘긴다.
   - symptom: 마크업·렌더 상태·컴포넌트 경계
     owner: implementation
   - symptom: 데이터 페칭·API 클라이언트·상태 로직
