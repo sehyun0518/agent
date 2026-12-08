@@ -3118,6 +3118,16 @@ test('없는 필드 · 없는 단계 · 어휘 밖 kind · 허용되지 않는 s
   )
 })
 
+test('kind가 문자열이 아니면 어휘 밖 kind로 짚는다', () => {
+  const found = lintRecords([{ kind: true, status: 'passed', step: 'unit-green' }])
+  assert.deepEqual(found, [{ index: 1, problem: 'unknown-kind', detail: 'true' }])
+  // 어휘를 주지 않아도 짚는다.
+  assert.deepEqual(
+    lintEvidenceRecords([{ kind: 123, status: 'passed', step: 'x' }]).map((p) => p.problem),
+    ['unknown-kind'],
+  )
+})
+
 // 프로파일이 삽입 단계로 넣은 kind는 어휘 밖이다. 그것을 틀렸다고 하면 삽입을 못 쓴다.
 test('네임스페이스 kind는 어휘로 보지 않는다', () => {
   assert.deepEqual(lintRecords([{ kind: 'fe:visual-diff', status: 'whatever', step: 'unit-green' }]), [])

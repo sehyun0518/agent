@@ -107,7 +107,13 @@ export function lintEvidenceRecords(doc, { evidenceVocabulary, stepIds } = {}) {
       problems.push({ index, problem: 'unknown-step', detail: String(record.step) })
     }
 
-    const kind = typeof record.kind === 'string' ? record.kind : null
+    // YAML은 `kind: true` · `kind: 123`을 문자열로 읽지 않는다. 대조는 문자열끼리라
+    // 이런 값은 어디에도 맞지 않는다 — 어휘를 받지 않았어도 짚는다.
+    if (record.kind && typeof record.kind !== 'string') {
+      problems.push({ index, problem: 'unknown-kind', detail: String(record.kind) })
+      return
+    }
+    const kind = record.kind || null
     if (!kind || kind.includes(':') || !evidenceVocabulary) return
     const entry = evidenceVocabulary[kind]
     if (!entry) {
