@@ -257,5 +257,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0038](docs/adr/0038-layer-applicability.md) | 계층은 전부 필수이고, 해당 없음은 계약 고정 단계가 판정합니다. |
 | [ADR-0039](docs/adr/0039-setup-command.md) | 설정 커맨드는 뼈대를 놓고 채울 것을 알려줍니다. 탐지하지 않습니다. |
 | [ADR-0040](docs/adr/0040-consumer-mirror.md) | 생성물을 소비 저장소로 냅니다. 매니페스트에 적은 것만 지웁니다. |
+| [ADR-0041](docs/adr/0041-human-check-residual.md) | 러너가 있는 계층에서 사람이 확인하는 잔여분을 따로 둡니다. 전이를 막지 않습니다. |
+| [ADR-0042](docs/adr/0042-command-targets.md) | 명령 키 하나가 대상별 명령을 가질 수 있습니다. 대상은 계약 고정 단계가 고릅니다. |
 
 구조 이관 내역은 [docs/migration/inventory.md](docs/migration/inventory.md)에서 확인할 수 있습니다.

@@ -948,6 +948,10 @@ function checkProfilePermissions(file, doc) {
     'both-runner-and-manual': (l) => `testing.layers.${l}: libraries와 manual이 함께 있다. 러너가 있으면 그것을 쓴다.`,
     'manual-with-command': (l) => `testing.layers.${l}: manual인데 commands.test.${l}가 있다. 러너가 있으면 그것을 쓴다.`,
     'missing-command': (l) => `testing.layers.${l}: repository override에는 commands.test.${l} 또는 manual이 필요하다.`,
+    'human-check-with-manual': (l) =>
+      `testing.layers.${l}: manual과 humanCheck가 함께 있다. 계층 전체가 수동이면 manual만 둔다 (ADR-0041).`,
+    'human-check-without-runner': (l) =>
+      `testing.layers.${l}: humanCheck인데 commands.test.${l}가 없다. 러너가 없으면 잔여분이 아니라 manual이다 (ADR-0041).`,
   }
   for (const { layer, problem } of findTestLayerConflicts(testLayers, doc.commands, doc.kind)) {
     fail(file, TEST_LAYER_MESSAGE[problem](layer))

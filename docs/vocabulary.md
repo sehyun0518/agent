@@ -96,6 +96,7 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | `test.<layer>.red-proof` | 해당 계층 실패가 예상한 단언 때문임을 보이는 근거 | `confirmed` · `rejected` · `moot`(integration·e2e만) |
 | `test.integration.manual-result` | 러너 대신 문서화된 수동 절차로 검증한 결과 | `passed` · `failed` |
 | `test.e2e.manual-result` | 러너 대신 문서화된 수동 절차로 검증한 결과 | `passed` · `failed` |
+| `test.e2e.human-check` | 러너가 있는 계층에서 러너가 판정하지 못해 사람이 확인한 잔여분 | `passed` · `failed` · `pending` |
 | `test.<layer>.applicability` | 이 변경에 그 계층이 해당되는지, 아니면 왜 아닌지 | `applicable` · `not-applicable` |
 | `documentation-impact` | 이 변경이 어떤 문서에 영향을 주는지, 없다면 왜 없는지 | `required` · `not-applicable` |
 | `review-findings` | 지적 목록 + 우선순위 + 소유자 | `recorded` |
@@ -123,6 +124,10 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 `manual-result`는 생략이 **아니다.** 검증은 했고 러너를 쓰지 않았을 뿐이라 승인이 필요
 없다. 승인은 "검증을 포기한다"에 붙는 것이지 "다른 방법으로 검증했다"에 붙는 것이 아니다.
 성립 조건은 `workflows/gates/require-test-evidence.md`가 정한다 (ADR-0013).
+
+`human-check`는 `manual-result`와 다르다. 러너가 **있는** 계층에서 러너가 판정하지 못하는
+잔여분이고, 계층의 완료 조건이 아니며 전이를 막지 않는다. `pending`은 판정 레이어가 후속
+항목으로 싣는다 (ADR-0041).
 
 `integration`·`e2e`에만 있는 이유는 그 둘만 러너가 저장소 밖 환경(에뮬레이터·기기·실
 서버)을 요구할 수 있기 때문이다. `unit`·`ui`는 같은 프로세스 안에서 도므로 "러너를 둘 수
