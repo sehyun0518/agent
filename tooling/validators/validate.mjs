@@ -25,7 +25,8 @@ import { findLayerAdvice, renderLayerAdvice } from './layer-advice.mjs'
 import { findLayerStepsWithoutEscape, findUnproducedVerdicts } from './layer-applicability.mjs'
 import { findMissingScaffolds } from './workflow-scaffold.mjs'
 import { findUnisolatedBackgroundAgents } from './background-isolation.mjs'
-import { toolRequirement } from './tools.mjs'
+import { toolRequirement, writesFilesystem } from './tools.mjs'
+import { runSkills, findReaderWriteTools } from '../generators/executors.mjs'
 import { findEscalationCycles, findDanglingEscalations } from './escalation.mjs'
 import {
   findMissingAggregationInputs,
@@ -764,13 +765,32 @@ function loadWorkflows() {
 
 const WORKFLOWS = loadWorkflows()
 
+// 따로 도는 스킬의 실행자 등급. 생성기와 같은 표를 읽는다 (ADR-0055).
+const EXECUTOR_TIERS = JSON.parse(
+  readFileSync(join(ROOT, 'tooling', 'generators', 'executors.json'), 'utf8'),
+).tiers
+
 /**
  * 프로파일이 워크플로에 끼워 넣는 도메인 단계를 검사한다.
  * 순서의 단일 출처는 워크플로이고 프로파일은 삽입 지점만 선언한다 — 두 곳에서
  * 경쟁하는 순서 정의를 두지 않기 위해서다.
  */
 function checkWorkflowExtensions(file, doc) {
-  const runners = resolveRunners(CAPABILITIES, doc.agents ?? [])
+  const runners = resolveRunners(CAPABILITIES, doc.agents ?? [], doc.skills ?? [])
+
+  // 따로 도는 스킬은 역할 없이 단계를 돌린다 (ADR-0055). 역할에 걸던 검사를 여기에도 건다.
+  const agentIds = new Set((doc.agents ?? []).map((agent) => agent.id))
+  for (const skill of runSkills(doc)) {
+    if (agentIds.has(skill.id) || CAPABILITIES.has(skill.id)) {
+      fail(file, `skills/${skill.id}: run을 단 스킬의 id가 역할이나 capability와 겹친다. 실행자 이름이 둘을 가리킨다.`)
+    }
+    for (const tool of skill.run.tools ?? []) {
+      if (!toolRequirement(tool)) fail(file, `skills/${skill.id}: run.tools의 "${tool}"은 권한을 알 수 없는 도구다.`)
+    }
+  }
+  for (const { skill, tool } of findReaderWriteTools(doc, EXECUTOR_TIERS, writesFilesystem)) {
+    fail(file, `skills/${skill}: reader 등급에 쓰기 도구 "${tool}"을 더했다. 읽기 전용이 깨진다 (ADR-0007).`)
+  }
 
   // roster는 오케스트레이터가 실행자 이름을 아는 유일한 통로이고, routing은 판정 결과가
   // 되돌아갈 소유자를 정한다. 둘 중 하나라도 실재하지 않는 이름을 담으면 그 경로는
@@ -954,6 +974,15 @@ function checkProfilePermissions(file, doc) {
   }
 
   checkAgentPermissions(file, doc.agents, doc.permissions ?? { filesystem: 'write', network: 'allowlist' }, 'profile')
+  // 따로 도는 스킬도 도구를 든다 — 등급의 기본 도구에 스킬이 더한 것. 역할과 같은 한도를 건다 (ADR-0055).
+  checkAgentPermissions(
+    file,
+    runSkills(doc)
+      .filter((skill) => EXECUTOR_TIERS[skill.run.tier])
+      .map((skill) => ({ id: skill.id, tools: [...EXECUTOR_TIERS[skill.run.tier].tools, ...(skill.run.tools ?? [])] })),
+    doc.permissions ?? { filesystem: 'write', network: 'allowlist' },
+    'profile 따로 도는 스킬의',
+  )
   checkReadonlyAgents(file, doc.agents, 'profile')
 
   for (const binding of doc.bindings ?? []) {
