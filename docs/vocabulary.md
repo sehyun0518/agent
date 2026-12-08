@@ -44,7 +44,8 @@ Capability manifest의 `requires`·`produces`·`evidence[].kind`에 쓰이는 �
 | `implementation.completed` | 구현이 끝나고 변경 파일이 확정됨 | `implementation` |
 | `implementation.<phase>.completed` | 계층 구현 단계가 완료됨 (`logic-scaffold`·`logic`·`ui-scaffold`·`ui`·`integration`·`e2e`) | `implementation#<phase>` |
 | `documentation.completed` | 문서 갱신이 끝나고 변경 파일이 확정됨 | `documentation` |
-| `review.completed` | 최종 판정이 내려짐 (통과 여부는 verdict가 담음) | `review` |
+| `test.final.completed` | 최종 검증이 실행됨 | `test-execution#final` |
+| `review.completed` | 최종 판정이 내려짐 (통과 여부는 `review-verdict` 증거가 담음) | `review` |
 
 `test.*.completed`는 "실행됐다"만 뜻한다. 통과/실패는 증거의 `status`가 담고, 그 판정은
 워크플로의 전이 조건이 본다. 실행 사실과 판정 결과를 한 토큰에 섞으면 "돌렸는데 실패"와
@@ -98,7 +99,9 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | `test.e2e.manual-result` | 러너 대신 문서화된 수동 절차로 검증한 결과 | `passed` · `failed` |
 | `test.<layer>.applicability` | 이 변경에 그 계층이 해당되는지, 아니면 왜 아닌지 | `applicable` · `not-applicable` |
 | `documentation-impact` | 이 변경이 어떤 문서에 영향을 주는지, 없다면 왜 없는지 | `required` · `not-applicable` |
+| `test.final.result` | 판정 직전 트리에서 러너가 있는 계층을 전부 다시 돌린 결과 | `passed` · `failed` · `errored` |
 | `review-findings` | 지적 목록 + 우선순위 + 소유자 | `recorded` |
+| `review-verdict` | 최종 판정과 판정한 트리 | `passed` · `failed` |
 | `policy-decision` | 정책 판정 기록 (허용/거부 + 근거 정책 id) | `allowed` · `denied` |
 | `approval-record` | 파괴적 작업에 대한 사람의 승인 기록 | `granted` · `refused` |
 

@@ -31,6 +31,9 @@
     "test.e2e.completed": {
       "producedBy": "test-execution#e2e"
     },
+    "test.final.completed": {
+      "producedBy": "test-execution#final"
+    },
     "test-design.unit.completed": {
       "producedBy": "test-design#unit"
     },
@@ -238,6 +241,19 @@
       "statuses": [
         "required",
         "not-applicable"
+      ]
+    },
+    "test.final.result": {
+      "statuses": [
+        "passed",
+        "failed",
+        "errored"
+      ]
+    },
+    "review-verdict": {
+      "statuses": [
+        "passed",
+        "failed"
       ]
     },
     "review-findings": {
