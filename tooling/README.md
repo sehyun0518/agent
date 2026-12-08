@@ -66,6 +66,8 @@ npm run check      # 검증 + 드리프트 검사 (CI가 도는 것)
   도구의 조합마다 실행자 하나를 낸다. Claude에는 실행자 에이전트와 `context: fork`를
   단 스킬을, Codex에는 스킬을 읽고 따르는 서브 에이전트를 낸다. 등급은
   `executors.json`에 있다 (ADR-0055).
+- **사람이 부를 때만 도는 스킬.** `run.manual`이면 Claude 쪽 스킬 머리에
+  `disable-model-invocation: true`를 더한다 (ADR-0057).
 - **규칙 팩은 디렉터리 전체를 옮긴다.** `SKILL.md`만 옮기면 `rules/`가 드리프트 검사
   밖으로 나간다.
 - **고아를 지운다.** 소스에 대응이 없는데 관리 디렉터리에 남은 파일은 제거한다.

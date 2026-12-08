@@ -28,7 +28,7 @@ import { findLayerStepsWithoutEscape, findUnproducedVerdicts } from './layer-app
 import { findMissingScaffolds } from './workflow-scaffold.mjs'
 import { findUnisolatedBackgroundAgents } from './background-isolation.mjs'
 import { toolRequirement, writesFilesystem } from './tools.mjs'
-import { runSkills, findReaderWriteTools } from '../generators/executors.mjs'
+import { runSkills, findReaderWriteTools, findManualInserts } from '../generators/executors.mjs'
 import { findEscalationCycles, findDanglingEscalations } from './escalation.mjs'
 import {
   findMissingAggregationInputs,
@@ -813,6 +813,9 @@ function checkWorkflowExtensions(file, doc) {
     for (const tool of skill.run.tools ?? []) {
       if (!toolRequirement(tool)) fail(file, `skills/${skill.id}: run.tools의 "${tool}"은 권한을 알 수 없는 도구다.`)
     }
+  }
+  for (const { skill, workflow, insert } of findManualInserts(doc)) {
+    fail(file, `workflowExtensions[${workflow}].insert/${insert}: "${skill}"는 사람이 부를 때만 도는 스킬(run.manual)이다. 흐름에 끼울 수 없다 (ADR-0057).`)
   }
   for (const { skill, tool } of findReaderWriteTools(doc, EXECUTOR_TIERS, writesFilesystem)) {
     fail(file, `skills/${skill}: reader 등급에 쓰기 도구 "${tool}"을 더했다. 읽기 전용이 깨진다 (ADR-0007).`)

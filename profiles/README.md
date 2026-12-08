@@ -18,8 +18,8 @@ Capability가 다른 도메인에서 돈다.
 
 ```text
 profiles/<id>/
-├─ profile.yaml     namespace · agents · skills · bindings · roster · dag · routing
-├─ agents/          이 도메인에만 존재하는 역할
+├─ profile.yaml     namespace · skills · bindings · roster · dag · routing
+├─ agents/          이 도메인에만 존재하는 역할 (프론트엔드 프로파일에는 없다 — ADR-0057)
 ├─ skills/          도메인 규칙 팩과 패턴 스킬
 └─ knowledge/       느리게 변하는 도메인 상수 문서 (참조만, 인라인 금지)
 ```
@@ -94,6 +94,8 @@ skills:
 - 실행자 파일은 생성기가 낸다. 등급과 추가 도구가 같은 스킬은 실행자를 함께 쓴다.
 - 스킬은 대화를 보지 못하므로 **입력을 본문에 적는다** — 어느 기록을 읽는지.
 - 등급은 `tooling/generators/executors.json`에 있다.
+- `manual: true`를 달면 **사람이 부를 때만** 돈다. 모델이 스스로 고르지 않고,
+  `workflowExtensions`에 끼우면 검증이 실패한다 (ADR-0057).
 - `reader`는 쓰기 도구(`Write` · `Edit`)를 들지 않을 뿐이다. 셸은 들고 있으므로 쓰기가
   막힌 것은 아니고, 실행자 본문의 지시가 그것을 금한다 (ADR-0007).
 - 등급의 도구와 스킬이 더한 도구는 프로파일의 `permissions` 한도를 받는다.
@@ -124,4 +126,4 @@ namespace: frontend
 
 | id | 담는 것 |
 |---|---|
-| `frontend` | design과 project-design 3종(수동), 따로 도는 접근성 점검 스킬, 컴포넌트 API 패턴 스킬, 데이터 레이어 스킬, 시각 확인 스킬, 끼워 넣는 단계 1개. 실행 환경별 규칙 팩 · 시각 확인 도구 · 테스트 계층은 팩 목록(`web` · `react-native` · `lynx`)에 있다 |
+| `frontend` | 사람이 부를 때만 도는 스킬 넷(design · project-design 3종), 따로 도는 접근성 점검 스킬, 컴포넌트 API 패턴 스킬, 데이터 레이어 스킬, 시각 확인 스킬, 끼워 넣는 단계 1개. 실행 환경별 규칙 팩 · 시각 확인 도구 · 테스트 계층은 팩 목록(`web` · `react-native` · `lynx`)에 있다 |

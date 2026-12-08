@@ -23,9 +23,9 @@ cat workflows/change.yaml     # 대본. 자동으로 돌지 않는다
 
 이건 `profiles/frontend/profile.yaml`의 `workflowExtensions`가 정한다.
 
-**끼우지 않는 역할도 있다.** `design`과 `project-design-inspect`·`decide`·`scaffold`는 삽입 선언이
-없어서 어느 흐름에도 안 들어간다. 그것이 곧 수동 전용이라는 뜻이다 — 기능 요청이
-프로젝트 골격을 다시 정하게 두지 않는다(ADR-0010).
+**끼우지 않는 것도 있다.** `design`과 `project-design-inspect`·`decide`·`scaffold`는 사람이
+부를 때만 도는 스킬이다(`run.manual`). 흐름에 끼울 수 없고 모델이 스스로 고르지도
+않는다 — 기능 요청이 프로젝트 골격을 다시 정하게 두지 않는다 (ADR-0010 · ADR-0057).
 
 ---
 

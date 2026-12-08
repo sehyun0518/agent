@@ -104,6 +104,30 @@ export function collectExecutors(profiles, tiers) {
   return { executors: [...executors.values()].map(({ key, ...executor }) => executor), steps, problems }
 }
 
+/**
+ * 사람이 부를 때만 도는 스킬을 워크플로에 끼운 삽입.
+ *
+ * `manual`은 "흐름이 부르지 않는다"는 선언이다. 끼워 넣으면 두 선언이 어긋난다.
+ *
+ * @returns {Array<{skill: string, workflow: string, insert: string}>}
+ */
+export function findManualInserts(profile) {
+  // 검증 안 된 선언을 읽는다. id가 없는 스킬이나 빈 삽입에서 죽지 않는다 — 그것은 스키마가 짚는다.
+  const manual = new Set(
+    runSkills(profile)
+      .filter((skill) => skill.run.manual === true && typeof skill.id === 'string')
+      .map((skill) => skill.id),
+  )
+  const found = []
+  for (const extension of profile?.workflowExtensions ?? []) {
+    for (const insert of extension?.insert ?? []) {
+      if (!insert || !manual.has(insert.runner)) continue
+      found.push({ skill: insert.runner, workflow: extension.workflow, insert: insert.id })
+    }
+  }
+  return found
+}
+
 /** 읽기 전용 등급에 쓰기 도구를 더한 스킬. */
 export function findReaderWriteTools(profile, tiers, writes) {
   const found = []
@@ -125,15 +149,19 @@ export function findReaderWriteTools(profile, tiers, writes) {
  *
  * @param {string} text `SKILL.md` 본문
  * @param {string} executor 실행자 이름
+ * @param {{manual?: boolean}} [options] `manual`이면 모델이 스스로 고르지 못하게 한다
  * @returns {{text: string} | {error: string}}
  */
-export function withForkFrontmatter(text, executor) {
+export function withForkFrontmatter(text, executor, { manual = false } = {}) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text ?? '')
   if (!match) return { error: 'no-frontmatter' }
-  if (/^(context|agent|background)\s*:/m.test(match[1])) return { error: 'already-declared' }
+  if (/^(context|agent|background|disable-model-invocation)\s*:/m.test(match[1])) {
+    return { error: 'already-declared' }
+  }
   // 원본의 줄바꿈을 따른다. 섞으면 머리만 다른 줄바꿈이 된다.
   const nl = match[0].includes('\r\n') ? '\r\n' : '\n'
   const added = ['context: fork', `agent: ${executor}`, 'background: false']
+  if (manual) added.push('disable-model-invocation: true')
   const head = ['---', match[1], ...added, '---', ''].join(nl)
   return { text: head + text.slice(match[0].length) }
 }
