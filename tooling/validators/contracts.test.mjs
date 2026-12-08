@@ -3874,3 +3874,57 @@ test('두 흐름 모두 moot이면 구현과 green을 넘어가고 결과는 red
     assert.deepEqual(findPackProblems({ catalogs: [{ profile, catalog }] }), [])
   })
 }
+
+// ---------------------------------------------------------------------------
+// 사람이 부를 때만 도는 스킬 (ADR-0057)
+// ---------------------------------------------------------------------------
+
+const { findManualInserts: exManualInserts } = await import('../generators/executors.mjs')
+
+test('manual이면 모델이 스스로 고르지 못하게 머리에 적는다', () => {
+  const source = '---\nname: a\n---\n본문\n'
+  assert.match(exFork(source, 'writer', { manual: true }).text, /\nbackground: false\ndisable-model-invocation: true\n---\n/)
+  assert.doesNotMatch(exFork(source, 'writer').text, /disable-model-invocation/)
+  // 원본이 직접 적으면 run과 어긋날 수 있다.
+  assert.deepEqual(exFork('---\nname: a\ndisable-model-invocation: false\n---\n본문\n', 'writer'), {
+    error: 'already-declared',
+  })
+})
+
+test('manual 스킬을 흐름에 끼우면 짚는다', () => {
+  const profile = {
+    skills: [
+      { id: 'inspect', run: { tier: 'reader', manual: true } },
+      { id: 'audit', run: { tier: 'reader' } },
+    ],
+    workflowExtensions: [
+      { workflow: '*', insert: [{ id: 'a11y', runner: 'audit' }, { id: 'peek', runner: 'inspect' }] },
+    ],
+  }
+  assert.deepEqual(exManualInserts(profile), [{ skill: 'inspect', workflow: '*', insert: 'peek' }])
+  assert.deepEqual(exManualInserts({}), [])
+})
+
+test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual 스킬이다', () => {
+  const read = (path) => exFs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const profile = parseYaml(read('profiles/frontend/profile.yaml'))
+  assert.equal(profile.agents, undefined)
+  const tiers = { design: 'writer', 'project-design-inspect': 'reader', 'project-design-decide': 'writer', 'project-design-scaffold': 'writer' }
+  for (const [id, tier] of Object.entries(tiers)) {
+    const skill = profile.skills.find((s) => s.id === id)
+    assert.equal(skill.run.tier, tier, id)
+    assert.equal(skill.run.manual, true, id)
+    assert.match(read(`.claude/skills/${id}/SKILL.md`), /^disable-model-invocation: true$/m, id)
+    assert.doesNotMatch(read(`profiles/frontend/skills/${id}/SKILL.md`), /^(context|disable-model-invocation):/m, id)
+    assert.equal(exFs.existsSync(new URL(`../../.claude/agents/${id}.md`, import.meta.url)), false, id)
+  }
+  assert.deepEqual(exManualInserts(profile), [])
+  // 조사는 쓰기 도구를 들지 않는다 (ADR-0010).
+  assert.match(read('.claude/skills/project-design-inspect/SKILL.md'), /^agent: reader$/m)
+  // 흐름에 끼는 접근성 점검은 manual이 아니다.
+  assert.notEqual(profile.skills.find((s) => s.id === 'accessibility-audit').run.manual, true)
+  // 역할이 사라졌으면 그 커맨드도 남지 않는다.
+  for (const name of ['design', 'project-inspect', 'project-decide', 'project-scaffold']) {
+    assert.equal(exFs.existsSync(new URL(`../../.claude/commands/${name}.md`, import.meta.url)), false, name)
+  }
+})

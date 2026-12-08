@@ -553,7 +553,7 @@ const stepAgents = stepRunners.steps.map((step) => {
     skills: [],
   }
 })
-const forkTargets = new Map(stepRunners.steps.map((step) => [step.skill, step.executor]))
+const forkTargets = new Map(stepRunners.steps.map((step) => [step.skill, step]))
 // 같은 플랫폼에 나가는 것끼리 이름이 겹치면 파일을 덮어쓴다. Claude에는 역할과 실행자가,
 // Codex에는 역할과 스킬마다의 서브 에이전트가 나간다.
 for (const generated of [executorAgents, stepAgents]) {
@@ -590,12 +590,13 @@ for (const [platform, config] of Object.entries(platforms)) {
           emit(out(config.skillDir, name, rel), text)
           continue
         }
-        const forked = withForkFrontmatter(text, forkTargets.get(name))
+        const target = forkTargets.get(name)
+        const forked = withForkFrontmatter(text, target.executor, { manual: target.run.manual === true })
         if (forked.error) {
           errors.push(
             forked.error === 'no-frontmatter'
               ? `스킬 "${name}": run을 달았는데 SKILL.md에 frontmatter가 없다.`
-              : `스킬 "${name}": SKILL.md가 context · agent · background를 직접 적고 있다. run이 정한다.`,
+              : `스킬 "${name}": SKILL.md가 context · agent · background · disable-model-invocation을 직접 적고 있다. run이 정한다.`,
           )
           continue
         }
@@ -739,7 +740,9 @@ if (INTO) {
 } else {
   for (const [platform, config] of Object.entries(platforms)) {
     if (platform.startsWith('$') || !config.enabled) continue
-    for (const sub of [config.agentDir, config.skillDir, 'rules'].filter(Boolean)) {
+    // 커맨드도 본다. 빠져 있어서 수동 역할이 사라진 뒤에도 그 커맨드가 남아 없는 역할을
+    // 부르라고 안내했다 (ADR-0057).
+    for (const sub of [config.agentDir, config.skillDir, config.commandDir, 'rules'].filter(Boolean)) {
       for (const path of listFiles(join(ROOT, config.outputDir, sub))) {
         const rel = toPosix(relative(ROOT, path))
         if (expected.has(rel)) continue

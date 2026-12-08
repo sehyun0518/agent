@@ -8,65 +8,6 @@ description: >-
   같은 Capability가 다른 도메인에 그대로 쓰인다. 구 orchestration §9(로스터·DAG·
   라우팅)가 여기로 옮겨왔다.
 
-# ---------------------------------------------------------------- 도메인 전용 역할
-# Capability에 속하지 않는다. 프론트엔드가 아니면 존재하지 않는 역할들이다.
-agents:
-  # workflowExtensions에 넣지 않는다 — 수동 전용이다. 시각 결정이 이미 있는 변경에서는
-  # 할 일이 없고, 그 확인은 specification에 붙는 visual-check 스킬이 한다 (ADR-0054).
-  - id: design
-    file: agents/design.md
-    description: >-
-      기능의 디자인 토큰과 컴포넌트별 시각 스펙을 산출합니다 — 색·간격·타이포·상태·반응형.
-      시안도 디자인 표준도 없어 시각 결정을 새로 내려야 할 때 직접 부르세요. 흐름에
-      자동으로 끼지 않습니다. 컴포넌트를 직접 구현하지 않고, 구현이 소비할 토큰과
-      스펙만 만듭니다.
-    # 시각 확인 도구는 팩이 준다 — packs.yaml의 agents (ADR-0051).
-    tools: [Read, Grep, Glob, Bash, Write, Edit]
-    modelTier: strong
-    memory: project
-    color: yellow
-
-  # 프로젝트 상수를 정하는 세 역할. workflowExtensions에 넣지 않는다 — 그것이 곧
-  # 수동 전용이라는 선언이다. 기능 요청이 프로젝트 골격을 다시 정하게 두지 않는다.
-  # 변형이 아니라 역할 3개인 이유는 권한이 다르기 때문이다. 프로파일 agents는
-  # variants를 선언할 수 없고, 하나로 합치면 inspect의 읽기 전용이 사라진다.
-  - id: project-design-inspect
-    file: agents/project-design-inspect.md
-    description: >-
-      저장소를 훑어 프로젝트 상수 중 무엇이 고정됐고 무엇이 암묵이며 무엇이 없는지
-      가릅니다. 프로젝트를 시작하거나 기존 저장소에 하네스를 붙일 때 가장 먼저
-      사용하세요. 아무것도 정하지 않고 현재 상태만 근거와 함께 보고합니다.
-    tools: [Read, Grep, Glob, Bash]
-    modelTier: strong
-    memory: project
-    color: purple
-    readonly: true
-    scope: 프로젝트 단위 상수만. 기능 하나의 결정은 specification이 본다.
-
-  - id: project-design-decide
-    file: agents/project-design-decide.md
-    description: >-
-      inspect가 암묵·없음으로 판정한 축을 결정으로 만듭니다. 근거와 버린 대안과
-      대가를 함께 남깁니다. 골격을 만들지 않고 결정만 기록하며, 정할 수 없는 것은
-      무엇이 막고 있는지와 함께 보류로 남깁니다.
-    tools: [Read, Grep, Glob, Bash, Write, Edit]
-    modelTier: strong
-    memory: project
-    color: purple
-    scope: 결정 기록만. 폴더·설정·코드를 만들지 않는다.
-
-  - id: project-design-scaffold
-    file: agents/project-design-scaffold.md
-    description: >-
-      decide가 남긴 결정을 폴더·설정·규약 문서·최소 예시로 실체화합니다. 결정에 없는
-      것은 만들지 않고 필요해지면 decide로 되돌립니다. 기능을 만들지 않고 이후 기능이
-      딛고 설 바닥만 놓습니다.
-    tools: [Read, Grep, Glob, Bash, Write, Edit]
-    modelTier: strong
-    memory: project
-    color: purple
-    scope: 결정 문서에 있는 것만. 추측성 추상화를 넣지 않는다.
-
 # ---------------------------------------------------------------- 도메인 스킬
 skills:
   - id: architecture-avoid-boolean-props
@@ -105,6 +46,41 @@ skills:
     run:
       tier: reader
       modelTier: strong
+  # 사람이 부를 때만 도는 넷. 흐름에 끼지 않는다 — workflowExtensions에 넣지 않고
+  # manual을 단다. 기능 요청이 디자인 표준이나 프로젝트 골격을 다시 정하게 두지 않는다
+  # (ADR-0010 · ADR-0054). 역할이 아니라 따로 도는 스킬이다 (ADR-0057).
+  # 시각 결정이 이미 있는 변경에서는 design이 할 일이 없고, 그 확인은 specification에
+  # 붙는 visual-check가 한다. 시각 확인 도구는 팩이 준다 — packs.yaml의 agents.
+  - id: design
+    path: skills/design
+    description: >-
+      기능의 디자인 토큰과 컴포넌트별 시각 스펙을 산출합니다 — 색·간격·타이포·상태·반응형.
+      시안도 디자인 표준도 없어 시각 결정을 새로 내려야 할 때 직접 부르세요. 컴포넌트를
+      구현하지 않고, 구현이 소비할 토큰과 스펙만 만듭니다.
+    run: { tier: writer, modelTier: strong, manual: true }
+  # 프로젝트 상수를 정하는 셋. 하나로 합치지 않는 이유는 등급이 다르기 때문이다 —
+  # 합치면 조사의 읽기 전용이 사라진다.
+  - id: project-design-inspect
+    path: skills/project-design-inspect
+    description: >-
+      저장소를 훑어 프로젝트 상수 중 무엇이 고정됐고 무엇이 암묵이며 무엇이 없는지
+      가릅니다. 프로젝트를 시작하거나 기존 저장소에 하네스를 붙일 때 가장 먼저
+      부르세요. 아무것도 정하지 않고 현재 상태만 근거와 함께 보고합니다.
+    run: { tier: reader, modelTier: strong, manual: true }
+  - id: project-design-decide
+    path: skills/project-design-decide
+    description: >-
+      조사가 암묵·없음으로 판정한 축을 결정으로 만듭니다. 근거와 버린 대안과 대가를
+      함께 남깁니다. 골격을 만들지 않고 결정만 기록하며, 정할 수 없는 것은 무엇이 막고
+      있는지와 함께 보류로 남깁니다.
+    run: { tier: writer, modelTier: strong, manual: true }
+  - id: project-design-scaffold
+    path: skills/project-design-scaffold
+    description: >-
+      결정 기록을 폴더·설정·규약 문서·최소 예시로 실체화합니다. 결정에 없는 것은 만들지
+      않고 필요해지면 결정으로 되돌립니다. 기능을 만들지 않고 이후 기능이 딛고 설 바닥만
+      놓습니다.
+    run: { tier: writer, modelTier: strong, manual: true }
 # 실행 환경에 묶인 규칙 팩(React · React Native · Lynx)은 여기 없다 — packs.yaml.
 
 # ---------------------------------------------------------------- Capability 바인딩

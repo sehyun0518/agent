@@ -172,6 +172,11 @@
                   "inherit"
                 ],
                 "default": "inherit"
+              },
+              "manual": {
+                "type": "boolean",
+                "default": false,
+                "description": "사람이 부를 때만 돈다. 모델이 스스로 고르지 않고, 워크플로에 끼워 넣을 수 없다 (ADR-0057)."
               }
             }
           }
