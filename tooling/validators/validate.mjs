@@ -17,7 +17,7 @@ import { resolveRunners, findUnresolvedRunners, findDuplicateInserts } from './p
 import { findDocumentationBypass } from './documentation-gate.mjs'
 import { findReadonlyWriteTools } from './agent-readonly.mjs'
 import { findEvidenceWithoutArtifact } from './evidence-artifact.mjs'
-import { findMissingMootBranches } from './workflow-red-proof.mjs'
+import { findMissingMootBranches, findMootWithoutPassThrough } from './workflow-red-proof.mjs'
 import { walk } from '../walk.mjs'
 import { findBrokenSectionRefs } from './doc-refs.mjs'
 import { findUnknownHookEvents, knownHookEvents, isHookDoc } from './hook-events.mjs'
@@ -653,6 +653,16 @@ function checkWorkflowTokens(file, doc) {
       file,
       `step:${step}: "${evidence}"가 moot을 허용하는데 그 분기가 없다. ` +
         `red가 관찰되지 않는 실행이 승인이 필요한 생략으로 몰린다. (ADR-0012)`,
+    )
+  }
+
+  // moot이면 구현과 재실행을 함께 넘어간다. 재실행 쪽 분기만 빠지면 넘어간 구현의
+  // 기록을 기다리게 된다 (ADR-0056).
+  for (const { step, dependsOn, evidence } of findMootWithoutPassThrough(steps, vocabulary.evidence)) {
+    fail(
+      file,
+      `step:${step}: "${dependsOn}"는 "${evidence}"가 moot이면 넘어가는데 이 단계에는 그 분기가 없다. ` +
+        `넘어간 단계의 기록을 기다리게 된다. (ADR-0056)`,
     )
   }
 
