@@ -75,7 +75,7 @@ export function findPermissionMismatches(capabilities, table, platform) {
     ...[...declared]
       .filter((k) => !projected.has(k) && !excused.has(k))
       .map((key) => ({ key, problem: 'unprojected' })),
-    ...[...Object.keys(entries), ...Object.keys(reasons)]
+    ...[...new Set([...Object.keys(entries), ...Object.keys(reasons)])]
       .filter((k) => !declared.has(k))
       .map((key) => ({ key, problem: 'orphan' })),
     // 둘 다에 있으면 어느 쪽이 맞는지 알 수 없다.
