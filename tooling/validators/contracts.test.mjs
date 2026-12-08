@@ -3072,3 +3072,75 @@ test('하네스 경로도 플랫폼과 무관하게 슬래시다', () => {
   const winRelative = () => '.agent-harness\\harness'
   assert.equal(harnessPathFrom('/r', '/r/.agent-harness/harness', winRelative), '.agent-harness/harness')
 })
+
+// ---------------------------------------------------------------- 실환경 적용 (ADR-0049)
+// 사고는 변경 흐름 밖에서 났다. 값 없이 나간 빌드, 적용되지 않고 남은 마이그레이션.
+// 이 흐름에서 승인이나 적용 뒤 확인이 빠지면 "적용했다"는 자기신고만 남는다.
+{
+  const { readFileSync } = await import('node:fs')
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const workflow = parseYaml(read('workflows/rollout.yaml'))
+  const capability = parseYaml(read('capabilities/rollout/capability.yaml'))
+  const step = (id) => workflow.steps.find((s) => s.id === id)
+
+  test('rollout의 순서는 확인 → 계획 → 적용 → 실측 → 기록이다', () => {
+    assert.deepEqual(
+      workflow.steps.map((s) => s.id),
+      ['inspect', 'plan', 'apply', 'verify', 'record'],
+    )
+    assert.deepEqual(step('plan').dependsOn, ['inspect'])
+    assert.deepEqual(step('apply').dependsOn, ['plan'])
+    assert.deepEqual(step('verify').dependsOn, ['apply'])
+    assert.deepEqual(step('record').dependsOn, ['verify'])
+  })
+
+  test('적용은 사람이 시작하고 승인과 계획을 전이 조건으로 본다', () => {
+    const apply = step('apply')
+    assert.equal(apply.trigger, 'manual')
+    assert.equal(apply.gate, 'require-rollout-approval')
+    assert.ok(apply.expect.some((c) => c.evidence === 'approval-record' && c.status === 'granted'))
+    assert.ok(apply.expect.some((c) => c.evidence === 'rollout-plan' && c.from === 'plan'))
+    const variant = capability.variants.apply
+    assert.equal(variant.requiresApproval, true)
+    assert.equal(variant.permissions.destructive, true)
+    assert.equal(variant.completion.expectedStatus['approval-record'], 'granted')
+  })
+
+  // 읽기만 하는 변형이 무엇인가를 바꿀 수 있으면 "확인"이 적용이 된다.
+  test('확인하는 변형은 읽기 전용이다', () => {
+    for (const name of ['inspect', 'plan', 'verify']) {
+      const { permissions } = capability.variants[name]
+      assert.equal(permissions.filesystem, 'read', name)
+      assert.equal(permissions.destructive, false, name)
+    }
+  })
+
+  // 적용이 실패했거나 되돌렸어도 확인은 한다.
+  test('적용 결과가 무엇이든 실측으로 간다', () => {
+    const statuses = step('verify').expectAnyOf.flatMap((g) => g.conditions.map((c) => c.status))
+    assert.deepEqual(statuses.sort(), ['applied', 'failed', 'rolled-back'])
+    assert.equal(step('record').gate, 'require-rollout-verification')
+  })
+}
+
+test('명령을 미리 알 수 없는 승인 변형은 사유가 있어야 인정된다', () => {
+  const capabilities = new Map([['rollout', { variants: { apply: { requiresApproval: true } } }]])
+  const mismatches = (table) => findPermissionMismatches(capabilities, table, 'claude')
+  assert.deepEqual(mismatches({}), [{ key: 'rollout#apply', problem: 'unprojected' }])
+  assert.deepEqual(mismatches({ approvalUnprojectable: { 'rollout#apply': '  ' } }), [
+    { key: 'rollout#apply', problem: 'unprojected' },
+  ])
+  assert.deepEqual(mismatches({ approvalUnprojectable: { 'rollout#apply': '명령이 저장소마다 다르다' } }), [])
+  // 없는 변형의 사유는 고아다.
+  assert.deepEqual(mismatches({ approvalUnprojectable: { 'rollout#apply': 'x', 'rollout#gone': 'y' } }), [
+    { key: 'rollout#gone', problem: 'orphan' },
+  ])
+  // 패턴과 사유가 함께 있으면 어느 쪽이 맞는지 알 수 없다.
+  assert.deepEqual(
+    mismatches({
+      approvalRequired: { 'rollout#apply': { claude: ['Bash(x:*)'] } },
+      approvalUnprojectable: { 'rollout#apply': 'y' },
+    }),
+    [{ key: 'rollout#apply', problem: 'both' }],
+  )
+})

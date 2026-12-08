@@ -64,6 +64,7 @@ Git 작업은 위 흐름에 자동으로 연결하지 않습니다. 상태 확�
 | 6 | [Documentation](capabilities/documentation/README.md) | 변경 때문에 낡은 문서를 갱신하고 근거를 남깁니다. | 문서 영향 범위를 스스로 판정하거나 제품 코드를 수정하지 않습니다. |
 | 7 | [Review](capabilities/review/README.md) | 계약과 테스트·문서 증거를 읽고 최종 판정을 내립니다. | 테스트를 다시 실행하거나 코드를 수정하지 않습니다. |
 | 수동 | [Git Operations](capabilities/git-operations/README.md) | Git과 GitHub 작업을 한 번에 하나씩 수행합니다. | 다음 Git 작업을 자동으로 이어서 수행하지 않습니다. |
+| 별도 흐름 | [Rollout](capabilities/rollout/README.md) | 실제 환경을 바꾸는 일을 확인 · 계획 · 승인된 적용 · 실측 · 기록으로 수행합니다. | 승인 없이 적용하거나 계획에 없는 명령을 실행하지 않습니다. |
 
 레이어 공통 규칙과 새 레이어 추가 방법은
 [Capability 안내서](capabilities/README.md)에서 확인할 수 있습니다.
@@ -77,7 +78,7 @@ capabilities/                 작업 레이어의 단일 출처입니다.
   <id>/agents/                역할의 실행 지침을 보관합니다.
   <id>/hooks/ tests/ evals/   산출 검사와 평가 자료를 보관합니다.
 
-workflows/                    change, bugfix, review 순서를 정의합니다.
+workflows/                    change, bugfix, review, rollout 순서를 정의합니다.
   gates/                      레이어 사이의 이관 조건을 검사합니다.
 
 profiles/                     도메인별 도구와 규칙을 주입합니다.
@@ -178,7 +179,7 @@ npm run check
 
 | 커맨드 | 무엇 | 어디서 유도하나 |
 |---|---|---|
-| `/change` `/bugfix` `/review` | 흐름 전체 | `workflows/*.yaml` |
+| `/change` `/bugfix` `/review` `/rollout` | 흐름 전체 | `workflows/*.yaml` |
 | `/git-*` | Git 작업 하나씩 | `chaining.autoTriggerable: false`인 변형 |
 | `/project-*` | 프로젝트 상수 | 워크플로에 삽입되지 않은 프로파일 역할 |
 
@@ -257,5 +258,6 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0038](docs/adr/0038-layer-applicability.md) | 계층은 전부 필수이고, 해당 없음은 계약 고정 단계가 판정합니다. |
 | [ADR-0039](docs/adr/0039-setup-command.md) | 설정 커맨드는 뼈대를 놓고 채울 것을 알려줍니다. 탐지하지 않습니다. |
 | [ADR-0040](docs/adr/0040-consumer-mirror.md) | 생성물을 소비 저장소로 냅니다. 매니페스트에 적은 것만 지웁니다. |
+| [ADR-0049](docs/adr/0049-rollout-workflow.md) | 실제 환경을 바꾸는 일의 흐름을 둡니다. 승인된 계획만 적용하고 적용 뒤 읽은 값으로 끝냅니다. |
 
 구조 이관 내역은 [docs/migration/inventory.md](docs/migration/inventory.md)에서 확인할 수 있습니다.

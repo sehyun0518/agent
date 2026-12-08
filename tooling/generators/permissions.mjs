@@ -50,6 +50,7 @@ export function approvalRequiredVariants(capabilities) {
  * `unprojected` — 승인을 요구하는데 이 플랫폼의 명령 패턴이 없다. 선언이 런타임에
  *   도달하지 않는다.
  * `orphan` — 표에는 있는데 그런 변형이 없거나 승인을 요구하지 않는다. 표가 오래됐다.
+ * `both` — 명령 패턴도 있고 투영하지 않는다는 사유도 있다.
  */
 export function findPermissionMismatches(capabilities, table, platform) {
   const declared = new Set(approvalRequiredVariants(capabilities))
@@ -60,9 +61,27 @@ export function findPermissionMismatches(capabilities, table, platform) {
       .map(([key]) => key),
   )
 
+  // 명령을 미리 알 수 없는 변형이 있다. 실환경 적용이 그렇다 — 무엇을 실행할지는
+  // 저장소와 그때의 계획이 정한다. 패턴을 지어내면 목록이 완전하다는 인상만 주므로,
+  // 투영하지 않는다고 사유와 함께 적게 한다 (ADR-0049). 사유가 비어 있으면 인정하지 않는다.
+  const reasons = table?.approvalUnprojectable ?? {}
+  const excused = new Set(
+    Object.entries(reasons)
+      .filter(([, why]) => typeof why === 'string' && why.trim().length > 0)
+      .map(([key]) => key),
+  )
+
   return [
-    ...[...declared].filter((k) => !projected.has(k)).map((key) => ({ key, problem: 'unprojected' })),
-    ...Object.keys(entries).filter((k) => !declared.has(k)).map((key) => ({ key, problem: 'orphan' })),
+    ...[...declared]
+      .filter((k) => !projected.has(k) && !excused.has(k))
+      .map((key) => ({ key, problem: 'unprojected' })),
+    ...[...Object.keys(entries), ...Object.keys(reasons)]
+      .filter((k) => !declared.has(k))
+      .map((key) => ({ key, problem: 'orphan' })),
+    // 둘 다에 있으면 어느 쪽이 맞는지 알 수 없다.
+    ...Object.keys(reasons)
+      .filter((k) => declared.has(k) && Object.hasOwn(entries, k))
+      .map((key) => ({ key, problem: 'both' })),
   ]
 }
 
