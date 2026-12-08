@@ -87,11 +87,13 @@ function commandFor(variant, profiles) {
       if (Object.keys(profile?.commands ?? {}).length > 0) sawCommands = true
       const found = profile?.commands?.[key]
       // 대상별 명령 (ADR-0042). 기본 명령 없이 대상만 있을 수 있다 — 그때도 "채워졌다"다.
+      // 고치는 중의 프로파일도 읽는다. `ios: null`처럼 덜 채운 대상에서 터지면 멀쩡한
+      // 기본 명령까지 안 나온다 — 명령 없이 싣고 인쇄할 때 비었다고 말한다.
       const targets = Object.entries(found?.targets ?? {}).map(([name, target]) => ({
         name,
-        command: target.command,
-        cwd: target.cwd,
-        description: target.description,
+        command: typeof target?.command === 'string' ? target.command : null,
+        cwd: target?.cwd,
+        description: target?.description,
       }))
       if (found?.command || targets.length > 0) {
         return {
@@ -228,7 +230,7 @@ export function renderStepBriefing(b) {
         out.push(bullet(['대상별 — 테스트 계획이 지목한 대상을 전부 돌린다 (ADR-0042)']))
         for (const target of b.command.targets) {
           const where = target.cwd ? `   (cwd: ${target.cwd})` : ''
-          out.push(bullet([`  ${target.name.padEnd(10)} ${target.command}${where}`]))
+          out.push(bullet([`  ${target.name.padEnd(10)} ${target.command ?? '— 명령이 채워지지 않았다'}${where}`]))
           if (target.description) out.push(bullet([`  ${''.padEnd(10)} ${target.description}`]))
         }
       }

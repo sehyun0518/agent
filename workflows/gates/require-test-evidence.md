@@ -89,7 +89,10 @@ ADR-0042). 한 저장소가 플랫폼이나 앱마다 다른 러너 명령을 �
 `pending`은 막지 않지만 지우지도 않는다. `review-findings`에 **후속 항목**으로 남아
 PR 본문에 나간다.
 
-`passed` · `failed`에는 `manual-result`의 세 조건이 그대로 붙는다. 프로파일이
+`passed` · `failed`에는 `manual-result`의 세 조건이 붙는다. 조건 1의 문서는
+`testing.layers.e2e.manual.procedure`가 아니라 **`testing.layers.e2e.humanCheck.procedure`**
+가 가리키는 것이다 — 둘은 함께 둘 수 없으므로 `manual` 쪽을 그대로 읽으면 성립할 수
+없다. 누가 언제 확인했는지와 재현 가능성은 같다. 프로파일이
 `humanCheck`를 선언하지 않았으면 `human-check`는 무효다.
 
 **`manual`과 다른 점.** `manual`은 계층에 러너가 없다는 선언이고 그 결과가 계층을

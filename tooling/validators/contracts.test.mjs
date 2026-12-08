@@ -2275,6 +2275,32 @@ test('대상별 명령을 전부 낸다', () => {
   assert.doesNotMatch(text, /채워지지 않았다/)
 })
 
+// 고치는 중의 프로파일을 읽는 도구다. 덜 채운 대상 하나가 브리핑 전체를 막으면 안 된다.
+test('덜 채운 대상이 있어도 브리핑이 터지지 않는다', () => {
+  const wf = { id: 'w', steps: [{ id: 's', capability: 'te', variant: 'e2e' }] }
+  const caps = new Map([['te', { variants: { e2e: { commandKey: 'test.e2e' } } }]])
+  const profiles = [
+    {
+      id: 'app',
+      kind: 'repository',
+      commands: { 'test.e2e': { command: 'pnpm test:e2e', targets: { ios: null, android: { command: 'x' } } } },
+    },
+  ]
+  const text = renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 's', capabilities: caps, profiles }))
+  assert.match(text, /pnpm test:e2e/)
+  assert.match(text, /ios\s+— 명령이 채워지지 않았다/)
+  assert.match(text, /android\s+x/)
+})
+
+// 어휘에 test.<layer>.human-check가 있는 계층만 humanCheck를 둘 수 있다.
+test('human-check 증거가 없는 계층의 humanCheck를 검출한다', () => {
+  const humanCheck = { procedure: 'docs/e2e/*.md', reason: 'x' }
+  const 어휘맵 = { 'test.e2e.human-check': {} }
+  const commands = { 'test.integration': { command: 'a' }, 'test.e2e': { command: 'b' } }
+  const found = findTestLayerConflicts({ integration: { humanCheck }, e2e: { humanCheck } }, commands, 'repository', 어휘맵)
+  assert.deepEqual(found, [{ layer: 'integration', problem: 'human-check-unsupported-layer' }])
+})
+
 // 대상만 선언해도 그 계층에는 러너가 있다.
 test('대상별 명령만 있어도 러너 명령이 있는 것으로 본다', () => {
   const found = findTestLayerConflicts(

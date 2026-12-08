@@ -19,9 +19,10 @@ export function librarySignature(layer) {
  * @param {Record<string, {libraries?: string[], manual?: object, humanCheck?: object}>} testLayers
  * @param {Record<string, unknown>} commands 프로파일의 commands 맵
  * @param {string} kind 프로파일 kind ('domain' | 'repository')
- * @returns {Array<{layer: string, problem: 'both-runner-and-manual'|'manual-with-command'|'missing-command'|'human-check-with-manual'|'human-check-without-runner'|'human-check-without-libraries'}>}
+ * @param {Record<string, unknown>} [evidenceVocabulary] vocabulary.json의 evidence 맵. 주면 humanCheck를 둘 수 있는 계층을 가린다
+ * @returns {Array<{layer: string, problem: 'both-runner-and-manual'|'manual-with-command'|'missing-command'|'human-check-with-manual'|'human-check-without-runner'|'human-check-without-libraries'|'human-check-unsupported-layer'}>}
  */
-export function findTestLayerConflicts(testLayers, commands, kind) {
+export function findTestLayerConflicts(testLayers, commands, kind, evidenceVocabulary) {
   const problems = []
   for (const [layer, config] of Object.entries(testLayers ?? {})) {
     const manual = Boolean(config?.manual)
@@ -35,6 +36,11 @@ export function findTestLayerConflicts(testLayers, commands, kind) {
     // humanCheck는 러너가 판정하지 못하는 잔여분이다 (ADR-0041). 러너가 없으면 잔여분이
     // 아니라 계층 전체가 수동이고, 그것은 manual이 이미 말한다.
     const humanCheck = Boolean(config?.humanCheck)
+    // 어휘에 `test.<layer>.human-check`가 있는 계층만 받는다. 없는 계층에 선언하면
+    // 결과를 남길 증거가 없다 — 선언만 있고 갈 자리가 없는 상태가 된다.
+    if (humanCheck && evidenceVocabulary && !Object.hasOwn(evidenceVocabulary, `test.${layer}.human-check`)) {
+      problems.push({ layer, problem: 'human-check-unsupported-layer' })
+    }
     if (humanCheck && manual) problems.push({ layer, problem: 'human-check-with-manual' })
     if (humanCheck && !manual && kind === 'repository' && !hasCommand) {
       problems.push({ layer, problem: 'human-check-without-runner' })
