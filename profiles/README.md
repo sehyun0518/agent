@@ -39,9 +39,13 @@ bindings:
 
 ## 팩 목록
 
-실행 환경에 묶인 것은 프로파일에 두지 않는다 — 규칙 팩, 시각 확인 도구, 테스트 러너.
-프로파일 옆 `packs.yaml`에 둔다. **프로파일은 이것을 주입하지 않는다.** 소비 저장소가
-자기 프로파일의 `packs`에 적은 것만 주입된다.
+저장소마다 다른 것은 프로파일에 두지 않는다 — 규칙 팩, 도구, 테스트 러너, 끼워 넣는
+단계, 스킬 (ADR-0051 · ADR-0058). 프로파일 옆 `packs.yaml`에 둔다. **프로파일은 이것을
+주입하지 않는다.** 소비 저장소가 자기 프로파일의 `packs`에 적은 것과, 그 팩이 `requires`로
+기대는 것만 주입된다.
+
+팩은 프로파일이 담던 것을 같은 모양으로 담는다 — `skills` · `bindings` · `roster` ·
+`routing` · `workflowExtensions` · `knowledge`.
 
 ```yaml
 # profiles/frontend/packs.yaml
@@ -126,4 +130,4 @@ namespace: frontend
 
 | id | 담는 것 |
 |---|---|
-| `frontend` | 사람이 부를 때만 도는 스킬 넷(design · project-design 3종), 따로 도는 접근성 점검 스킬, 컴포넌트 API 패턴 스킬, 데이터 레이어 스킬, 시각 확인 스킬, 끼워 넣는 단계 1개. 실행 환경별 규칙 팩 · 시각 확인 도구 · 테스트 계층은 팩 목록(`web` · `react-native` · `lynx`)에 있다 |
+| `frontend` | 코어 Capability의 배정표 · 지적 연결표, Git 정책, 관측성 문서. 저장소가 고르는 것은 전부 팩 목록에 있다 — `ui` · `project-design` · `supabase` · `posthog` · `web` · `react-native` · `lynx` |

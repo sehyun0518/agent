@@ -162,7 +162,7 @@ integration·e2e를 생략하려면 **사유와 승인**이 있어야 한다.
 | 문서 영향 판정이 없음 | `spec` |
 | 키보드·포커스·ARIA | `implementation` (발견은 `accessibility-audit`) |
 
-이 표의 단일 출처는 `profiles/frontend/profile.yaml`의 `routing`이다.
+이 표의 단일 출처는 `routing`이다 — 코어 줄은 `profiles/frontend/profile.yaml`에, 화면 · 프로젝트 설계 줄은 `packs.yaml`의 `ui` · `project-design` 팩에 있다 (ADR-0058).
 
 **재시도는 1회까지.** 같은 브리프로 두 번 실패하면 브리프를 보강하거나 상위로 올린다.
 정책 거부(`policy-denied`)는 재시도 대상이 아니다 — 다시 해도 같은 이유로 거부된다.

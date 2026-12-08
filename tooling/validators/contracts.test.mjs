@@ -3551,7 +3551,8 @@ test('접근성 점검은 역할 없이 읽기 전용으로 따로 돈다', asyn
   const packs = await import('./profile-packs.mjs')
   const catalog = parseYaml(read('profiles/frontend/packs.yaml'))
   const profile = packs.applyPacks(raw, catalog, 'all')
-  assert.equal(exName(raw.skills.find((s) => s.id === 'accessibility-audit').run), 'reader')
+  // 접근성 점검은 화면 팩에 있다 (ADR-0058). 브라우저 도구 없이 적혀 있다.
+  assert.equal(exName(catalog.packs.ui.skills.find((s) => s.id === 'accessibility-audit').run), 'reader')
   assert.equal((profile.agents ?? []).some((agent) => agent.id.startsWith('accessibility')), false)
   const skill = profile.skills.find((s) => s.id === 'accessibility-audit')
   assert.equal(skill.run.tier, 'reader')
@@ -3565,8 +3566,11 @@ test('접근성 점검은 역할 없이 읽기 전용으로 따로 돈다', asyn
   const executor = executors.find((e) => e.usedBy.includes('accessibility-audit'))
   assert.equal(executor.tools.some(writesFilesystem), false)
   assert.equal(executor.id, 'reader-playwright')
-  // 팩을 고르지 않은 저장소에서는 브라우저 도구 없이 돈다.
-  assert.equal(exCollect([packs.applyPacks(raw, catalog, [])], tiers).executors[0].id, 'reader')
+  // 웹이 아닌 실행 환경을 고른 저장소에서는 브라우저 도구 없이 돈다.
+  const lynx = exCollect([packs.applyPacks(raw, catalog, ['lynx'])], tiers)
+  assert.equal(lynx.steps.find((s) => s.skill === 'accessibility-audit').executor, 'reader')
+  // 아무것도 고르지 않으면 점검 자체가 없다.
+  assert.deepEqual(exCollect([packs.applyPacks(raw, catalog, [])], tiers).steps, [])
 
   // 원본은 플랫폼을 모른다. 생성물만 실행자를 적는다.
   assert.doesNotMatch(read('profiles/frontend/skills/accessibility-audit/SKILL.md'), /^context:/m)
@@ -3665,7 +3669,7 @@ test('두 흐름 모두 moot이면 구현과 green을 넘어가고 결과는 red
 // 프로파일 하나에 웹 · React Native · Lynx가 함께 있었고 Lynx 저장소의 역할에 웹 브라우저
 // 도구가 붙었다. 실행 환경에 묶인 것은 팩 목록에 있고 저장소가 고른 것만 더해져야 한다.
 {
-  const { applyPacks, findPackProblems, chosenPacks, describePackProblem, detectPacks, packIds } = await import('./profile-packs.mjs')
+  const { applyPacks, findPackProblems, chosenPacks, describePackProblem, detectPacks, packIds, expandPacks } = await import('./profile-packs.mjs')
   const { readPackCatalog, repositoryDependencies } = await import('./pack-catalog.mjs')
   const { packsBlock, packsNotChosen, skeleton } = await import('../setup/init.mjs')
   const { readFileSync, mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs')
@@ -3852,6 +3856,73 @@ test('두 흐름 모두 moot이면 구현과 green을 넘어가고 결과는 red
     )
   })
 
+  // ------------------------------------------------ 팩이 프로파일의 내용을 담는다 (ADR-0058)
+  const base = { id: 'fe', kind: 'domain', roster: [{ unit: '계약', runner: 'specification' }], knowledge: { a: './a.md' } }
+  const layered = {
+    packs: {
+      ui: {
+        skills: [{ id: 'audit', path: 's/audit', run: { tier: 'reader' } }],
+        roster: [{ unit: '점검', runner: 'audit' }],
+        routing: [{ symptom: '포커스', owner: 'implementation' }],
+        workflowExtensions: [{ workflow: '*', insert: [{ id: 'a11y', runner: 'audit' }] }],
+        knowledge: { design: './DESIGN.md' },
+      },
+      web: { requires: ['ui'], agents: [{ id: 'audit', tools: ['mcp__playwright'] }] },
+      lynx: { requires: ['ui'] },
+      solo: { routing: [{ symptom: '상수', owner: 'specification' }] },
+    },
+  }
+
+  test('팩이 기대는 팩은 적지 않아도 함께 오고 먼저 놓인다', () => {
+    assert.deepEqual(expandPacks(layered, ['web']), ['ui', 'web'])
+    assert.deepEqual(expandPacks(layered, ['web', 'lynx', 'ui']), ['ui', 'web', 'lynx'])
+    assert.deepEqual(expandPacks(layered, ['solo', 'ghost']), ['solo'])
+    assert.deepEqual(expandPacks(layered, []), [])
+    // 순환에서 멈춘다. 알리는 일은 findPackProblems가 한다.
+    const loop = { packs: { a: { requires: ['b'] }, b: { requires: ['a'] } } }
+    assert.deepEqual(expandPacks(loop, ['a']).sort(), ['a', 'b'])
+  })
+
+  test('팩의 배정표 · 연결표 · 끼워 넣는 단계 · 지식 문서가 프로파일에 더해진다', () => {
+    const applied = applyPacks(base, layered, ['web'])
+    assert.deepEqual(applied.roster.map((r) => r.runner), ['specification', 'audit'])
+    assert.deepEqual(applied.routing, [{ symptom: '포커스', owner: 'implementation' }])
+    assert.deepEqual(applied.workflowExtensions[0].insert[0].runner, 'audit')
+    assert.deepEqual(applied.knowledge, { a: './a.md', design: './DESIGN.md' })
+    // 뒤에 오는 팩이 앞 팩의 스킬에 도구를 더한다.
+    assert.deepEqual(applied.skills[0].run.tools, ['mcp__playwright'])
+    assert.equal(applyPacks(base, layered, ['lynx']).skills[0].run.tools, undefined)
+    // 고르지 않으면 아무것도 오지 않는다. 원본도 그대로다.
+    const bare = applyPacks(base, layered, ['solo'])
+    assert.equal(bare.workflowExtensions, undefined)
+    assert.deepEqual(bare.skills, [])
+    assert.deepEqual(bare.knowledge, { a: './a.md' })
+    assert.equal(base.routing, undefined)
+    assert.deepEqual(layered.packs.ui.skills[0].run, { tier: 'reader' })
+  })
+
+  test('없는 팩에 기대거나 돌아오는 requires를 짚는다', () => {
+    assert.deepEqual(findPackProblems({ catalogs: [{ profile: base, catalog: layered }] }), [])
+    const broken = {
+      packs: {
+        a: { requires: ['b', 'ghost'] },
+        b: { requires: ['a'] },
+        // 기대지 않는 팩의 스킬에는 도구를 더할 수 없다.
+        c: { agents: [{ id: 'audit', tools: ['mcp__playwright'] }] },
+        ui: layered.packs.ui,
+      },
+    }
+    assert.deepEqual(
+      findPackProblems({ catalogs: [{ profile: base, catalog: broken }] }).map((p) => [p.problem, p.pack]),
+      [
+        ['unknown-requirement', 'a'],
+        ['requirement-cycle', 'a'],
+        ['requirement-cycle', 'b'],
+        ['unknown-agent', 'c'],
+      ],
+    )
+  })
+
   // 실제 선언. 프로파일에는 실행 환경에 묶인 것이 없고, 브라우저 도구는 웹 팩에만 있다.
   test('프론트엔드 프로파일은 팩을 주입하지 않고 브라우저 자동화 도구는 웹 팩에만 있다', () => {
     const profilePath = fileURLToPath(new URL('../../profiles/frontend/profile.yaml', import.meta.url))
@@ -3861,13 +3932,17 @@ test('두 흐름 모두 moot이면 구현과 green을 넘어가고 결과는 red
 
     assert.ok(!text(profile).includes('playwright'), '프로파일')
     assert.equal(profile.testing, undefined, '프로파일은 러너를 기본값으로 두지 않는다')
-    for (const word of ['react-best-practice', 'react-native-skills', 'lynx']) {
-      assert.ok(!text(profile.skills).includes(word) && !text(profile.bindings).includes(word), word)
+    // 프로파일에는 저장소가 고를 것이 없다 (ADR-0058).
+    for (const field of ['agents', 'skills', 'bindings', 'workflowExtensions']) {
+      assert.equal(profile[field], undefined, field)
     }
-    assert.deepEqual(packIds(catalog), ['web', 'react-native', 'lynx'])
+    assert.deepEqual(packIds(catalog), ['ui', 'project-design', 'supabase', 'posthog', 'web', 'react-native', 'lynx'])
+    const environments = ['web', 'react-native', 'lynx']
     for (const [id, pack] of Object.entries(catalog.packs)) {
       assert.equal(text(pack).includes('playwright'), id === 'web', id)
-      assert.ok(pack.detect?.dependencies?.length > 0, `${id}: 초기 설정이 제안할 근거`)
+      // 실행 환경과 서비스 팩은 의존성으로 제안된다. 나머지 둘은 저장소의 성격으로 고른다.
+      assert.equal(pack.detect?.dependencies?.length > 0, !['ui', 'project-design'].includes(id), id)
+      assert.deepEqual(pack.requires ?? [], environments.includes(id) ? ['ui'] : [], id)
     }
     // 팩은 모르는 계층을 적지 않는다.
     assert.equal(applyPacks(profile, catalog, ['lynx']).testing.layers.e2e, undefined)
@@ -3911,10 +3986,18 @@ test('manual 스킬을 흐름에 끼우면 짚는다', () => {
   assert.deepEqual(exManualInserts(broken), [])
 })
 
-test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual 스킬이다', () => {
+test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual 스킬이다', async () => {
   const read = (path) => exFs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
-  const profile = parseYaml(read('profiles/frontend/profile.yaml'))
-  assert.equal(profile.agents, undefined)
+  const raw = parseYaml(read('profiles/frontend/profile.yaml'))
+  assert.equal(raw.agents, undefined)
+  // 넷은 팩에 있다 — design은 화면 팩, 셋은 프로젝트 설계 팩 (ADR-0058).
+  const catalog = parseYaml(read('profiles/frontend/packs.yaml'))
+  assert.deepEqual(catalog.packs['project-design'].skills.map((s) => s.id), [
+    'project-design-inspect',
+    'project-design-decide',
+    'project-design-scaffold',
+  ])
+  const profile = (await import('./profile-packs.mjs')).applyPacks(raw, catalog, 'all')
   const tiers = { design: 'writer', 'project-design-inspect': 'reader', 'project-design-decide': 'writer', 'project-design-scaffold': 'writer' }
   for (const [id, tier] of Object.entries(tiers)) {
     const skill = profile.skills.find((s) => s.id === id)
