@@ -3901,6 +3901,21 @@ test('두 흐름 모두 moot이면 구현과 green을 넘어가고 결과는 red
     assert.deepEqual(layered.packs.ui.skills[0].run, { tier: 'reader' })
   })
 
+  test('모양이 틀린 팩 선언에서 죽거나 섞이지 않는다', () => {
+    const odd = {
+      packs: {
+        a: { requires: 'ui', knowledge: 'DESIGN.md', skills: 'audit', roster: 'x' },
+        ui: layered.packs.ui,
+      },
+    }
+    // 문자열 requires를 글자 단위로 따라가지 않는다.
+    assert.deepEqual(expandPacks(odd, ['a']), ['a'])
+    const applied = applyPacks(base, odd, ['a'])
+    assert.deepEqual(applied.knowledge, { a: './a.md' })
+    assert.deepEqual(applied.roster, base.roster)
+    assert.deepEqual(findPackProblems({ catalogs: [{ profile: base, catalog: odd }] }), [])
+  })
+
   test('없는 팩에 기대거나 돌아오는 requires를 짚는다', () => {
     assert.deepEqual(findPackProblems({ catalogs: [{ profile: base, catalog: layered }] }), [])
     const broken = {

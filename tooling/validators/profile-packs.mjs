@@ -13,6 +13,10 @@
 import { librarySignature, findTestLayerConflicts } from './profile-testing.mjs'
 
 const hasId = (entry) => typeof entry?.id === 'string'
+// 검증 안 된 선언을 읽는다. 배열이어야 할 자리에 문자열이 오면 글자 단위로 돌고, 객체여야
+// 할 자리에 문자열이 오면 인덱스가 키로 섞인다 — 모양이 틀리면 없는 것으로 본다.
+const list = (value) => (Array.isArray(value) ? value : [])
+const record = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {})
 const packEntries = (catalog) =>
   Object.entries(catalog?.packs ?? {}).filter(([, pack]) => pack !== null && typeof pack === 'object')
 
@@ -37,17 +41,18 @@ export function chosenPacks(profiles) {
   return chosen
 }
 
-function mergeAgents(base, additions) {
-  if (!additions?.length) return base
+function mergeAgents(base, additionsRaw) {
+  const additions = list(additionsRaw)
+  if (!additions.length) return base
   const byId = new Map(additions.filter(hasId).map((a) => [a.id, a]))
   return (base ?? []).map((agent) => {
     if (!hasId(agent)) return agent
     const add = byId.get(agent.id)
     if (!add) return agent
-    const merged = { ...agent, tools: [...new Set([...(agent.tools ?? []), ...(add.tools ?? [])])] }
+    const merged = { ...agent, tools: [...new Set([...list(agent.tools), ...list(add.tools)])] }
     // 팩 둘이 같은 서버를 주면 한 번만 붙인다.
     const seen = new Set()
-    const servers = [...(agent.mcpServers ?? []), ...(add.mcpServers ?? [])].filter((server) => {
+    const servers = [...list(agent.mcpServers), ...list(add.mcpServers)].filter((server) => {
       const key = JSON.stringify(server)
       if (seen.has(key)) return false
       seen.add(key)
@@ -75,7 +80,7 @@ export function expandPacks(catalog, ids) {
   const visit = (id) => {
     if (!usable.has(id) || ordered.includes(id) || visiting.has(id)) return
     visiting.add(id)
-    for (const dep of usable.get(id).requires ?? []) visit(dep)
+    for (const dep of list(usable.get(id).requires)) visit(dep)
     visiting.delete(id)
     ordered.push(id)
   }
@@ -107,15 +112,15 @@ export function applyPacks(profile, catalog, chosen) {
   const packs = ids.map((id) => usable.get(id))
   const effective = {
     ...profile,
-    skills: [...(profile.skills ?? [])],
-    bindings: [...(profile.bindings ?? [])],
+    skills: [...list(profile.skills)],
+    bindings: [...list(profile.bindings)],
   }
   let agents = profile.agents
   for (const pack of packs) {
-    for (const skill of (pack.skills ?? []).filter(hasId)) {
+    for (const skill of list(pack.skills).filter(hasId)) {
       if (!effective.skills.some((s) => s?.id === skill.id)) effective.skills.push(skill)
     }
-    effective.bindings.push(...(pack.bindings ?? []).filter(Boolean))
+    effective.bindings.push(...list(pack.bindings).filter(Boolean))
     agents = mergeAgents(agents, pack.agents)
     // 따로 도는 스킬도 실행자 이름이다 (ADR-0055). 팩이 더하는 도구는 그 스킬의 run에 붙는다.
     effective.skills = effective.skills.map((skill) => {
@@ -130,9 +135,9 @@ export function applyPacks(profile, catalog, chosen) {
   // 프로파일이 담던 나머지. 순서가 뜻을 갖지 않으므로 뒤에 붙인다 (ADR-0058).
   for (const field of ['roster', 'routing', 'workflowExtensions']) {
     const added = packs.flatMap((pack) => (Array.isArray(pack[field]) ? pack[field] : []))
-    if (added.length > 0) effective[field] = [...(profile[field] ?? []), ...added]
+    if (added.length > 0) effective[field] = [...list(profile[field]), ...added]
   }
-  const knowledge = Object.assign({}, profile.knowledge, ...packs.map((pack) => pack.knowledge ?? {}))
+  const knowledge = Object.assign({}, record(profile.knowledge), ...packs.map((pack) => record(pack.knowledge)))
   if (Object.keys(knowledge).length > 0) effective.knowledge = knowledge
 
   if (chosen !== 'all') {
@@ -166,7 +171,7 @@ export function applyPacks(profile, catalog, chosen) {
  */
 /** `from`의 `requires`를 따라가면 `target`에 닿는가. */
 function reaches(entries, from, target, seen = new Set()) {
-  for (const dep of entries.get(from)?.requires ?? []) {
+  for (const dep of list(entries.get(from)?.requires)) {
     if (dep === target) return true
     if (seen.has(dep)) continue
     seen.add(dep)
@@ -184,27 +189,27 @@ export function findPackProblems({ catalogs = [], profiles = [] }) {
   }
 
   for (const { profile, catalog } of catalogs) {
-    const runIds = (skills) => (skills ?? []).filter((s) => hasId(s) && s.run).map((s) => s.id)
+    const runIds = (skills) => list(skills).filter((s) => hasId(s) && s.run).map((s) => s.id)
     const own = new Set([
-      ...(profile?.agents ?? []).filter(hasId).map((a) => a.id),
+      ...list(profile?.agents).filter(hasId).map((a) => a.id),
       // 따로 도는 스킬도 도구를 받는다 (ADR-0055).
       ...runIds(profile?.skills),
     ])
     const entries = new Map(packEntries(catalog))
-    const skillOwner = new Map((profile?.skills ?? []).filter(hasId).map((s) => [s.id, '프로파일']))
+    const skillOwner = new Map(list(profile?.skills).filter(hasId).map((s) => [s.id, '프로파일']))
     for (const [pack, config] of entries) {
-      for (const dep of config.requires ?? []) {
+      for (const dep of list(config.requires)) {
         if (!entries.has(dep)) problems.push({ problem: 'unknown-requirement', pack, requires: dep })
       }
       if (reaches(entries, pack, pack)) problems.push({ problem: 'requirement-cycle', pack })
       // 이 팩을 고르면 함께 오는 것까지가 도구를 받을 수 있는 대상이다.
       const agentIds = new Set([...own, ...expandPacks(catalog, [pack]).flatMap((id) => runIds(entries.get(id).skills))])
-      for (const agent of (config.agents ?? []).filter(hasId)) {
+      for (const agent of list(config.agents).filter(hasId)) {
         if (!agentIds.has(agent.id)) {
           problems.push({ problem: 'unknown-agent', pack, profile: profile?.id, agent: agent.id })
         }
       }
-      for (const skill of (config.skills ?? []).filter(hasId)) {
+      for (const skill of list(config.skills).filter(hasId)) {
         if (skillOwner.has(skill.id)) {
           problems.push({ problem: 'duplicate-skill', pack, skill: skill.id, other: skillOwner.get(skill.id) })
         }
@@ -281,7 +286,7 @@ export function detectPacks(catalogs, dependencies) {
   const found = []
   for (const catalog of catalogs ?? []) {
     for (const [id, pack] of packEntries(catalog)) {
-      const because = (pack.detect?.dependencies ?? []).filter((d) => have.has(d))
+      const because = list(pack.detect?.dependencies).filter((d) => have.has(d))
       if (because.length > 0 && !found.some((f) => f.id === id)) found.push({ id, because })
     }
   }
