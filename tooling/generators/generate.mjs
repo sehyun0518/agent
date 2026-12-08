@@ -36,6 +36,7 @@ import {
   toolScript,
   findDuplicateCommands,
 } from './commands.mjs'
+import { collectExecutors, withForkFrontmatter } from './executors.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const CHECK_ONLY = process.argv.includes('--check')
@@ -471,6 +472,51 @@ function emit(path, content) {
 const permissionTable = JSON.parse(readFileSync(join(ROOT, 'tooling', 'generators', 'permissions.json'), 'utf8'))
 
 const sources = collectSources()
+
+// 따로 도는 스킬. 역할을 선언하지 않고 단계를 돌린다 (ADR-0055).
+const executorTable = JSON.parse(readFileSync(join(ROOT, 'tooling', 'generators', 'executors.json'), 'utf8'))
+const stepRunners = collectExecutors(sources.profiles, executorTable.tiers)
+for (const { problem, skill, detail } of stepRunners.problems) {
+  errors.push(
+    problem === 'unknown-tier'
+      ? `스킬 "${skill}": run.tier "${detail}"는 없는 등급이다. 있는 것: ${Object.keys(executorTable.tiers).join(' · ')}`
+      : `스킬 "${skill}": 실행자 "${detail}"를 함께 쓰는 다른 스킬과 mcpServers 정의가 다르다.`,
+  )
+}
+// Claude에서는 실행자가 에이전트다. 본문은 등급이 갖고, 도구와 서버는 스킬이 더한다.
+const executorAgents = stepRunners.executors.map((executor) => ({
+  ...executor,
+  owner: 'executor',
+  capability: null,
+  profile: null,
+  dir: ROOT,
+  skills: [],
+}))
+// Codex에는 따로 도는 스킬이 없다. 스킬마다 그 스킬을 읽고 따르는 서브 에이전트를 낸다.
+const stepAgents = stepRunners.steps.map((step) => {
+  const executor = stepRunners.executors.find((e) => e.id === step.executor)
+  const profile = sources.profiles.find((p) => p.id === step.profile)
+  const skill = (profile?.skills ?? []).find((s) => s.id === step.skill)
+  return {
+    id: step.skill,
+    description: skill?.description ?? executor.description,
+    owner: `profile:${step.profile}`,
+    capability: null,
+    profile: step.profile,
+    dir: join(ROOT, 'profiles', step.profile),
+    file: `${step.path}/SKILL.md`,
+    tools: executor.tools,
+    readonly: executor.readonly,
+    mcpServers: executor.mcpServers,
+    skills: [],
+  }
+})
+const forkTargets = new Map(stepRunners.steps.map((step) => [step.skill, step.executor]))
+for (const { id } of [...executorAgents, ...stepAgents]) {
+  if (sources.agents.some((agent) => agent.id === id)) {
+    errors.push(`"${id}": 선언된 역할과 이름이 겹친다. 따로 도는 스킬이나 실행자의 이름을 바꾼다.`)
+  }
+}
 const CAPABILITY_MAP = new Map(sources.capabilities.map((c) => [c.id, c]))
 const { agents, skills } = sources
 
@@ -480,14 +526,33 @@ for (const [platform, config] of Object.entries(platforms)) {
   refuseEscapingOutput(join(OUT_BASE, config.outputDir))
 
   if (platform === 'claude') {
-    for (const agent of agents) emit(out(config.agentDir, `${agent.id}.md`), renderClaudeAgent(agent, config))
+    for (const agent of [...agents, ...executorAgents]) {
+      emit(out(config.agentDir, `${agent.id}.md`), renderClaudeAgent(agent, config))
+    }
     if (config.commandDir) {
       for (const command of sources.commands) {
         emit(out(config.commandDir, `${command.name}.md`), renderCommand(command))
       }
     }
     for (const [name, dir] of skills) {
-      for (const { rel, path } of skillFiles(dir)) emit(out(config.skillDir, name, rel), readFileSync(path, 'utf8'))
+      for (const { rel, path } of skillFiles(dir)) {
+        const text = readFileSync(path, 'utf8')
+        // 따로 도는 스킬은 머리에 실행자를 적는다. 원본은 플랫폼을 모른다.
+        if (rel !== config.skillFile || !forkTargets.has(name)) {
+          emit(out(config.skillDir, name, rel), text)
+          continue
+        }
+        const forked = withForkFrontmatter(text, forkTargets.get(name))
+        if (forked.error) {
+          errors.push(
+            forked.error === 'no-frontmatter'
+              ? `스킬 "${name}": run을 달았는데 SKILL.md에 frontmatter가 없다.`
+              : `스킬 "${name}": SKILL.md가 context · agent · background를 직접 적고 있다. run이 정한다.`,
+          )
+          continue
+        }
+        emit(out(config.skillDir, name, rel), forked.text)
+      }
     }
 
   } else if (platform === 'codex') {
@@ -495,12 +560,13 @@ for (const [platform, config] of Object.entries(platforms)) {
     refuseEscapingOutput(mcpPath)
     try {
       const current = existsSync(mcpPath) ? readFileSync(mcpPath, 'utf8') : ''
-      emit(mcpPath, mergeCodexMcp(current, renderCodexMcp(agents)))
+      emit(mcpPath, mergeCodexMcp(current, renderCodexMcp([...agents, ...stepAgents])))
     } catch (error) {
       errors.push(error.message)
     }
-    const serverNames = [...new Set(agents.flatMap((agent) => (agent.mcpServers ?? []).flatMap(Object.keys)))]
-    for (const agent of agents) {
+    const codexAgents = [...agents, ...stepAgents]
+    const serverNames = [...new Set(codexAgents.flatMap((agent) => (agent.mcpServers ?? []).flatMap(Object.keys)))]
+    for (const agent of codexAgents) {
       emit(out(config.agentDir, `${agent.id}.md`), renderCodexAgent(agent))
       const manifest = agent.capability
         ? `capabilities/${agent.capability}/capability.yaml`

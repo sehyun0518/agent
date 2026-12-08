@@ -1,0 +1,113 @@
+// 따로 도는 스킬과 그것을 돌리는 실행자.
+//
+// 역할을 선언하지 않고 단계를 돌린다. 프로파일은 스킬에 `run`을 달아 "따로 돈다 ·
+// 이 등급 · 이 도구"만 적고, 실행자 파일은 생성기가 낸다. 실행자는 이름 붙은 담당자가
+// 아니라 등급과 추가 도구의 조합이다 — 같은 조합을 쓰는 스킬은 실행자를 함께 쓴다
+// (ADR-0055).
+
+/** `run`을 단 스킬. */
+export function runSkills(profile) {
+  return (profile?.skills ?? []).filter((skill) => skill?.run && typeof skill.run === 'object')
+}
+
+/** 도구 이름에서 실행자 이름에 쓸 조각. `mcp__playwright` → `playwright`. */
+const toolSlug = (tool) =>
+  String(tool)
+    .replace(/^mcp__/, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+
+/**
+ * 실행자 이름. 등급과 추가 도구와 모델 등급이 같으면 이름이 같다.
+ *
+ * 모델 등급은 `cheap`일 때만 이름에 든다 — 나머지는 부른 쪽의 모델을 그대로 쓴다.
+ *
+ * @param {{tier: string, tools?: string[], modelTier?: string}} run
+ */
+export function executorName(run) {
+  const parts = [run.tier, ...[...new Set((run.tools ?? []).map(toolSlug))].filter(Boolean).sort()]
+  if (run.modelTier === 'cheap') parts.push('cheap')
+  return parts.join('-')
+}
+
+/**
+ * 프로파일들의 따로 도는 스킬에서 실행자를 모은다.
+ *
+ * @param {object[]} profiles
+ * @param {Record<string, {tools: string[], readonly?: boolean, description: string, file: string}>} tiers
+ * @returns {{executors: object[], steps: object[], problems: Array<{problem: string, skill: string, detail?: string}>}}
+ *   `executors`는 실행자, `steps`는 스킬마다 어느 실행자를 쓰는지
+ */
+export function collectExecutors(profiles, tiers) {
+  const executors = new Map()
+  const steps = []
+  const problems = []
+
+  for (const profile of profiles ?? []) {
+    for (const skill of runSkills(profile)) {
+      const tier = tiers?.[skill.run.tier]
+      if (!tier) {
+        problems.push({ problem: 'unknown-tier', skill: skill.id, detail: String(skill.run.tier) })
+        continue
+      }
+      const id = executorName(skill.run)
+      const extra = [...new Set(skill.run.tools ?? [])]
+      const servers = skill.run.mcpServers ?? []
+      const found = executors.get(id)
+      if (!found) {
+        executors.set(id, {
+          id,
+          tier: skill.run.tier,
+          description: tier.description,
+          file: tier.file,
+          tools: [...new Set([...tier.tools, ...extra])],
+          readonly: tier.readonly === true,
+          modelTier: skill.run.modelTier ?? 'inherit',
+          mcpServers: servers,
+          usedBy: [skill.id],
+        })
+      } else {
+        found.usedBy.push(skill.id)
+        // 이름이 같으면 도구가 같다. 서버 정의까지 같아야 실행자를 함께 쓸 수 있다.
+        if (JSON.stringify(found.mcpServers) !== JSON.stringify(servers)) {
+          problems.push({ problem: 'server-mismatch', skill: skill.id, detail: id })
+        }
+      }
+      steps.push({ skill: skill.id, profile: profile.id, executor: id, run: skill.run, path: skill.path })
+    }
+  }
+  return { executors: [...executors.values()], steps, problems }
+}
+
+/** 읽기 전용 등급에 쓰기 도구를 더한 스킬. */
+export function findReaderWriteTools(profile, tiers, writes) {
+  const found = []
+  for (const skill of runSkills(profile)) {
+    if (tiers?.[skill.run.tier]?.readonly !== true) continue
+    for (const tool of skill.run.tools ?? []) {
+      if (writes(tool)) found.push({ skill: skill.id, tool })
+    }
+  }
+  return found
+}
+
+/**
+ * `SKILL.md`의 머리에 따로 도는 선언을 넣는다.
+ *
+ * 원본은 플랫폼을 모른다. 따로 도는 방법은 플랫폼마다 다르므로 생성물에만 적는다.
+ * 원본이 같은 키를 이미 갖고 있으면 고치지 않고 알린다 — 두 곳이 다른 실행자를
+ * 가리키게 된다.
+ *
+ * @param {string} text `SKILL.md` 본문
+ * @param {string} executor 실행자 이름
+ * @returns {{text: string} | {error: string}}
+ */
+export function withForkFrontmatter(text, executor) {
+  const match = /^---\n([\s\S]*?)\n---\n/.exec(text ?? '')
+  if (!match) return { error: 'no-frontmatter' }
+  const taken = match[1].split('\n').find((line) => /^(context|agent|background)\s*:/.test(line))
+  if (taken) return { error: 'already-declared' }
+  const head = `---\n${match[1]}\ncontext: fork\nagent: ${executor}\nbackground: false\n---\n`
+  return { text: head + text.slice(match[0].length) }
+}

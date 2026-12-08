@@ -30,27 +30,6 @@ agents:
           command: npx
           args: ["-y", "@playwright/mcp@latest"]
 
-  - id: accessibility
-    file: agents/accessibility.md
-    description: >-
-      병합된 통합 빌드를 자동 검사 너머까지 점검하고 지적을 내는 접근성 전문가입니다 —
-      키보드 조작, 포커스 관리, 스크린리더 시맨틱(ARIA), 명도 대비, 모션 환경설정.
-      모든 계층 green 이후 판정 전 통합 단계에서 사용하세요. 코드를 직접 고치지 않고,
-      무엇을 어떻게 고쳐야 하는지와 소유자를 지적으로 냅니다.
-    # 읽기 전용이다. 모든 계층 green 뒤에 실행되므로 여기서 코드를 고치면 그 수정을
-    # 검증할 단계가 뒤에 없다 (ADR-0007).
-    tools: [Read, Grep, Glob, Bash, mcp__playwright]
-    modelTier: strong
-    memory: project
-    color: blue
-    readonly: true
-    scope: 접근성 범위만 본다. 수정은 하지 않고 routing이 정한 소유자로 넘긴다.
-    mcpServers:
-      - playwright:
-          type: stdio
-          command: npx
-          args: ["-y", "@playwright/mcp@latest"]
-
   # 프로젝트 상수를 정하는 세 역할. workflowExtensions에 넣지 않는다 — 그것이 곧
   # 수동 전용이라는 선언이다. 기능 요청이 프로젝트 골격을 다시 정하게 두지 않는다.
   # 변형이 아니라 역할 3개인 이유는 권한이 다르기 때문이다. 프로파일 agents는
@@ -116,6 +95,25 @@ skills:
   - id: visual-check
     path: skills/visual-check
     description: 화면이 바뀌는 변경에서 정해진 시각 결정을 구현 전에 확인하는 규칙
+  # 따로 도는 스킬. 역할을 선언하지 않는다 — 등급과 추가 도구만 적고 실행자는 생성기가
+  # 낸다 (ADR-0055). reader 등급이라 파일을 쓰지 못한다. 모든 계층 green 뒤에 도는
+  # 단계가 코드를 고치면 그 수정을 검증할 단계가 뒤에 없다 (ADR-0007).
+  - id: accessibility-audit
+    path: skills/accessibility-audit
+    description: >-
+      병합된 통합 빌드를 자동 검사 너머까지 점검하고 지적을 냅니다 — 키보드 조작,
+      포커스 관리, 스크린리더 시맨틱(ARIA), 명도 대비, 모션 환경설정. 모든 계층 green
+      이후 판정 전에 돕니다. 코드를 고치지 않고, 무엇을 어떻게 고쳐야 하는지와 소유자를
+      지적으로 냅니다.
+    run:
+      tier: reader
+      tools: [mcp__playwright]
+      modelTier: strong
+      mcpServers:
+        - playwright:
+            type: stdio
+            command: npx
+            args: ["-y", "@playwright/mcp@latest"]
   - id: react-best-practice
     path: skills/react-best-practice
     description: 웹 React/Next 성능 규칙 팩
@@ -258,7 +256,7 @@ roster:
   - unit: 테스트 실행
     runner: test-execution
   - unit: 접근성 점검·지적
-    runner: accessibility
+    runner: accessibility-audit
   - unit: 문서 갱신
     runner: documentation
   - unit: 통합 검증·게이트 판정
@@ -271,11 +269,12 @@ workflowExtensions:
   - workflow: "*"
     insert:
       - id: accessibility
-        runner: accessibility
+        # 역할이 아니라 따로 도는 스킬이다 (ADR-0055).
+        runner: accessibility-audit
         mode: before
         anchorCapability: documentation
         produces: [frontend:a11y.audited]
-        # 이 역할은 readonly라 파일을 만들지 않는다. 산출은 지적이고, 그것이 증거다.
+        # reader 등급이라 파일을 만들지 않는다. 산출은 지적이고, 그것이 증거다.
         evidence:
           - kind: review-findings
             required: true
@@ -317,8 +316,8 @@ routing:
   - symptom: 키보드·포커스·ARIA·모션
     owner: implementation
     exception: >-
-      발견은 accessibility가 하고 수정은 구현이 한다. 대비의 뿌리가 토큰이면 design으로
-      넘긴다. accessibility는 읽기 전용이라 소유자가 될 수 없다 (ADR-0007).
+      발견은 accessibility-audit이 하고 수정은 구현이 한다. 대비의 뿌리가 토큰이면
+      design으로 넘긴다. accessibility-audit은 읽기 전용이라 소유자가 될 수 없다 (ADR-0007).
 
 # ---------------------------------------------------------------- 지식
 knowledge:

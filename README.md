@@ -261,5 +261,6 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0052](docs/adr/0052-evidence-record-command.md) | 증거 레코드를 명령으로 적습니다. 모양이 맞지 않으면 적지 않습니다. |
 | [ADR-0053](docs/adr/0053-data-layer-as-knowledge.md) | 데이터 레이어는 끼워 넣는 단계가 아니라 구현이 읽는 지식입니다. |
 | [ADR-0054](docs/adr/0054-design-step-to-visual-check.md) | 디자인은 끼워 넣는 단계가 아닙니다. 확인은 계약 고정이 하고, 새로 정할 때만 사람이 부릅니다. |
+| [ADR-0055](docs/adr/0055-step-without-role.md) | 단계를 역할 없이 돌립니다. 스킬이 따로 돌고, 실행자는 등급에서 생성됩니다. |
 
 구조 이관 내역은 [docs/migration/inventory.md](docs/migration/inventory.md)에서 확인할 수 있습니다.

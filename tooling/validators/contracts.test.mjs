@@ -3374,4 +3374,157 @@ test('record 명령이 소비 저장소의 증거 파일에 적고, 틀린 것�
   } finally {
     recFs.rmSync(repo, { recursive: true, force: true })
   }
+// ---------------------------------------------------------------------------
+// 역할 없이 도는 단계 (ADR-0055)
+// ---------------------------------------------------------------------------
+
+const {
+  runSkills: exRunSkills,
+  executorName: exName,
+  collectExecutors: exCollect,
+  findReaderWriteTools: exReaderWrites,
+  withForkFrontmatter: exFork,
+} = await import('../generators/executors.mjs')
+const exFs = await import('node:fs')
+
+const EX_TIERS = {
+  reader: { tools: ['Read', 'Grep'], readonly: true, description: '읽기', file: 'r.md' },
+  writer: { tools: ['Read', 'Write'], readonly: false, description: '쓰기', file: 'w.md' },
+}
+const exProfile = (skills) => ({ id: 'fe', skills })
+
+test('run을 단 스킬만 따로 돈다', () => {
+  const profile = exProfile([{ id: 'a', path: 'a' }, { id: 'b', path: 'b', run: { tier: 'reader' } }])
+  assert.deepEqual(exRunSkills(profile).map((s) => s.id), ['b'])
+  assert.deepEqual(exRunSkills({}), [])
+})
+
+test('실행자 이름은 등급과 추가 도구에서 나온다', () => {
+  assert.equal(exName({ tier: 'reader' }), 'reader')
+  assert.equal(exName({ tier: 'reader', tools: ['mcp__playwright'] }), 'reader-playwright')
+  // 순서와 중복이 이름을 바꾸지 않는다.
+  assert.equal(
+    exName({ tier: 'writer', tools: ['mcp__supabase', 'mcp__playwright', 'mcp__supabase'] }),
+    'writer-playwright-supabase',
+  )
+  // 부른 쪽의 모델을 쓰는 등급은 이름에 들지 않는다.
+  assert.equal(exName({ tier: 'reader', modelTier: 'strong' }), 'reader')
+  assert.equal(exName({ tier: 'reader', modelTier: 'cheap' }), 'reader-cheap')
+})
+
+test('등급과 추가 도구가 같은 스킬은 실행자를 함께 쓴다', () => {
+  const { executors, steps, problems } = exCollect(
+    [
+      exProfile([
+        { id: 'audit', path: 'skills/audit', run: { tier: 'reader', tools: ['mcp__playwright'] } },
+        { id: 'inspect', path: 'skills/inspect', run: { tier: 'reader', tools: ['mcp__playwright'] } },
+        { id: 'fix', path: 'skills/fix', run: { tier: 'writer' } },
+        { id: 'plain', path: 'skills/plain' },
+      ]),
+    ],
+    EX_TIERS,
+  )
+  assert.deepEqual(problems, [])
+  assert.deepEqual(executors.map((e) => e.id), ['reader-playwright', 'writer'])
+  assert.deepEqual(executors[0].tools, ['Read', 'Grep', 'mcp__playwright'])
+  assert.equal(executors[0].readonly, true)
+  assert.deepEqual(executors[0].usedBy, ['audit', 'inspect'])
+  assert.equal(executors[1].readonly, false)
+  assert.deepEqual(
+    steps.map((s) => [s.skill, s.executor]),
+    [
+      ['audit', 'reader-playwright'],
+      ['inspect', 'reader-playwright'],
+      ['fix', 'writer'],
+    ],
+  )
+})
+
+test('없는 등급과 서버 정의가 다른 공유는 문제로 낸다', () => {
+  const server = (command) => [{ playwright: { command } }]
+  const { executors, problems } = exCollect(
+    [
+      exProfile([
+        { id: 'a', path: 'a', run: { tier: 'admin' } },
+        { id: 'b', path: 'b', run: { tier: 'reader', tools: ['mcp__playwright'], mcpServers: server('npx') } },
+        { id: 'c', path: 'c', run: { tier: 'reader', tools: ['mcp__playwright'], mcpServers: server('bunx') } },
+      ]),
+    ],
+    EX_TIERS,
+  )
+  assert.deepEqual(problems, [
+    { problem: 'unknown-tier', skill: 'a', detail: 'admin' },
+    { problem: 'server-mismatch', skill: 'c', detail: 'reader-playwright' },
+  ])
+  assert.equal(executors.length, 1)
+})
+
+test('읽기 전용 등급에 쓰기 도구를 더하면 짚는다', () => {
+  const profile = exProfile([
+    { id: 'audit', path: 'a', run: { tier: 'reader', tools: ['mcp__playwright', 'Edit'] } },
+    { id: 'fix', path: 'f', run: { tier: 'writer', tools: ['Edit'] } },
+  ])
+  assert.deepEqual(exReaderWrites(profile, EX_TIERS, writesFilesystem), [{ skill: 'audit', tool: 'Edit' }])
+})
+
+test('따로 도는 선언은 생성물의 머리에만 넣는다', () => {
+  const source = '---\nname: audit\ndescription: 점검한다\n---\n\n## 본문\n\n---\n본문 안의 구분선\n'
+  const { text } = exFork(source, 'reader-playwright')
+  assert.ok(
+    text.startsWith(
+      '---\nname: audit\ndescription: 점검한다\ncontext: fork\nagent: reader-playwright\nbackground: false\n---\n',
+    ),
+  )
+  // 본문은 그대로다.
+  assert.ok(text.endsWith('\n## 본문\n\n---\n본문 안의 구분선\n'))
+  assert.equal(parseYaml(text.split('---\n')[1]).agent, 'reader-playwright')
+})
+
+test('머리가 없거나 이미 적혀 있으면 고치지 않는다', () => {
+  assert.deepEqual(exFork('## 본문만\n', 'reader'), { error: 'no-frontmatter' })
+  assert.deepEqual(exFork('---\nname: a\nagent: other\n---\n본문\n', 'reader'), { error: 'already-declared' })
+  assert.deepEqual(exFork('---\nname: a\ncontext: fork\n---\n본문\n', 'reader'), { error: 'already-declared' })
+  // 본문에 같은 낱말이 있는 것은 상관없다.
+  assert.ok(exFork('---\nname: a\n---\nagent: 본문의 줄\n', 'reader').text)
+})
+
+test('run을 단 스킬의 id는 실행자 이름으로 풀린다', () => {
+  const capabilities = new Map([['review', { variants: {} }]])
+  const skills = [{ id: 'audit', run: { tier: 'reader' } }, { id: 'plain' }]
+  const runners = resolveRunners(capabilities, [{ id: 'design' }], skills)
+  assert.ok(runners.has('audit'))
+  assert.ok(runners.has('design'))
+  // run이 없는 스킬은 실행자가 아니다.
+  assert.equal(runners.has('plain'), false)
+  assert.deepEqual(
+    findUnresolvedRunners({ roster: [{ unit: '점검', runner: 'audit' }], routing: [{ symptom: 's', owner: 'plain' }] }, runners),
+    [{ field: 'routing', index: 0, name: 'plain', label: 's' }],
+  )
+})
+
+// 실제 프로파일과 생성물. 선언에서 역할이 빠졌고 생성물이 그것을 따로 돌리는지 본다.
+test('접근성 점검은 역할 없이 읽기 전용으로 따로 돈다', () => {
+  const read = (path) => exFs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const profile = parseYaml(read('profiles/frontend/profile.yaml'))
+  assert.equal((profile.agents ?? []).some((agent) => agent.id.startsWith('accessibility')), false)
+  const skill = profile.skills.find((s) => s.id === 'accessibility-audit')
+  assert.equal(skill.run.tier, 'reader')
+  const inserts = profile.workflowExtensions.flatMap((e) => e.insert)
+  assert.equal(inserts.find((i) => i.id === 'accessibility').runner, 'accessibility-audit')
+
+  const tiers = JSON.parse(read('tooling/generators/executors.json')).tiers
+  assert.deepEqual(exReaderWrites(profile, tiers, writesFilesystem), [])
+  const { executors, problems } = exCollect([profile], tiers)
+  assert.deepEqual(problems, [])
+  const executor = executors.find((e) => e.usedBy.includes('accessibility-audit'))
+  assert.equal(executor.tools.some(writesFilesystem), false)
+
+  // 원본은 플랫폼을 모른다. 생성물만 실행자를 적는다.
+  assert.doesNotMatch(read('profiles/frontend/skills/accessibility-audit/SKILL.md'), /^context:/m)
+  const mirrored = read('.claude/skills/accessibility-audit/SKILL.md')
+  assert.match(mirrored, /^context: fork$/m)
+  assert.match(mirrored, new RegExp(`^agent: ${executor.id}$`, 'm'))
+  assert.equal(exFs.existsSync(new URL(`../../.claude/agents/${executor.id}.md`, import.meta.url)), true)
+  assert.equal(exFs.existsSync(new URL('../../.claude/agents/accessibility.md', import.meta.url)), false)
+  assert.match(read('.codex/agents/accessibility-audit.toml'), /sandbox_mode = "read-only"/)
 })

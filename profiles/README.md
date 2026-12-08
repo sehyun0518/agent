@@ -41,6 +41,27 @@ bindings:
 `skills`는 항상 함께 주입되고, `skillsOneOf`는 실행 시 타깃을 판별해 하나만 고른다.
 서로 다른 실행 환경을 전제한 규칙 팩을 섞으면 둘 다 틀린 코드가 나오기 때문이다.
 
+## 따로 도는 스킬
+
+스킬에 `run`을 달면 **부른 쪽의 대화를 보지 않고** 스킬 본문만 받아 실행된다. 역할을
+선언하지 않는다 (ADR-0055).
+
+```yaml
+skills:
+  - id: accessibility-audit
+    path: skills/accessibility-audit
+    description: 병합된 통합 빌드를 점검하고 지적을 낸다
+    run:
+      tier: reader              # reader는 파일을 쓰지 못한다. writer는 쓴다
+      tools: [mcp__playwright]  # 등급의 기본 도구에 더할 것
+```
+
+- `run`을 단 스킬의 id는 `roster` · `routing` · `workflowExtensions`의 실행자 이름으로
+  쓸 수 있다.
+- 실행자 파일은 생성기가 낸다. 등급과 추가 도구가 같은 스킬은 실행자를 함께 쓴다.
+- 스킬은 대화를 보지 못하므로 **입력을 본문에 적는다** — 어느 기록을 읽는지.
+- 등급은 `tooling/generators/executors.json`에 있다.
+
 ## 권한은 좁힐 수만 있다
 
 ```text
@@ -67,4 +88,4 @@ namespace: frontend
 
 | id | 담는 것 |
 |---|---|
-| `frontend` | accessibility 역할, design과 project-design 3종(수동), React/RN/Lynx 규칙 팩, Lynx 레퍼런스, 컴포넌트 API 패턴 스킬, 데이터 레이어 스킬, 시각 확인 스킬, 끼워 넣는 단계 1개 |
+| `frontend` | design과 project-design 3종(수동), 따로 도는 접근성 점검 스킬, React/RN/Lynx 규칙 팩, Lynx 레퍼런스, 컴포넌트 API 패턴 스킬, 데이터 레이어 스킬, 시각 확인 스킬, 끼워 넣는 단계 1개 |
