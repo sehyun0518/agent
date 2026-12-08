@@ -41,7 +41,7 @@ Requirements는 표준 변경과 버그 수정 흐름의 시작점입니다. 이
 
 `completeness-check: passed`와 `inference-confirmation`(`none` 또는 `confirmed`)이 기록되어야
 레이어를 완료합니다. 완결성 hook은 필수 슬롯
-6개, 수용 기준 2개 이상, 미확인 추론 0개를 검사합니다.
+7개, 수용 기준 2개 이상, 미확인 추론 0개를 검사합니다.
 
 | 상황 | 처리 방식 |
 |---|---|
