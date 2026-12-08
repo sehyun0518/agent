@@ -4,134 +4,13 @@ kind: domain
 namespace: frontend
 title: 프론트엔드 도메인 프로파일
 description: >-
-  도메인 무관 Capability에 프론트엔드 지식을 바인딩한다. 이 프로파일을 교체하면
-  같은 Capability가 다른 도메인에 그대로 쓰인다. 구 orchestration §9(로스터·DAG·
-  라우팅)가 여기로 옮겨왔다.
+  어느 저장소에나 붙는 것만 남았다 — 코어 Capability의 배정표와 지적 연결표, Git 정책.
+  저장소가 고르는 것은 전부 옆의 packs.yaml에 있다 (ADR-0051 · ADR-0058).
 
-# ---------------------------------------------------------------- 도메인 스킬
-skills:
-  - id: architecture-avoid-boolean-props
-    path: skills/architecture-avoid-boolean-props
-  - id: architecture-compound-components
-    path: skills/architecture-compound-components
-  - id: patterns-children-render-props
-    path: skills/patterns-children-render-props
-  - id: patterns-explicit-variants
-    path: skills/patterns-explicit-variants
-  - id: react19-no-forwardref
-    path: skills/react19-no-forwardref
-  - id: state-lift-state
-    path: skills/state-lift-state
-  - id: state-context-interface
-    path: skills/state-context-interface
-  - id: state-decouple-implementation
-    path: skills/state-decouple-implementation
-  - id: data-layer
-    path: skills/data-layer
-    description: 데이터 레이어(API 클라이언트·페칭 훅·상태 스토어)를 만들 때의 규칙
-  - id: visual-check
-    path: skills/visual-check
-    description: 화면이 바뀌는 변경에서 정해진 시각 결정을 구현 전에 확인하는 규칙
-  # 따로 도는 스킬. 역할을 선언하지 않는다 — 등급과 추가 도구만 적고 실행자는 생성기가
-  # 낸다 (ADR-0055). reader 등급이라 쓰기 도구를 들지 않는다. 모든 계층 green 뒤에 도는
-  # 단계가 코드를 고치면 그 수정을 검증할 단계가 뒤에 없다 (ADR-0007).
-  # 시각 확인 도구는 팩이 준다 — packs.yaml의 agents (ADR-0051).
-  - id: accessibility-audit
-    path: skills/accessibility-audit
-    description: >-
-      병합된 통합 빌드를 자동 검사 너머까지 점검하고 지적을 냅니다 — 키보드 조작,
-      포커스 관리, 스크린리더 시맨틱(ARIA), 명도 대비, 모션 환경설정. 모든 계층 green
-      이후 판정 전에 돕니다. 코드를 고치지 않고, 무엇을 어떻게 고쳐야 하는지와 소유자를
-      지적으로 냅니다.
-    run:
-      tier: reader
-      modelTier: strong
-  # 사람이 부를 때만 도는 넷. 흐름에 끼지 않는다 — workflowExtensions에 넣지 않고
-  # manual을 단다. 기능 요청이 디자인 표준이나 프로젝트 골격을 다시 정하게 두지 않는다
-  # (ADR-0010 · ADR-0054). 역할이 아니라 따로 도는 스킬이다 (ADR-0057).
-  # 시각 결정이 이미 있는 변경에서는 design이 할 일이 없고, 그 확인은 specification에
-  # 붙는 visual-check가 한다. 시각 확인 도구는 팩이 준다 — packs.yaml의 agents.
-  - id: design
-    path: skills/design
-    description: >-
-      기능의 디자인 토큰과 컴포넌트별 시각 스펙을 산출합니다 — 색·간격·타이포·상태·반응형.
-      시안도 디자인 표준도 없어 시각 결정을 새로 내려야 할 때 직접 부르세요. 컴포넌트를
-      구현하지 않고, 구현이 소비할 토큰과 스펙만 만듭니다.
-    run: { tier: writer, modelTier: strong, manual: true }
-  # 프로젝트 상수를 정하는 셋. 하나로 합치지 않는 이유는 등급이 다르기 때문이다 —
-  # 합치면 조사의 읽기 전용이 사라진다.
-  - id: project-design-inspect
-    path: skills/project-design-inspect
-    description: >-
-      저장소를 훑어 프로젝트 상수 중 무엇이 고정됐고 무엇이 암묵이며 무엇이 없는지
-      가릅니다. 프로젝트를 시작하거나 기존 저장소에 하네스를 붙일 때 가장 먼저
-      부르세요. 아무것도 정하지 않고 현재 상태만 근거와 함께 보고합니다.
-    run: { tier: reader, modelTier: strong, manual: true }
-  - id: project-design-decide
-    path: skills/project-design-decide
-    description: >-
-      조사가 암묵·없음으로 판정한 축을 결정으로 만듭니다. 근거와 버린 대안과 대가를
-      함께 남깁니다. 골격을 만들지 않고 결정만 기록하며, 정할 수 없는 것은 무엇이 막고
-      있는지와 함께 보류로 남깁니다.
-    run: { tier: writer, modelTier: strong, manual: true }
-  - id: project-design-scaffold
-    path: skills/project-design-scaffold
-    description: >-
-      결정 기록을 폴더·설정·규약 문서·최소 예시로 실체화합니다. 결정에 없는 것은 만들지
-      않고 필요해지면 결정으로 되돌립니다. 기능을 만들지 않고 이후 기능이 딛고 설 바닥만
-      놓습니다.
-    run: { tier: writer, modelTier: strong, manual: true }
-# 실행 환경에 묶인 규칙 팩(React · React Native · Lynx)은 여기 없다 — packs.yaml.
-
-# ---------------------------------------------------------------- Capability 바인딩
-bindings:
-  - capability: specification
-    skills:
-      - frontend:architecture-avoid-boolean-props
-      - frontend:architecture-compound-components
-      - frontend:patterns-children-render-props
-      - frontend:patterns-explicit-variants
-      - frontend:react19-no-forwardref
-      - frontend:visual-check
-    note: >-
-      컴포넌트 API를 계약으로 고정할 때 보는 설계 규칙. visual-check는 화면이 바뀌는
-      변경에서만 읽는다 (ADR-0054).
-
-  - capability: implementation
-    # 규칙 팩과 시각 확인 도구는 팩이 준다 — packs.yaml (ADR-0051). 여기에는 어느
-    # 실행 환경에서든 쓰는 것만 둔다.
-    # 데이터 레이어는 따로 도는 단계가 아니라 구현이 읽는 지식이다. 만들 것이 있을 때만
-    # 읽는다 (ADR-0053).
-    skills:
-      - frontend:data-layer
-    tools: [mcp__supabase, mcp__posthog]
-    mcpServers:
-      - supabase:
-          type: http
-          url: https://mcp.supabase.com/mcp
-      - posthog:
-          type: http
-          url: https://mcp.posthog.com/mcp
-    note: >-
-      Supabase는 계약에 지정된 프로젝트의 스키마·타입·로그 확인과 허용된 통합 작업에 쓴다.
-      최초 OAuth 인증과 프로젝트 범위 설정은 docs/supabase-mcp.md를 따른다.
-      PostHog는 계약에 지정된 프로젝트의 이벤트·오류·기능 플래그 확인과 허용된 계측 작업에 쓴다.
-      PostHog OAuth 인증과 CLI 보조 사용은 docs/posthog-mcp.md를 따른다.
-
-# ---------------------------------------------------------------- 로스터
-# generic 작업 단위 → 명명된 실행자. 오케스트레이터는 이 표를 통해서만 이름을 안다.
-# 순서는 여기 없다 — 워크플로와 workflowExtensions가 소유한다.
+# ---------------------------------------------------------------- 배정표
+# generic 작업 단위 → 실행자. 오케스트레이터는 이 표를 통해서만 이름을 안다.
+# 순서는 여기 없다 — 워크플로가 소유한다. 팩이 줄을 더한다.
 roster:
-  # 프로젝트 단위. 기능 흐름에 붙지 않고 사람이 직접 부른다.
-  - unit: 프로젝트 상수 조사
-    runner: project-design-inspect
-  - unit: 프로젝트 상수 결정
-    runner: project-design-decide
-  - unit: 프로젝트 골격 실체화
-    runner: project-design-scaffold
-  # 시각 결정이 없을 때만. 이것도 사람이 직접 부른다 (ADR-0054).
-  - unit: 토큰·시각 스펙
-    runner: design
   - unit: 계약·컴포넌트 계획
     runner: specification
   - unit: 순수 함수 테스트 설계
@@ -148,57 +27,16 @@ roster:
     runner: implementation
   - unit: 테스트 실행
     runner: test-execution
-  - unit: 접근성 점검·지적
-    runner: accessibility-audit
   - unit: 문서 갱신
     runner: documentation
   - unit: 통합 검증·게이트 판정
     runner: review
 
-# ---------------------------------------------------------------- 워크플로 확장
-# 순서의 단일 출처는 core 워크플로다. 프로파일은 도메인 단계를 **어디에 끼울지**만
-# 선언한다. 이렇게 해야 도메인 단계도 워크플로의 gate·expect를 그대로 받는다.
-workflowExtensions:
-  - workflow: "*"
-    insert:
-      - id: accessibility
-        # 역할이 아니라 따로 도는 스킬이다 (ADR-0055).
-        runner: accessibility-audit
-        mode: before
-        anchorCapability: documentation
-        produces: [frontend:a11y.audited]
-        # reader 등급이라 파일을 만들지 않는다. 산출은 지적이고, 그것이 증거다.
-        evidence:
-          - kind: review-findings
-            required: true
-            artifactRequired: true
-        completion:
-          requiresEvidence: [review-findings]
-        note: >-
-          병합된 통합 빌드를 문서 갱신 전에 점검하고 지적만 낸다. 코드를 고치지 않으므로
-          뒤에 재검증 단계가 필요 없다 (ADR-0007). Critical 지적이 있으면 routing이
-          정한 소유자로 되돌아가 해당 계층의 red-green을 다시 탄다.
-          review 전용 흐름에는 문서 단계가 없어 이 삽입은 건너뛰어지며, 판정만 하는
-          흐름에 감사 역할을 두지 않는 것은 의도한 결과다.
-
-# ---------------------------------------------------------------- 라우팅
+# ---------------------------------------------------------------- 연결표
+# 지적 → 고칠 소유자. 팩이 줄을 더한다.
 routing:
-  - symptom: 프로젝트 상수 부재·암묵 규약 충돌
-    owner: project-design-decide
-    exception: >-
-      기능 하나의 문제면 specification으로 간다. 이 소유자는 프로젝트 전체가 참조하는
-      상수가 없거나 서로 다를 때만 쓴다.
   - symptom: 계약 드리프트·타입 불일치
     owner: specification
-  - symptom: 토큰 부재·대비 부족(뿌리가 토큰)
-    owner: design
-    exception: >-
-      design은 흐름에 끼지 않으므로 사람이 부른다. 토큰을 저장소 밖에서 관리하면 그
-      관리자에게 넘긴다.
-  - symptom: 마크업·렌더 상태·컴포넌트 경계
-    owner: implementation
-  - symptom: 데이터 페칭·API 클라이언트·상태 로직
-    owner: implementation
   - symptom: 누락된 플로우·엣지 커버리지
     owner: test-design
   - symptom: 테스트가 돌지 않음·red 판정 rejected
@@ -206,15 +44,9 @@ routing:
   - symptom: 문서 누락·설명과 계약 불일치
     owner: documentation
     exception: manifest가 단일 출처다. 계약 자체가 틀렸으면 specification으로 넘긴다.
-  - symptom: 키보드·포커스·ARIA·모션
-    owner: implementation
-    exception: >-
-      발견은 accessibility-audit이 하고 수정은 구현이 한다. 대비의 뿌리가 토큰이면
-      design으로 넘긴다. accessibility-audit은 읽기 전용이라 소유자가 될 수 없다 (ADR-0007).
 
 # ---------------------------------------------------------------- 지식
 knowledge:
-  design: ./knowledge/DESIGN.md
   observability: ./knowledge/OBSERVABILITY.md
 
 # ---------------------------------------------------------------- 정책

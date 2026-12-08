@@ -1,6 +1,6 @@
 # PostHog MCP
 
-`profiles/frontend/profile.yaml`의 `implementation` 바인딩이 PostHog 서버와
+`profiles/frontend/packs.yaml`의 `posthog` 팩이 `implementation`에 거는 바인딩이 PostHog 서버와
 `mcp__posthog` 도구 권한의 단일 출처다. `npm run generate`는 Claude 구현 에이전트와
 Codex의 `.codex/config.toml`과 `.codex/agents/implementation.toml`에 반영한다.
 TOML이 실제 서브 에이전트 등록이며 다른 하네스 역할에서는 미배정 MCP를 비활성화한다.

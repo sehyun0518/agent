@@ -13,6 +13,10 @@
 import { librarySignature, findTestLayerConflicts } from './profile-testing.mjs'
 
 const hasId = (entry) => typeof entry?.id === 'string'
+// 검증 안 된 선언을 읽는다. 배열이어야 할 자리에 문자열이 오면 글자 단위로 돌고, 객체여야
+// 할 자리에 문자열이 오면 인덱스가 키로 섞인다 — 모양이 틀리면 없는 것으로 본다.
+const list = (value) => (Array.isArray(value) ? value : [])
+const record = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {})
 const packEntries = (catalog) =>
   Object.entries(catalog?.packs ?? {}).filter(([, pack]) => pack !== null && typeof pack === 'object')
 
@@ -37,17 +41,18 @@ export function chosenPacks(profiles) {
   return chosen
 }
 
-function mergeAgents(base, additions) {
-  if (!additions?.length) return base
+function mergeAgents(base, additionsRaw) {
+  const additions = list(additionsRaw)
+  if (!additions.length) return base
   const byId = new Map(additions.filter(hasId).map((a) => [a.id, a]))
   return (base ?? []).map((agent) => {
     if (!hasId(agent)) return agent
     const add = byId.get(agent.id)
     if (!add) return agent
-    const merged = { ...agent, tools: [...new Set([...(agent.tools ?? []), ...(add.tools ?? [])])] }
+    const merged = { ...agent, tools: [...new Set([...list(agent.tools), ...list(add.tools)])] }
     // 팩 둘이 같은 서버를 주면 한 번만 붙인다.
     const seen = new Set()
-    const servers = [...(agent.mcpServers ?? []), ...(add.mcpServers ?? [])].filter((server) => {
+    const servers = [...list(agent.mcpServers), ...list(add.mcpServers)].filter((server) => {
       const key = JSON.stringify(server)
       if (seen.has(key)) return false
       seen.add(key)
@@ -59,9 +64,35 @@ function mergeAgents(base, additions) {
 }
 
 /**
+ * 고른 팩에, 그 팩들이 `requires`로 기대는 팩을 더한 목록. 기대는 쪽이 먼저 온다 —
+ * 뒤에 오는 팩이 앞 팩의 스킬에 도구를 더할 수 있어야 한다.
+ *
+ * 목록에 없는 이름과 순환은 건너뛴다. 알리는 일은 `findPackProblems`가 한다.
+ *
+ * @param {{packs?: Record<string, object>} | null} catalog
+ * @param {string[]} ids
+ * @returns {string[]}
+ */
+export function expandPacks(catalog, ids) {
+  const usable = new Map(packEntries(catalog))
+  const ordered = []
+  const visiting = new Set()
+  const visit = (id) => {
+    if (!usable.has(id) || ordered.includes(id) || visiting.has(id)) return
+    visiting.add(id)
+    for (const dep of list(usable.get(id).requires)) visit(dep)
+    visiting.delete(id)
+    ordered.push(id)
+  }
+  for (const id of ids ?? []) visit(id)
+  return ordered
+}
+
+/**
  * 팩을 더한 도메인 프로파일. 목록이 없거나 도메인 프로파일이 아니면 그대로 돌려준다.
  *
- * - 고른 팩의 스킬 · 바인딩 · 역할 도구를 더한다. 목록에 없는 이름은 건너뛴다 — 틀린
+ * - 고른 팩과 그것이 `requires`로 기대는 팩의 스킬 · 바인딩 · 역할 도구 · 끼워 넣는 단계 ·
+ *   배정표 · 연결표 · 지식 경로를 더한다 (ADR-0058). 목록에 없는 이름은 건너뛴다 — 틀린
  *   이름을 알리는 일은 `findPackProblems`가 한다.
  * - 테스트 계층은 **고른 팩 가운데 하나만 그 계층을 적었을 때** 받는다. 둘이 같은 계층을
  *   적었으면 러너를 합칠 수 없으므로 아무것도 제안하지 않고 저장소가 정하게 둔다.
@@ -75,21 +106,21 @@ function mergeAgents(base, additions) {
 export function applyPacks(profile, catalog, chosen) {
   if (profile?.kind !== 'domain' || !catalog?.packs) return profile
   const usable = new Map(packEntries(catalog))
-  const ids = (chosen === 'all' ? [...usable.keys()] : [...new Set(chosen ?? [])]).filter((id) => usable.has(id))
+  const ids = expandPacks(catalog, chosen === 'all' ? [...usable.keys()] : [...new Set(chosen ?? [])])
   if (ids.length === 0) return profile
 
   const packs = ids.map((id) => usable.get(id))
   const effective = {
     ...profile,
-    skills: [...(profile.skills ?? [])],
-    bindings: [...(profile.bindings ?? [])],
+    skills: [...list(profile.skills)],
+    bindings: [...list(profile.bindings)],
   }
   let agents = profile.agents
   for (const pack of packs) {
-    for (const skill of (pack.skills ?? []).filter(hasId)) {
+    for (const skill of list(pack.skills).filter(hasId)) {
       if (!effective.skills.some((s) => s?.id === skill.id)) effective.skills.push(skill)
     }
-    effective.bindings.push(...(pack.bindings ?? []).filter(Boolean))
+    effective.bindings.push(...list(pack.bindings).filter(Boolean))
     agents = mergeAgents(agents, pack.agents)
     // 따로 도는 스킬도 실행자 이름이다 (ADR-0055). 팩이 더하는 도구는 그 스킬의 run에 붙는다.
     effective.skills = effective.skills.map((skill) => {
@@ -100,6 +131,14 @@ export function applyPacks(profile, catalog, chosen) {
     })
   }
   if (agents) effective.agents = agents
+
+  // 프로파일이 담던 나머지. 순서가 뜻을 갖지 않으므로 뒤에 붙인다 (ADR-0058).
+  for (const field of ['roster', 'routing', 'workflowExtensions']) {
+    const added = packs.flatMap((pack) => (Array.isArray(pack[field]) ? pack[field] : []))
+    if (added.length > 0) effective[field] = [...list(profile[field]), ...added]
+  }
+  const knowledge = Object.assign({}, record(profile.knowledge), ...packs.map((pack) => record(pack.knowledge)))
+  if (Object.keys(knowledge).length > 0) effective.knowledge = knowledge
 
   if (chosen !== 'all') {
     const layers = { ...(profile.testing?.layers ?? {}) }
@@ -122,11 +161,25 @@ export function applyPacks(profile, catalog, chosen) {
  *
  * - `unknown-pack` — 저장소가 적은 팩이 어느 목록에도 없다. 조용히 지나가면 그 팩의
  *   규칙이 빠진 생성물이 정상처럼 나온다.
- * - `unknown-agent` — 팩이 도구를 더하려는 역할이 그 프로파일에 없다.
+ * - `unknown-agent` — 팩이 도구를 더하려는 역할이나 따로 도는 스킬이 프로파일에도, 그 팩과
+ *   그 팩이 기대는 팩에도 없다.
  * - `duplicate-skill` — 팩의 스킬 id가 프로파일이나 다른 팩의 것과 겹친다.
+ * - `unknown-requirement` — `requires`가 목록에 없는 팩을 가리킨다.
+ * - `requirement-cycle` — `requires`가 돌아서 자기에게 온다.
  *
  * @param {{catalogs?: Array<{profile: object, catalog: object}>, profiles?: object[]}} input
  */
+/** `from`의 `requires`를 따라가면 `target`에 닿는가. */
+function reaches(entries, from, target, seen = new Set()) {
+  for (const dep of list(entries.get(from)?.requires)) {
+    if (dep === target) return true
+    if (seen.has(dep)) continue
+    seen.add(dep)
+    if (reaches(entries, dep, target, seen)) return true
+  }
+  return false
+}
+
 export function findPackProblems({ catalogs = [], profiles = [] }) {
   const problems = []
   const known = [...new Set(catalogs.flatMap(({ catalog }) => packIds(catalog)))]
@@ -136,19 +189,27 @@ export function findPackProblems({ catalogs = [], profiles = [] }) {
   }
 
   for (const { profile, catalog } of catalogs) {
-    const agentIds = new Set([
-      ...(profile?.agents ?? []).filter(hasId).map((a) => a.id),
+    const runIds = (skills) => list(skills).filter((s) => hasId(s) && s.run).map((s) => s.id)
+    const own = new Set([
+      ...list(profile?.agents).filter(hasId).map((a) => a.id),
       // 따로 도는 스킬도 도구를 받는다 (ADR-0055).
-      ...(profile?.skills ?? []).filter((s) => hasId(s) && s.run).map((s) => s.id),
+      ...runIds(profile?.skills),
     ])
-    const skillOwner = new Map((profile?.skills ?? []).filter(hasId).map((s) => [s.id, '프로파일']))
-    for (const [pack, config] of packEntries(catalog)) {
-      for (const agent of (config.agents ?? []).filter(hasId)) {
+    const entries = new Map(packEntries(catalog))
+    const skillOwner = new Map(list(profile?.skills).filter(hasId).map((s) => [s.id, '프로파일']))
+    for (const [pack, config] of entries) {
+      for (const dep of list(config.requires)) {
+        if (!entries.has(dep)) problems.push({ problem: 'unknown-requirement', pack, requires: dep })
+      }
+      if (reaches(entries, pack, pack)) problems.push({ problem: 'requirement-cycle', pack })
+      // 이 팩을 고르면 함께 오는 것까지가 도구를 받을 수 있는 대상이다.
+      const agentIds = new Set([...own, ...expandPacks(catalog, [pack]).flatMap((id) => runIds(entries.get(id).skills))])
+      for (const agent of list(config.agents).filter(hasId)) {
         if (!agentIds.has(agent.id)) {
           problems.push({ problem: 'unknown-agent', pack, profile: profile?.id, agent: agent.id })
         }
       }
-      for (const skill of (config.skills ?? []).filter(hasId)) {
+      for (const skill of list(config.skills).filter(hasId)) {
         if (skillOwner.has(skill.id)) {
           problems.push({ problem: 'duplicate-skill', pack, skill: skill.id, other: skillOwner.get(skill.id) })
         }
@@ -201,6 +262,12 @@ export function describePackProblem(p) {
   if (p.problem === 'both-runner-and-manual') {
     return `packs.${p.pack}.testing.layers.${p.layer}: libraries와 manual이 함께 있다. 러너가 있으면 그것을 쓴다.`
   }
+  if (p.problem === 'unknown-requirement') {
+    return `packs.${p.pack}.requires의 "${p.requires}"는 목록에 없는 팩이다.`
+  }
+  if (p.problem === 'requirement-cycle') {
+    return `packs.${p.pack}.requires가 돌아서 자기에게 온다.`
+  }
   if (p.problem === 'duplicate-skill') {
     return `packs.${p.pack}.skills "${p.skill}": ${p.other}에 같은 id가 있다.`
   }
@@ -219,7 +286,7 @@ export function detectPacks(catalogs, dependencies) {
   const found = []
   for (const catalog of catalogs ?? []) {
     for (const [id, pack] of packEntries(catalog)) {
-      const because = (pack.detect?.dependencies ?? []).filter((d) => have.has(d))
+      const because = list(pack.detect?.dependencies).filter((d) => have.has(d))
       if (because.length > 0 && !found.some((f) => f.id === id)) found.push({ id, because })
     }
   }

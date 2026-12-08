@@ -1,6 +1,6 @@
 # Supabase MCP
 
-`profiles/frontend/profile.yaml`의 `implementation` 바인딩이 서버와 도구 권한의
+`profiles/frontend/packs.yaml`의 `supabase` 팩이 `implementation`에 거는 바인딩이 서버와 도구 권한의
 단일 출처다. `npm run generate`는 Claude 구현 에이전트의 `mcpServers`·`tools`와
 Codex의 `.codex/config.toml`과 `.codex/agents/implementation.toml`에 같은 서버를
 반영한다. TOML 파일이 실제 서브 에이전트 등록이며 Markdown 래퍼는 역할 안내다.

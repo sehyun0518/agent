@@ -119,8 +119,8 @@ Capability는 자신의 입력과 출력만 압니다. 다음에 어떤 레이�
 ### 프로파일은 도메인 지식을 주입합니다
 
 Capability는 프레임워크나 테스트 라이브러리를 직접 선택하지 않습니다.
-`profiles/frontend/profile.yaml`이 React 계열 규칙, 테스트 도구, 역할 로스터를
-주입합니다. 소비 저장소는 `.agent-harness/profile.yaml`에서 실행 명령과 파일 패턴을
+`profiles/frontend/packs.yaml`의 팩이 React 계열 규칙, 테스트 도구, 끼워 넣는 단계를
+담고, 저장소가 고른 팩만 주입됩니다. 소비 저장소는 `.agent-harness/profile.yaml`에서 실행 명령과 파일 패턴을
 대체할 수 있습니다.
 
 ## 테스트 계층
@@ -257,6 +257,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0038](docs/adr/0038-layer-applicability.md) | 계층은 전부 필수이고, 해당 없음은 계약 고정 단계가 판정합니다. |
 | [ADR-0039](docs/adr/0039-setup-command.md) | 설정 커맨드는 뼈대를 놓고 채울 것을 알려줍니다. 탐지하지 않습니다. |
 | [ADR-0040](docs/adr/0040-consumer-mirror.md) | 생성물을 소비 저장소로 냅니다. 매니페스트에 적은 것만 지웁니다. |
+| [ADR-0058](docs/adr/0058-profile-content-to-packs.md) | 프로파일의 내용을 팩으로 내립니다. 고르지 않으면 코어만 놓입니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |
 | [ADR-0044](docs/adr/0044-evidence-record-lint.md) | 대조될 수 없는 증거 레코드를 브리핑이 짚습니다. 판정하지 않습니다. |
 | [ADR-0052](docs/adr/0052-evidence-record-command.md) | 증거 레코드를 명령으로 적습니다. 모양이 맞지 않으면 적지 않습니다. |
