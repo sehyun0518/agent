@@ -3135,6 +3135,14 @@ test('명령을 미리 알 수 없는 승인 변형은 사유가 있어야 인�
   assert.deepEqual(mismatches({ approvalUnprojectable: { 'rollout#apply': 'x', 'rollout#gone': 'y' } }), [
     { key: 'rollout#gone', problem: 'orphan' },
   ])
+  // 없는 변형이 패턴과 사유 둘 다에 있어도 한 번만 보고한다.
+  assert.deepEqual(
+    mismatches({
+      approvalRequired: { 'rollout#gone': { claude: ['Bash(x:*)'] } },
+      approvalUnprojectable: { 'rollout#apply': 'x', 'rollout#gone': 'y' },
+    }),
+    [{ key: 'rollout#gone', problem: 'orphan' }],
+  )
   // 패턴과 사유가 함께 있으면 어느 쪽이 맞는지 알 수 없다.
   assert.deepEqual(
     mismatches({
