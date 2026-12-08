@@ -3092,7 +3092,7 @@ test('모든 역할 문서에 반환 규칙이 있다', async () => {
       if (exempt.has(key)) continue
       seen += 1
       const text = readFileSync(new URL(name, dir), 'utf8')
-      if (!/^## 반환 — .*\(ADR-0047\)$/m.test(text) || !text.includes('넣지 않는 것:')) missing.push(key)
+      if (!/^## 반환 — .*\(ADR-0047\)\r?$/m.test(text) || !text.includes('넣지 않는 것:')) missing.push(key)
     }
   }
   assert.ok(seen >= 7, `역할 문서를 ${seen}개만 찾았다`)
