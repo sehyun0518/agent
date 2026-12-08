@@ -179,6 +179,16 @@ export const TOOL_COMMANDS = [
       '출력은 선언에서 그때그때 조립된다. **실행하지 않는다** — 단계를 부르는 것도 증거를 남기는 것도 사람이 한다 (ADR-0002 · ADR-0032).',
   },
   {
+    name: 'record',
+    kind: 'tool',
+    script:
+      'npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>] [--profile <경로>] [--run <runId>]',
+    description:
+      '증거 레코드 한 건을 모양을 확인한 뒤 그 흐름의 증거 파일 끝에 덧붙인다. 맞지 않으면 적지 않는다.',
+    note:
+      '**판정하지 않는다** — 없는 단계 · 어휘에 없는 kind · 허용되지 않는 status · 빠진 원본 경로만 거절한다. 증거가 옳은지는 게이트와 사람이 본다 (ADR-0052).',
+  },
+  {
     name: 'init',
     kind: 'tool',
     script: 'npm run init -- <소비저장소 경로>',

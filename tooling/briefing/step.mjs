@@ -125,7 +125,7 @@ function testLayerFor(variantId, profiles) {
  *
  * @param {{workflow: object, stepId: string, capabilities: Map<string, object>, profiles?: object[], gates?: Map<string, string>}} input
  */
-export function buildStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence }) {
+export function buildStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence, evidenceVocabulary }) {
   const steps = workflow?.steps ?? []
   const index = steps.findIndex((s) => s?.id === stepId)
   if (index === -1) return null
@@ -166,7 +166,13 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
       ? (step.expectAnyOf ?? []).map((g) => matchExpectations(evidence, g?.conditions))
       : null,
     requires: variant?.requires ?? capability?.requires ?? [],
-    evidence: variant?.evidence ?? capability?.evidence ?? [],
+    // 허용 status를 함께 낸다. kind만 보이면 값은 지어내게 된다 — 판정 하나에 표기가
+    // 열두 가지로 적혔다 (ADR-0052).
+    evidence: (variant?.evidence ?? capability?.evidence ?? []).map((e) =>
+      e?.kind && evidenceVocabulary?.[e.kind]?.statuses
+        ? { ...e, statuses: evidenceVocabulary[e.kind].statuses }
+        : e,
+    ),
     completion: variant?.completion ?? capability?.completion ?? null,
     produces: step.produces ?? variant?.produces ?? [],
     skippable: !!step.skippable,
@@ -177,6 +183,51 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
 /** 워크플로에 있는 단계 id. 오타를 냈을 때 무엇이 있는지 보여주려고 쓴다. */
 export function stepIds(workflow) {
   return (workflow?.steps ?? []).map((s) => s?.id).filter(Boolean)
+}
+
+/**
+ * 이 흐름에서 레코드가 가리킬 수 있는 단계 — 워크플로의 단계와 프로파일이 끼워 넣은 단계.
+ *
+ * 끼워 넣은 단계도 증거를 남긴다. 워크플로 파일만 보면 그 레코드를 전부 "없는 단계"로
+ * 읽는다 (ADR-0052).
+ *
+ * @param {object} workflow
+ * @param {object[]} [profiles]
+ * @returns {string[]}
+ */
+export function knownStepIds(workflow, profiles) {
+  const ids = new Set(stepIds(workflow))
+  for (const step of workflow?.steps ?? []) {
+    for (const insertion of insertionsFor(workflow?.id, step, profiles)) {
+      if (insertion.id) ids.add(insertion.id)
+    }
+  }
+  return [...ids]
+}
+
+/**
+ * 끼워 넣은 단계 하나의 선언. 워크플로의 단계가 아니면 여기서 찾는다.
+ *
+ * @returns {{id: string, evidence: object[], produces: string[], runner?: string, profile: string}|null}
+ */
+export function insertedStep(workflow, stepId, profiles) {
+  for (const profile of profiles ?? []) {
+    for (const extension of profile?.workflowExtensions ?? []) {
+      if (!extensionApplies(extension, workflow?.id)) continue
+      for (const insert of extension?.insert ?? []) {
+        if (insert?.id !== stepId) continue
+        if (!(workflow?.steps ?? []).some((step) => anchoredAt(step, insert))) continue
+        return {
+          id: insert.id,
+          evidence: insert.evidence ?? [],
+          produces: insert.produces ?? [],
+          runner: insert.runner,
+          profile: profile.id,
+        }
+      }
+    }
+  }
+  return null
 }
 
 const bullet = (lines) => lines.map((l) => `  ${l}`).join('\n')
@@ -282,6 +333,7 @@ export function renderStepBriefing(b) {
         .filter(Boolean)
         .join(' · ')
       out.push(bullet([`${e.kind.padEnd(24)}  ${flags}`]))
+      if (e.statuses?.length) out.push(bullet([`${''.padEnd(24)}  status: ${e.statuses.join(' · ')}`]))
     }
     const required = b.completion?.requiresEvidence ?? []
     if (required.length) {
@@ -290,6 +342,8 @@ export function renderStepBriefing(b) {
         .join(' · ')
       out.push(bullet([`완료 조건  ${shown}`]))
     }
+    // 손으로 적으면 필드 이름 하나가 달라도 대조가 조용히 0건이 된다. 적는 명령을 그대로 낸다.
+    out.push(bullet([`적는 법    npm run record -- ${b.workflow} ${b.step} <kind> <status> --summary "<한 줄>" [--artifact <경로>]`]))
   }
 
   if (b.produces.length) {
@@ -307,7 +361,7 @@ export function renderStepBriefing(b) {
 
   out.push(
     '',
-    '자동 아님 — 단계 호출과 증거 기록은 사람이 한다 (ADR-0002).',
+    '자동 아님 — 단계 호출과 증거 기록은 사람이 한다 (ADR-0002). 기록은 npm run record로 적는다 (ADR-0052).',
     '증거는 격리 밖 주 체크아웃에 쓴다 (ADR-0018 · operations.md §1.4.2).',
   )
   return out.join('\n')

@@ -71,6 +71,19 @@ npm run check      # 검증 + 드리프트 검사 (CI가 도는 것)
 
 플랫폼별 출력 경로·모델 티어 매핑은 `platforms.json`에 있다.
 
+## briefing/
+
+흐름을 돌리는 사람을 돕는 명령. 부를 때마다 선언을 읽는다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `npm run step` | 단계 하나에 필요한 것을 모아 보여 주고, 증거 파일을 `expect`와 대조한다 (ADR-0032 · ADR-0033 · ADR-0044) |
+| `npm run record` | 증거 레코드 한 건을 모양을 확인한 뒤 덧붙인다. 맞지 않으면 적지 않는다 (ADR-0052) |
+| `npm run reviews` | 머지 전에 답하지 않은 리뷰 지적과 진행 중인 체크를 센다 (ADR-0034) |
+
+`record`는 파일 하나에 한 건을 덧붙일 뿐이다. `runId`를 발급하지도, 다른 도구에 증거를
+조회해 주지도 않는다 — 그 자리는 `execution-state`이고 ADR-0002 이후다.
+
 ## ci/
 
 없다. CI는 `.github/workflows/harness.yml`에 둔다. 별도 디렉터리를 만들면 실제로
