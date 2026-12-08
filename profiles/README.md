@@ -32,14 +32,47 @@ Capability는 `profileExtensible`로 무엇을 주입받을지 선언하고, 프
 ```yaml
 bindings:
   - capability: implementation
-    skillsOneOf:                    # 택일 — 혼용 금지를 스키마가 표현한다
-      - frontend:react-best-practice
-      - frontend:react-native-skills
-    tools: [mcp__playwright]        # permissions 상한을 넘으면 거부
+    tools: [mcp__supabase]          # permissions 상한을 넘으면 거부
 ```
 
 `skills`는 항상 함께 주입되고, `skillsOneOf`는 실행 시 타깃을 판별해 하나만 고른다.
-서로 다른 실행 환경을 전제한 규칙 팩을 섞으면 둘 다 틀린 코드가 나오기 때문이다.
+
+## 팩 목록
+
+실행 환경에 묶인 것은 프로파일에 두지 않는다 — 규칙 팩, 시각 확인 도구, 테스트 러너.
+프로파일 옆 `packs.yaml`에 둔다. **프로파일은 이것을 주입하지 않는다.** 소비 저장소가
+자기 프로파일의 `packs`에 적은 것만 주입된다.
+
+```yaml
+# profiles/frontend/packs.yaml
+packs:
+  web:
+    title: 웹
+    detect:                         # 초기 설정이 이 팩을 제안하는 근거
+      dependencies: [react-dom, next]
+    skills:                         # 이 팩을 고른 저장소에만 놓인다
+      - id: react-best-practice
+        path: skills/react-best-practice
+    bindings:                       # 프로파일의 bindings와 같은 모양
+      - capability: implementation
+        skills: [frontend:react-best-practice]
+        tools: [mcp__playwright]
+    agents:                         # 프로파일 역할 · 따로 도는 스킬에 이 팩이 더하는 도구
+      - id: design
+        tools: [mcp__playwright]
+    testing:
+      layers:
+        e2e: { libraries: ["@playwright/test"] }
+```
+
+새 실행 환경은 목록에 팩을 더한다. 프로파일은 건드리지 않는다. 스킬 디렉터리는
+프로파일의 `skills/`에 그대로 둔다 — 팩은 그것을 가리킬 뿐이다.
+
+하네스 자신의 생성물은 목록 전체를 담는다. 소비 저장소로 낼 때(`--into`)만 고른 것으로
+줄어든다.
+
+**팩은 자기가 아는 것만 적는다.** 계층을 비워 두면 저장소가 정한다. 프로파일에
+한 실행 환경의 도구를 기본값으로 두지 않는다 (ADR-0051).
 
 ## 따로 도는 스킬
 
@@ -91,4 +124,4 @@ namespace: frontend
 
 | id | 담는 것 |
 |---|---|
-| `frontend` | design과 project-design 3종(수동), 따로 도는 접근성 점검 스킬, React/RN/Lynx 규칙 팩, Lynx 레퍼런스, 컴포넌트 API 패턴 스킬, 데이터 레이어 스킬, 시각 확인 스킬, 끼워 넣는 단계 1개 |
+| `frontend` | design과 project-design 3종(수동), 따로 도는 접근성 점검 스킬, 컴포넌트 API 패턴 스킬, 데이터 레이어 스킬, 시각 확인 스킬, 끼워 넣는 단계 1개. 실행 환경별 규칙 팩 · 시각 확인 도구 · 테스트 계층은 팩 목록(`web` · `react-native` · `lynx`)에 있다 |

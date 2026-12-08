@@ -8,6 +8,8 @@ import { join, dirname, basename, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import { walk } from '../walk.mjs'
+import { applyPacks, findPackProblems, describePackProblem, chosenPacks } from '../validators/profile-packs.mjs'
+import { readPackCatalog } from '../validators/pack-catalog.mjs'
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -45,9 +47,18 @@ export function loadCapabilities() {
 // 뒤집힌다. 순서를 반대로 뒀다가 예시 저장소의 파일 패턴이 도메인 것에 가려졌다.
 export function loadProfiles(extra) {
   // 같은 파일을 두 번 주면 앞의 것이 이기지만 두 번 읽는다.
-  return [...new Set([...extra, ...walk(join(ROOT, 'profiles'), (p) => basename(p) === 'profile.yaml')])]
-    .map(readYaml)
-    .filter(Boolean)
+  const paths = [...new Set([...extra, ...walk(join(ROOT, 'profiles'), (p) => basename(p) === 'profile.yaml')])]
+  const loaded = paths.map((path) => ({ path, profile: readYaml(path) })).filter(({ profile }) => profile)
+  const profiles = loaded.map(({ profile }) => profile)
+  const catalogs = loaded
+    .map(({ path, profile }) => ({ profile, catalog: readPackCatalog(path) }))
+    .filter(({ catalog }) => catalog)
+  // 저장소가 고른 팩만 도메인 프로파일에 더한다 (ADR-0051).
+  for (const problem of findPackProblems({ catalogs, profiles })) {
+    if (problem.problem === 'unknown-pack') console.error(`경고: ${describePackProblem(problem)}`)
+  }
+  const chosen = chosenPacks(profiles) ?? []
+  return loaded.map(({ path, profile }) => applyPacks(profile, readPackCatalog(path), chosen))
 }
 
 export function workflowIds() {

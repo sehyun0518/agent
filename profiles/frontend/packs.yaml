@@ -1,0 +1,143 @@
+# frontend 팩 목록
+#
+# 실행 환경에 묶인 것 — 규칙 팩, 시각 확인 도구, 테스트 러너.
+#
+# **프로파일은 이것을 주입하지 않는다.** 소비 저장소가 자기 프로파일의 `packs`에 적은
+# 것만 주입된다. 초기 설정(`npm run init`)이 저장소의 의존성을 보고 제안한다.
+# 여러 개를 적을 수 있다 — 앱은 Lynx이고 랜딩은 웹인 저장소는 둘 다 적는다.
+#
+# **팩은 자기가 아는 것만 적는다.** 계층을 비워 두면 저장소가 정한다. 웹 러너를 프로파일의
+# 기본값으로 두었더니 웹이 아닌 저장소의 E2E 계층이 통째로 수동이 됐다 (ADR-0051).
+#
+# 새 실행 환경은 여기에 팩을 더한다. 프로파일은 건드리지 않는다.
+
+schemaVersion: 1
+
+packs:
+  web:
+    title: 웹 (React · Next)
+    description: 브라우저에서 도는 React. 시각 확인과 E2E를 브라우저 자동화로 한다.
+    detect:
+      dependencies: [react-dom, next]
+    skills:
+      - id: react-best-practice
+        path: skills/react-best-practice
+        description: 웹 React/Next 성능 규칙 팩
+    bindings:
+      - capability: implementation
+        skills:
+          - frontend:react-best-practice
+        tools: [mcp__playwright]
+        mcpServers:
+          - playwright:
+              type: stdio
+              command: npx
+              args: ["-y", "@playwright/mcp@latest"]
+        note: Playwright는 시각 자가 점검용이다.
+      - capability: test-design
+        variant: e2e
+        tools: [mcp__playwright]
+        mcpServers:
+          - playwright:
+              type: stdio
+              command: npx
+              args: ["-y", "@playwright/mcp@latest"]
+        note: 웹 E2E 작성용.
+      - capability: review
+        tools: [mcp__playwright]
+        mcpServers:
+          - playwright:
+              type: stdio
+              command: npx
+              args: ["-y", "@playwright/mcp@latest"]
+        note: 통합 결과 시각 확인용. 테스트 실행에는 쓰지 않는다.
+    agents:
+      - id: design
+        tools: [mcp__playwright]
+        mcpServers:
+          - playwright:
+              type: stdio
+              command: npx
+              args: ["-y", "@playwright/mcp@latest"]
+      # 역할이 아니라 따로 도는 스킬이다 (ADR-0055). 도구는 그 스킬의 run에 붙는다.
+      - id: accessibility-audit
+        tools: [mcp__playwright]
+        mcpServers:
+          - playwright:
+              type: stdio
+              command: npx
+              args: ["-y", "@playwright/mcp@latest"]
+    testing:
+      layers:
+        unit:
+          libraries: [vitest]
+          filePatterns: ["**/*.unit.test.ts", "**/*.unit.test.tsx"]
+        ui:
+          libraries: [vitest, "@testing-library/react", "@testing-library/user-event"]
+          filePatterns: ["**/*.ui.test.tsx"]
+        integration:
+          libraries: [vitest, "@testing-library/react", msw]
+          filePatterns: ["**/*.integration.test.ts", "**/*.integration.test.tsx"]
+        e2e:
+          libraries: ["@playwright/test"]
+          filePatterns: ["e2e/**/*.spec.ts"]
+
+  react-native:
+    title: React Native · Expo
+    description: 네이티브 뷰로 그리는 React. 브라우저 자동화 도구가 닿지 않는다.
+    detect:
+      dependencies: [react-native, expo]
+    skills:
+      - id: react-native-skills
+        path: skills/react-native-skills
+        description: React Native/Expo 성능 규칙 팩
+    bindings:
+      - capability: implementation
+        skills:
+          - frontend:react-native-skills
+        note: 시각 확인은 저장소가 정한 프리뷰로 한다. 브라우저 자동화 도구를 주지 않는다.
+    # 테스트 계층은 적지 않는다. 러너가 저장소마다 달라 저장소 프로파일이 정한다.
+
+  lynx:
+    title: Lynx (ReactLynx · Vanilla Lynx)
+    description: 이중 스레드로 도는 Lynx. 브라우저 자동화 도구가 닿지 않는다.
+    detect:
+      dependencies: ["@lynx-js/react", "@lynx-js/rspeedy", "@lynx-js/types"]
+    skills:
+      - id: reactlynx-best-practices
+        path: skills/reactlynx-best-practices
+        description: ReactLynx 이중 스레드 규칙 팩
+      - id: vanilla-lynx
+        path: skills/vanilla-lynx
+        description: Vanilla Lynx(Element PAPI) 작성 규칙 팩
+      - id: lynx-api-docs
+        path: skills/lynx-api-docs
+        description: Lynx 요소·CSS·레이아웃·패턴 레퍼런스
+      - id: lynx-typescript
+        path: skills/lynx-typescript
+        description: Lynx 환경 TypeScript 설정·타입 레퍼런스
+      - id: rspeedy-bundle-size
+        path: skills/rspeedy-bundle-size
+        description: rspeedy/Lynx 번들 크기 분석·축소
+    bindings:
+      - capability: implementation
+        # 택일. ReactLynx와 Element PAPI는 한 화면에서 섞지 않는다. 판별 근거는 각
+        # SKILL.md의 상단 배너가 소유한다 (ADR-0009).
+        skillsOneOf:
+          - frontend:reactlynx-best-practices
+          - frontend:vanilla-lynx
+        skills:
+          - frontend:lynx-api-docs
+          - frontend:lynx-typescript
+          - frontend:rspeedy-bundle-size
+        note: 시각 확인은 저장소가 정한 호스트 앱이나 탐색기로 한다. 브라우저 자동화 도구를 주지 않는다.
+    testing:
+      layers:
+        unit:
+          libraries: [vitest]
+          filePatterns: ["**/*.unit.test.ts", "**/*.unit.test.tsx"]
+        ui:
+          libraries: [vitest, "@lynx-js/react/testing-library"]
+          filePatterns: ["**/*.ui.test.tsx"]
+        # integration · e2e는 적지 않는다. 호스트 앱을 띄우는 러너는 저장소마다 달라
+        # 저장소 프로파일이 정한다.

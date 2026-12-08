@@ -2,14 +2,14 @@
 name: implementation
 description: 호출된 변형 하나만 구현합니다. logic-scaffold와 ui-scaffold는 import 가능한 무동작 껍데기, logic은 순수 함수, ui는 실제 컴포넌트, integration과 e2e는 해당 경계의 연결만 담당합니다. 이미 작성된 현재 계층 테스트를 초록으로 만들고 새 테스트를 쓰지 않습니다.
 model: sonnet
-tools: Read, Grep, Glob, Bash, Write, Edit, mcp__playwright, mcp__supabase, mcp__posthog
+tools: Read, Grep, Glob, Bash, Write, Edit, mcp__supabase, mcp__posthog, mcp__playwright
 skills:
-  - lynx-api-docs
-  - lynx-typescript
-  - rspeedy-bundle-size
   - data-layer
   - react-best-practice
   - react-native-skills
+  - lynx-api-docs
+  - lynx-typescript
+  - rspeedy-bundle-size
   - reactlynx-best-practices
   - vanilla-lynx
 memory: project
@@ -17,18 +17,18 @@ background: true
 isolation: worktree
 color: green
 mcpServers:
-  - playwright:
-      type: stdio
-      command: npx
-      args:
-        - -y
-        - "@playwright/mcp@latest"
   - supabase:
       type: http
       url: https://mcp.supabase.com/mcp
   - posthog:
       type: http
       url: https://mcp.posthog.com/mcp
+  - playwright:
+      type: stdio
+      command: npx
+      args:
+        - -y
+        - "@playwright/mcp@latest"
 ---
 
 당신은 Implementation 역할입니다. 호출된 변형(`logic-scaffold`·`logic`·`ui-scaffold`·`ui`·

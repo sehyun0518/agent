@@ -627,6 +627,15 @@
         "type": "string"
       },
       "default": []
+    },
+    "packs": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "description": "repository 프로파일이 쓰는 팩. 도메인 프로파일 옆 packs.yaml(팩 목록)에 있는 이름이어야 한다. 적은 팩의 규칙 팩 · 도구 · 테스트 계층만 받는다. 여러 개를 적을 수 있다 (ADR-0051)."
     }
   },
   "$defs": {
@@ -718,6 +727,26 @@
         "not": {
           "required": [
             "workflowExtensions"
+          ]
+        }
+      }
+    },
+    {
+      "$comment": "팩을 고르는 것은 저장소다. 도메인 프로파일은 고르지 않는다.",
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "domain"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "packs"
           ]
         }
       }
