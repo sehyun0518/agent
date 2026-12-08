@@ -19,7 +19,7 @@ export function librarySignature(layer) {
  * @param {Record<string, {libraries?: string[], manual?: object, humanCheck?: object}>} testLayers
  * @param {Record<string, unknown>} commands 프로파일의 commands 맵
  * @param {string} kind 프로파일 kind ('domain' | 'repository')
- * @returns {Array<{layer: string, problem: 'both-runner-and-manual'|'manual-with-command'|'missing-command'|'human-check-with-manual'|'human-check-without-runner'}>}
+ * @returns {Array<{layer: string, problem: 'both-runner-and-manual'|'manual-with-command'|'missing-command'|'human-check-with-manual'|'human-check-without-runner'|'human-check-without-libraries'}>}
  */
 export function findTestLayerConflicts(testLayers, commands, kind) {
   const problems = []
@@ -38,6 +38,10 @@ export function findTestLayerConflicts(testLayers, commands, kind) {
     if (humanCheck && manual) problems.push({ layer, problem: 'human-check-with-manual' })
     if (humanCheck && !manual && kind === 'repository' && !hasCommand) {
       problems.push({ layer, problem: 'human-check-without-runner' })
+    }
+    // domain 프로파일은 명령을 소유하지 않는다. 거기서 러너는 libraries다.
+    if (humanCheck && !manual && kind !== 'repository' && !hasLibraries) {
+      problems.push({ layer, problem: 'human-check-without-libraries' })
     }
 
     // manual은 러너가 없는 것이 선언의 내용이므로 명령을 요구하지 않는다.

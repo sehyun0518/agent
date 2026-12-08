@@ -74,6 +74,11 @@ PR 본문에 그대로 나간다. 막지 않는 대신 보이게 한다.
 | `humanCheck` + `commands.test.<layer>` | 통과 |
 | `humanCheck` + `manual` | 거부 — 계층 전체가 수동이면 `manual`만 둔다 |
 | `humanCheck`만, 명령 없음 (repository) | 거부 — 러너가 없으면 잔여분이 아니라 `manual`이다 |
+| `humanCheck`만, `libraries` 없음 (domain) | 거부 — domain 프로파일은 명령을 소유하지 않아 러너의 유무를 `libraries`로 본다 |
+
+스키마의 `dependentRequired`로 `humanCheck → libraries`를 강제하지 않는다. repository
+override는 `libraries` 없이 명령만으로 러너를 선언하므로, 스키마에서 묶으면 그 경우가
+거부된다. 프로파일 종류에 따라 갈리는 판정이라 검증기가 한다.
 
 ## 결정 4 — `e2e`에만 둔다
 

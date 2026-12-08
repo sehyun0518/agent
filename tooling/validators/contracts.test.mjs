@@ -1041,6 +1041,15 @@ test('humanCheck인데 러너 명령이 없으면 검출한다', () => {
   ])
 })
 
+// domain 프로파일은 명령을 소유하지 않으므로 러너의 유무를 libraries로 본다.
+test('domain 프로파일에서 humanCheck인데 libraries가 없으면 검출한다', () => {
+  const humanCheck = { procedure: 'docs/e2e/*.md', reason: 'x' }
+  const 없음 = findTestLayerConflicts({ e2e: { humanCheck } }, {}, 'domain')
+  const 있음 = findTestLayerConflicts({ e2e: { libraries: ['runner'], humanCheck } }, {}, 'domain')
+  assert.deepEqual(없음, [{ layer: 'e2e', problem: 'human-check-without-libraries' }])
+  assert.deepEqual(있음, [])
+})
+
 test('manual과 humanCheck가 함께 있으면 검출한다', () => {
   const layer = { procedure: 'docs/e2e/*.md', reason: 'x' }
   const found = findTestLayerConflicts({ e2e: { manual: layer, humanCheck: layer } }, {}, 'repository')
