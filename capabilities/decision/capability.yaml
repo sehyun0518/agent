@@ -1,0 +1,85 @@
+id: decision
+title: 결정
+description: >-
+  코드가 아니라 사용자의 결정이 산출물인 일이다. 선택지를 비교할 수 있게 정리하고, 사용자가 고른 것을 근거 · 버린 대안 · 대가와 함께 기록한다. 고르는 것은 사용자다 (ADR-0050).
+
+requires: []
+produces: []
+
+# 변형 중 가장 넓은 권한이 상한이다. 각 변형이 자기 몫으로 좁힌다. 어느 변형도 제품
+# 코드를 고치거나 실제 환경을 바꾸지 않는다.
+permissions:
+  filesystem: write
+  network: allowlist
+  destructive: false
+  networkAllowlist: []
+
+entrypoints:
+  agents:
+    - id: decision-facilitator
+      file: agents/decision-facilitator.md
+      description: >-
+        사용자의 결정이 산출물인 작업을 돕습니다. 선택지를 같은 기준으로 비교할 수 있게 정리하고, 사용자가 고른 것을 기록합니다. 스스로 고르지 않고, 고르지 않은 것을 고른 것처럼 적지 않습니다.
+      tools: [Read, Grep, Glob, Bash, Write, Edit]
+      modelTier: strong
+      memory: project
+
+variants:
+  options:
+    title: 선택지 정리
+    description: >-
+      선택지를 같은 기준으로 비교할 수 있게 적는다. 화면이 바뀌는 결정이면 시안을, 구조의 결정이면 비교표를 낸다. 추천은 할 수 있지만 고르지 않는다.
+    produces:
+      - decision.options
+    permissions:
+      filesystem: write
+      network: none
+      destructive: false
+    evidence:
+      - kind: decision-options
+        required: true
+        artifactRequired: true
+    completion:
+      requiresEvidence:
+        - decision-options
+
+  record:
+    title: 결정 기록
+    description: >-
+      사용자가 고른 것을 근거 · 버린 대안 · 대가와 함께 적고, 이 결정이 어느 작업으로 넘어가는지 적는다.
+    requires:
+      - decision.options
+    produces:
+      - decision.record
+    permissions:
+      filesystem: write
+      network: none
+      destructive: false
+    evidence:
+      - kind: decision-record
+        required: true
+        artifactRequired: true
+    completion:
+      requiresEvidence:
+        - decision-record
+
+failure:
+  transient:
+    action: retry
+    maxAttempts: 2
+  precondition-unmet:
+    action: return-to-producer
+  contract-violation:
+    action: escalate
+    escalateTo: orchestrator
+  policy-denied:
+    action: halt
+
+chaining:
+  autoInvoke: false
+
+profileExtensible:
+  skills: true
+  agents: false
+  tools: true
+  hooks: true

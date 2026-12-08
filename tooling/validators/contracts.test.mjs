@@ -3144,3 +3144,69 @@ test('명령을 미리 알 수 없는 승인 변형은 사유가 있어야 인�
     [{ key: 'rollout#apply', problem: 'both' }],
   )
 })
+
+// ---------------------------------------------------------------- 남은 흐름 (ADR-0050)
+// 넷 다 코드를 고치지 않고 환경을 바꾸지 않는다. 그리고 실패가 아닌 끝이 값으로 있어야
+// 그 자리에 가장 그럴듯한 성공이 적히지 않는다.
+{
+  const { readFileSync } = await import('node:fs')
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const flow = (id) => parseYaml(read(`workflows/${id}.yaml`))
+  const cap = (id) => parseYaml(read(`capabilities/${id}/capability.yaml`))
+  const vocab = JSON.parse(read('packages/manifest-contracts/vocabulary.json'))
+  const 흐름 = { investigate: 'investigation', decide: 'decision', incident: 'incident', performance: 'performance' }
+
+  test('남은 흐름의 어느 변형도 파괴적이지 않고 승인을 요구하지 않는다', () => {
+    for (const id of Object.values(흐름)) {
+      for (const [name, variant] of Object.entries(cap(id).variants)) {
+        assert.equal(variant.permissions.destructive, false, `${id}#${name}`)
+        assert.notEqual(variant.requiresApproval, true, `${id}#${name}`)
+      }
+    }
+  })
+
+  test('남은 흐름은 게이트가 하나씩이다', () => {
+    const gates = (id) => flow(id).steps.filter((s) => s.gate).map((s) => `${s.id}:${s.gate}`)
+    assert.deepEqual(gates('investigate'), ['findings:require-reproducible-basis'])
+    assert.deepEqual(gates('decide'), ['record:require-user-decision'])
+    assert.deepEqual(gates('incident'), ['cause:require-mitigation-first'])
+    assert.deepEqual(gates('performance'), ['remeasure:require-same-measurement'])
+  })
+
+  test('실패가 아닌 끝이 어휘에 있다', () => {
+    const has = (kind, status) => assert.ok(vocab.evidence[kind].statuses.includes(status), `${kind}: ${status}`)
+    has('investigation-findings', 'inconclusive')
+    has('incident-mitigation', 'not-possible')
+    has('incident-cause', 'unknown')
+    has('performance-verdict', 'discarded')
+  })
+
+  // 에이전트가 만들 수 있으면 추천이 결정이 된다.
+  test('사용자의 선택은 어느 변형의 산출도 아니고 기록의 전이 조건이다', () => {
+    assert.deepEqual(vocab.evidence['decision-choice'].statuses, ['chosen'])
+    for (const variant of Object.values(cap('decision').variants)) {
+      assert.ok(!variant.evidence.some((e) => e.kind === 'decision-choice'))
+    }
+    const record = flow('decide').steps.find((s) => s.id === 'record')
+    assert.equal(record.trigger, 'manual')
+    const choice = record.expect.find((c) => c.evidence === 'decision-choice')
+    assert.equal(choice.status, 'chosen')
+    assert.equal(choice.from, undefined)
+  })
+
+  test('장애는 완화 판정이 무엇이든 원인으로 가지만 판정 없이는 못 간다', () => {
+    const steps = flow('incident').steps
+    assert.deepEqual(steps.map((s) => s.id), ['impact', 'mitigation', 'cause', 'prevention'])
+    const cause = steps.find((s) => s.id === 'cause')
+    assert.deepEqual(cause.dependsOn, ['mitigation'])
+    const statuses = cause.expectAnyOf.flatMap((g) => g.conditions.map((c) => c.status))
+    assert.deepEqual(statuses.sort(), ['mitigated', 'not-needed', 'not-possible'])
+  })
+
+  // 재측정 앞에서 변경이 흐름 밖에서 일어난다. 자동으로 넘어가면 바꾸기 전 값을 다시 잰다.
+  test('성능의 재측정은 사람이 시작한다', () => {
+    const steps = flow('performance').steps
+    assert.equal(steps.find((s) => s.id === 'baseline').trigger, 'manual')
+    assert.equal(steps.find((s) => s.id === 'remeasure').trigger, 'manual')
+  })
+}

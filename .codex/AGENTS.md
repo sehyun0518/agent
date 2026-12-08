@@ -19,9 +19,13 @@ MCP가 필요한 작업은 해당 이름의 서브 에이전트로 호출한다.
 
 ## Capability
 
+- `decision` — 결정
 - `documentation` — 문서화
 - `git-operations` — Git 작업
 - `implementation` — 실제 구현
+- `incident` — 장애 대응
+- `investigation` — 조사
+- `performance` — 성능
 - `requirements` — 요구사항 논의
 - `review` — 통합 검토
 - `rollout` — 실환경 적용
@@ -33,6 +37,10 @@ MCP가 필요한 작업은 해당 이름의 서브 에이전트로 호출한다.
 
 - `bugfix` — 계층별 TDD 버그 수정
 - `change` — 계층별 TDD 변경 작업
+- `decide` — 결정
+- `incident` — 장애 대응
+- `investigate` — 조사
+- `performance` — 성능
 - `review` — 검토 전용
 - `rollout` — 실환경 적용
 

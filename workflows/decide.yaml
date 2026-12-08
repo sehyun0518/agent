@@ -1,0 +1,26 @@
+id: decide
+title: 결정
+description: >-
+  사용자의 결정이 산출물인 일이다. 선택지를 정리하고, 사용자가 고르고, 고른 것을
+  기록해 다음 흐름으로 넘긴다. 구현이 대신 결정하지 않게 결정이 설 자리를 둔다 (ADR-0050).
+
+steps:
+  - id: options
+    capability: decision
+    variant: options
+    trigger: manual
+    produces: [decision.options]
+
+  # 사람이 시작한다. 그 사이에 사용자가 고른다 — 고르는 것은 단계가 아니라 이 단계의
+  # 전이 조건이다. 고르지 않았으면 여기로 오지 못한다.
+  - id: record
+    capability: decision
+    variant: record
+    gate: require-user-decision
+    trigger: manual
+    dependsOn: [options]
+    expect:
+      - { evidence: decision-options, status: recorded, from: options }
+      # 사용자가 남기고 어느 단계의 산출도 아니라 from을 두지 않는다.
+      - { evidence: decision-choice, status: chosen }
+    produces: [decision.record]

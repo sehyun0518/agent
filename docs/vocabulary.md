@@ -83,6 +83,18 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | `rollout.result` | 적용 명령의 실행 출력 | `rollout#apply` |
 | `rollout.verification` | 적용된 대상에서 읽은 값 | `rollout#verify` |
 | `rollout.record` | 무엇을 적용했고 무엇이 남았는지 | `rollout#record` |
+| `investigation.question` | 질문과 답의 기준 | `investigation#question` |
+| `investigation.findings` | 근거가 붙은 결론 | `investigation#findings` |
+| `decision.options` | 같은 기준으로 비교한 선택지 | `decision#options` |
+| `decision.record` | 고른 것 · 근거 · 버린 대안 · 넘길 곳 | `decision#record` |
+| `incident.impact` | 누가 언제부터 무엇을 겪는지 | `incident#impact` |
+| `incident.mitigation` | 영향을 멈출 방법과 그 판정 | `incident#mitigation` |
+| `incident.cause` | 원인과, 출시 전에 드러나지 않은 이유 | `incident#cause` |
+| `incident.prevention` | 같은 종류의 문제가 다음에 걸릴 자리 | `incident#prevention` |
+| `performance.baseline` | 신호 · 재는 방법 · 지금 값 | `performance#baseline` |
+| `performance.hypothesis` | 예상 변화와 폐기 기준 | `performance#hypothesis` |
+| `performance.remeasurement` | 같은 방법으로 다시 잰 값 | `performance#remeasure` |
+| `performance.verdict` | 채택 또는 폐기 | `performance#verdict` |
 
 ## 3. 증거 (evidence) — 전이 판정과 감사 기록
 
@@ -111,6 +123,19 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | `rollout-result` | 적용 명령이 끝난 결과. `applied`는 명령이 끝났다는 뜻이지 환경이 맞게 바뀌었다는 뜻이 아니다 | `applied` · `failed` · `rolled-back` |
 | `rollout-verification` | 적용된 대상에서 읽은 값이 계획의 확인 항목과 맞는가 | `passed` · `failed` |
 | `rollout-followup` | 남은 일. 확인이 실패했으면 `none`일 수 없다 | `none` · `recorded` |
+| `investigation-question` | 자료를 보기 전에 질문과 답의 기준을 적음 (ADR-0050) | `recorded` |
+| `investigation-findings` | 조사의 결론. `inconclusive`는 질문에 답하지 못했다는 결론이다 | `concluded` · `inconclusive` |
+| `decision-options` | 선택지를 같은 기준으로 비교해 적음 | `recorded` |
+| `decision-choice` | 사용자가 고름. 사용자가 남기며 미정을 뜻하는 값은 없다 | `chosen` |
+| `decision-record` | 결정을 근거 · 버린 대안과 함께 적음 | `recorded` |
+| `incident-impact` | 영향 범위를 읽어 적음 | `recorded` |
+| `incident-mitigation` | 완화 판정. `mitigated`는 영향이 멈춘 것을 확인했을 때만이다 | `mitigated` · `not-needed` · `not-possible` |
+| `incident-cause` | 원인 판정. 가장 그럴듯한 설명을 `identified`로 적지 않는다 | `identified` · `unknown` |
+| `incident-prevention` | 재발 방지 기록 | `recorded` |
+| `performance-baseline` | 기준선을 다시 잴 수 있는 방법으로 잼 | `recorded` |
+| `performance-hypothesis` | 바꾸기 전에 가설과 폐기 기준을 적음 | `recorded` |
+| `performance-remeasurement` | 기준선과 같은 방법으로 다시 잼 | `recorded` |
+| `performance-verdict` | 미리 정한 기준에 비춘 판정. `discarded`도 정상 종료다 | `adopted` · `discarded` |
 
 `moot`는 **red가 애초에 존재하지 않았던** 경우다 — 그 계층이 검증하려는 것을 선행 계층이
 이미 만들어놔서 첫 실행부터 전부 통과한다. 실패가 0건이므로 `confirmed`도 `rejected`도
