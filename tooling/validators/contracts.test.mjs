@@ -3903,6 +3903,12 @@ test('manual 스킬을 흐름에 끼우면 짚는다', () => {
   }
   assert.deepEqual(exManualInserts(profile), [{ skill: 'inspect', workflow: '*', insert: 'peek' }])
   assert.deepEqual(exManualInserts({}), [])
+  // 깨진 선언에서 죽지 않는다. id 없는 스킬이 runner 없는 삽입과 짝지어지지도 않는다.
+  const broken = {
+    skills: [{ run: { tier: 'reader', manual: true } }],
+    workflowExtensions: [null, { workflow: '*', insert: [null, { id: 'x' }] }],
+  }
+  assert.deepEqual(exManualInserts(broken), [])
 })
 
 test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual 스킬이다', () => {

@@ -112,11 +112,17 @@ export function collectExecutors(profiles, tiers) {
  * @returns {Array<{skill: string, workflow: string, insert: string}>}
  */
 export function findManualInserts(profile) {
-  const manual = new Set(runSkills(profile).filter((skill) => skill.run.manual === true).map((skill) => skill.id))
+  // 검증 안 된 선언을 읽는다. id가 없는 스킬이나 빈 삽입에서 죽지 않는다 — 그것은 스키마가 짚는다.
+  const manual = new Set(
+    runSkills(profile)
+      .filter((skill) => skill.run.manual === true && typeof skill.id === 'string')
+      .map((skill) => skill.id),
+  )
   const found = []
   for (const extension of profile?.workflowExtensions ?? []) {
     for (const insert of extension?.insert ?? []) {
-      if (manual.has(insert?.runner)) found.push({ skill: insert.runner, workflow: extension.workflow, insert: insert.id })
+      if (!insert || !manual.has(insert.runner)) continue
+      found.push({ skill: insert.runner, workflow: extension.workflow, insert: insert.id })
     }
   }
   return found
