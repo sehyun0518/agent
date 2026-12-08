@@ -3569,3 +3569,87 @@ test('접근성 점검은 역할 없이 읽기 전용으로 따로 돈다', () =
   assert.equal(exFs.existsSync(new URL('../../.claude/agents/accessibility.md', import.meta.url)), false)
   assert.match(read('.codex/agents/accessibility-audit.toml'), /sandbox_mode = "read-only"/)
 })
+
+// ---------------------------------------------------------------------------
+// moot이면 구현과 재실행을 함께 넘어간다 (ADR-0056)
+// ---------------------------------------------------------------------------
+
+const { findMootWithoutPassThrough: mootPassThrough } = await import('./workflow-red-proof.mjs')
+const MOOT_VOCAB = {
+  'test.integration.red-proof': { statuses: ['confirmed', 'rejected', 'moot'] },
+  'test.ui.red-proof': { statuses: ['confirmed', 'rejected'] },
+}
+const mootSteps = (greenBranches, layer = 'integration') => [
+  {
+    id: `${layer}-implementation`,
+    gate: 'require-red-evidence',
+    expectAnyOf: [
+      { conditions: [{ evidence: `test.${layer}.red-proof`, status: 'confirmed' }] },
+      { conditions: [{ evidence: `test.${layer}.red-proof`, status: 'moot' }] },
+    ],
+  },
+  { id: `${layer}-green`, dependsOn: [`${layer}-implementation`], expectAnyOf: greenBranches },
+]
+
+test('구현은 moot으로 넘어가는데 재실행에 분기가 없으면 검출한다', () => {
+  const steps = mootSteps([{ conditions: [{ evidence: 'changed-files', status: 'recorded' }] }])
+  assert.deepEqual(mootPassThrough(steps, MOOT_VOCAB), [
+    { step: 'integration-green', dependsOn: 'integration-implementation', evidence: 'test.integration.red-proof' },
+  ])
+})
+
+test('재실행에도 moot 분기가 있으면 통과한다', () => {
+  const steps = mootSteps([
+    { conditions: [{ evidence: 'changed-files', status: 'recorded' }] },
+    { conditions: [{ evidence: 'test.integration.red-proof', status: 'moot' }] },
+  ])
+  assert.deepEqual(mootPassThrough(steps, MOOT_VOCAB), [])
+})
+
+test('moot이 없는 계층과 red 문지기가 없는 단계는 대상이 아니다', () => {
+  // 어휘가 moot을 허용하지 않는 계층.
+  assert.deepEqual(
+    mootPassThrough(mootSteps([{ conditions: [{ evidence: 'changed-files', status: 'recorded' }] }], 'ui'), MOOT_VOCAB),
+    [],
+  )
+  // 앞 단계가 구현이 아니면 넘어가는 단계가 아니다.
+  const steps = mootSteps([{ conditions: [{ evidence: 'changed-files', status: 'recorded' }] }])
+  delete steps[0].gate
+  assert.deepEqual(mootPassThrough(steps, MOOT_VOCAB), [])
+  assert.deepEqual(mootPassThrough(undefined, MOOT_VOCAB), [])
+})
+
+// 실제 워크플로. 넘어간 계층의 결과를 다음 계층이 red 단계에서 받는지 본다.
+test('두 흐름 모두 moot이면 구현과 green을 넘어가고 결과는 red 단계에서 받는다', async () => {
+  const fs = await import('node:fs')
+  const vocabulary = JSON.parse(
+    fs.readFileSync(new URL('../../packages/manifest-contracts/vocabulary.json', import.meta.url), 'utf8'),
+  ).evidence
+  for (const [name, next] of [
+    ['change', 'e2e-design'],
+    ['bugfix', 'e2e-reproduction'],
+  ]) {
+    const { steps } = parseYaml(fs.readFileSync(new URL(`../../workflows/${name}.yaml`, import.meta.url), 'utf8'))
+    assert.deepEqual(mootPassThrough(steps, vocabulary), [], name)
+    for (const layer of ['integration', 'e2e']) {
+      const green = steps.find((step) => step.id === `${layer}-green`)
+      assert.ok(
+        green.expectAnyOf.some((group) =>
+          group.conditions.some((c) => c.evidence === `test.${layer}.red-proof` && c.status === 'moot'),
+        ),
+        `${name}:${layer}-green`,
+      )
+    }
+    const entry = steps.find((step) => step.id === next)
+    assert.ok(
+      entry.expectAnyOf.some(
+        (group) =>
+          group.conditions.some((c) => c.evidence === 'test.integration.red-proof' && c.status === 'moot') &&
+          group.conditions.some(
+            (c) => c.evidence === 'test.integration.result' && c.status === 'passed' && c.from === 'integration-red',
+          ),
+      ),
+      `${name}:${next}`,
+    )
+  }
+})

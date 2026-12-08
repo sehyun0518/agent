@@ -146,6 +146,10 @@ test-design#unit → unit red → implementation#logic → unit green
 → test-design#e2e → e2e red → implementation#e2e → e2e green
 ```
 
+integration · e2e는 테스트가 **첫 실행부터 전부 통과**할 수 있다. 앞 계층이 그 협력을 이미
+만들었기 때문이다. 그때는 `moot`로 남기고 그 계층의 구현과 green을 넘어간다 — 만들 것이
+없고, 다시 돌려도 같은 실행이다 (ADR-0056).
+
 unit은 DOM을 import하지 않고 진도 계산·잠금 판정·데이터 변환 같은 순수 함수만
 검증한다. UI는 검증된 함수와 실제 컴포넌트를 결합한다. integration은 여러 실제 모듈의
 경계를, e2e는 브라우저 사용자 여정을 검증한다.
