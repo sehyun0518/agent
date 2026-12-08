@@ -147,7 +147,7 @@
                   "reader",
                   "writer"
                 ],
-                "description": "실행자 등급. reader는 파일을 쓰지 못한다."
+                "description": "실행자 등급. reader는 쓰기 도구를 들지 않는다. 셸은 들고 있어 쓰기를 막는 것은 아니다 (ADR-0007)."
               },
               "tools": {
                 "type": "array",

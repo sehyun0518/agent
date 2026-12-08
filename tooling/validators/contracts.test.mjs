@@ -3461,6 +3461,37 @@ test('없는 등급과 서버 정의가 다른 공유는 문제로 낸다', () =
   assert.equal(executors.length, 1)
 })
 
+test('키 순서만 다른 서버 정의는 같다고 본다', () => {
+  const run = (server) => ({ tier: 'reader', tools: ['mcp__playwright'], mcpServers: [{ playwright: server }] })
+  const { executors, problems } = exCollect(
+    [
+      exProfile([
+        { id: 'a', path: 'a', run: run({ type: 'stdio', command: 'npx' }) },
+        { id: 'b', path: 'b', run: run({ command: 'npx', type: 'stdio' }) },
+      ]),
+    ],
+    EX_TIERS,
+  )
+  assert.deepEqual(problems, [])
+  assert.deepEqual(executors[0].usedBy, ['a', 'b'])
+})
+
+test('이름 조각만 같고 도구가 다르면 함께 쓰지 않는다', () => {
+  const { executors, steps, problems } = exCollect(
+    [
+      exProfile([
+        { id: 'a', path: 'a', run: { tier: 'reader', tools: ['mcp__foo_bar'] } },
+        { id: 'b', path: 'b', run: { tier: 'reader', tools: ['mcp__foo-bar'] } },
+      ]),
+    ],
+    EX_TIERS,
+  )
+  assert.deepEqual(problems, [{ problem: 'name-collision', skill: 'b', detail: 'reader-foo-bar' }])
+  assert.deepEqual(executors[0].tools, ['Read', 'Grep', 'mcp__foo_bar'])
+  assert.deepEqual(executors[0].usedBy, ['a'])
+  assert.deepEqual(steps.map((s) => s.skill), ['a'])
+})
+
 test('읽기 전용 등급에 쓰기 도구를 더하면 짚는다', () => {
   const profile = exProfile([
     { id: 'audit', path: 'a', run: { tier: 'reader', tools: ['mcp__playwright', 'Edit'] } },

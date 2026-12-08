@@ -480,7 +480,9 @@ for (const { problem, skill, detail } of stepRunners.problems) {
   errors.push(
     problem === 'unknown-tier'
       ? `스킬 "${skill}": run.tier "${detail}"는 없는 등급이다. 있는 것: ${Object.keys(executorTable.tiers).join(' · ')}`
-      : `스킬 "${skill}": 실행자 "${detail}"를 함께 쓰는 다른 스킬과 mcpServers 정의가 다르다.`,
+      : problem === 'name-collision'
+        ? `스킬 "${skill}": 실행자 이름 "${detail}"가 도구가 다른 스킬과 겹친다. 도구 이름이 기호만 다르다.`
+        : `스킬 "${skill}": 실행자 "${detail}"를 함께 쓰는 다른 스킬과 mcpServers 정의가 다르다.`,
   )
 }
 // Claude에서는 실행자가 에이전트다. 본문은 등급이 갖고, 도구와 서버는 스킬이 더한다.

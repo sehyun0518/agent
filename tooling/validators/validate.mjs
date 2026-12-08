@@ -974,6 +974,15 @@ function checkProfilePermissions(file, doc) {
   }
 
   checkAgentPermissions(file, doc.agents, doc.permissions ?? { filesystem: 'write', network: 'allowlist' }, 'profile')
+  // 따로 도는 스킬도 도구를 든다 — 등급의 기본 도구에 스킬이 더한 것. 역할과 같은 한도를 건다 (ADR-0055).
+  checkAgentPermissions(
+    file,
+    runSkills(doc)
+      .filter((skill) => EXECUTOR_TIERS[skill.run.tier])
+      .map((skill) => ({ id: skill.id, tools: [...EXECUTOR_TIERS[skill.run.tier].tools, ...(skill.run.tools ?? [])] })),
+    doc.permissions ?? { filesystem: 'write', network: 'allowlist' },
+    'profile 따로 도는 스킬의',
+  )
   checkReadonlyAgents(file, doc.agents, 'profile')
 
   for (const binding of doc.bindings ?? []) {

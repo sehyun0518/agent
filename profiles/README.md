@@ -52,7 +52,7 @@ skills:
     path: skills/accessibility-audit
     description: 병합된 통합 빌드를 점검하고 지적을 낸다
     run:
-      tier: reader              # reader는 파일을 쓰지 못한다. writer는 쓴다
+      tier: reader              # reader는 쓰기 도구를 들지 않는다. writer는 든다
       tools: [mcp__playwright]  # 등급의 기본 도구에 더할 것
 ```
 
@@ -61,6 +61,9 @@ skills:
 - 실행자 파일은 생성기가 낸다. 등급과 추가 도구가 같은 스킬은 실행자를 함께 쓴다.
 - 스킬은 대화를 보지 못하므로 **입력을 본문에 적는다** — 어느 기록을 읽는지.
 - 등급은 `tooling/generators/executors.json`에 있다.
+- `reader`는 쓰기 도구(`Write` · `Edit`)를 들지 않을 뿐이다. 셸은 들고 있으므로 쓰기가
+  막힌 것은 아니고, 실행자 본문의 지시가 그것을 금한다 (ADR-0007).
+- 등급의 도구와 스킬이 더한 도구는 프로파일의 `permissions` 한도를 받는다.
 
 ## 권한은 좁힐 수만 있다
 

@@ -31,6 +31,25 @@ export function executorName(run) {
   return parts.join('-')
 }
 
+/** 키 순서에 흔들리지 않는 직렬화. 같은 정의를 다른 순서로 적은 것을 다르다고 하지 않는다. */
+const canonical = (value) => {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`)
+      .join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+/**
+ * 실행자를 함께 쓸 수 있는지 가르는 값. 이름이 아니라 **적은 그대로의 도구**로 가른다 —
+ * `mcp__foo_bar`와 `mcp__foo-bar`는 이름 조각이 같지만 다른 도구다.
+ */
+const executorKey = (run) =>
+  canonical([run.tier, [...new Set(run.tools ?? [])].sort(), run.modelTier === 'cheap'])
+
 /**
  * 프로파일들의 따로 도는 스킬에서 실행자를 모은다.
  *
@@ -58,6 +77,7 @@ export function collectExecutors(profiles, tiers) {
       if (!found) {
         executors.set(id, {
           id,
+          key: executorKey(skill.run),
           tier: skill.run.tier,
           description: tier.description,
           file: tier.file,
@@ -67,17 +87,21 @@ export function collectExecutors(profiles, tiers) {
           mcpServers: servers,
           usedBy: [skill.id],
         })
+      } else if (found.key !== executorKey(skill.run)) {
+        // 이름 조각만 같고 도구가 다르다. 함께 쓰면 뒤 스킬이 청한 도구가 빠진다.
+        problems.push({ problem: 'name-collision', skill: skill.id, detail: id })
+        continue
       } else {
         found.usedBy.push(skill.id)
-        // 이름이 같으면 도구가 같다. 서버 정의까지 같아야 실행자를 함께 쓸 수 있다.
-        if (JSON.stringify(found.mcpServers) !== JSON.stringify(servers)) {
+        // 서버 정의까지 같아야 실행자를 함께 쓸 수 있다.
+        if (canonical(found.mcpServers) !== canonical(servers)) {
           problems.push({ problem: 'server-mismatch', skill: skill.id, detail: id })
         }
       }
       steps.push({ skill: skill.id, profile: profile.id, executor: id, run: skill.run, path: skill.path })
     }
   }
-  return { executors: [...executors.values()], steps, problems }
+  return { executors: [...executors.values()].map(({ key, ...executor }) => executor), steps, problems }
 }
 
 /** 읽기 전용 등급에 쓰기 도구를 더한 스킬. */
