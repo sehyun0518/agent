@@ -46,14 +46,15 @@ producedBy: incident#impact
 
 ```yaml
 kind: incident-mitigation
-status: mitigated | not-needed | not-possible
+status: planned | not-needed | not-possible
 summary: "원격 설정으로 해당 경로 끔 — 적용은 실환경 적용 흐름으로"
 artifact: <완화 파일>
 producedBy: incident#mitigation
 ```
 
-- `mitigated`는 **적용돼서 영향이 멈춘 것을 확인했을 때만**입니다. 적용은 실환경 적용
-  흐름이 하고, 그 흐름의 실측 확인이 근거입니다. 방법을 정했을 뿐이면 아직 아닙니다.
+- `planned`는 **수단을 정했다는 뜻이고 영향이 멈췄다는 뜻이 아닙니다.** 적용은 실환경
+  적용 흐름이 하고, 그 흐름의 실측 확인이 통과해야 원인 단계로 갑니다. 확인이 실패하면
+  이 변형으로 돌아와 다른 수단을 정합니다.
 - `not-needed`는 영향이 이미 멈췄거나 원래 없었을 때입니다. 근거를 적습니다.
 - `not-possible`은 멈출 수단이 없을 때입니다. 살펴본 수단과 각각 안 되는 이유를 적습니다.
 

@@ -35,7 +35,7 @@
 ```text
 investigate   question → findings
 decide        options → (사용자가 고름) → record
-incident      impact → mitigation → cause → prevention
+incident      impact → mitigation → (완화 적용) → cause → prevention
 performance   baseline → hypothesis → (변경) → remeasure → verdict
 ```
 
@@ -63,7 +63,8 @@ performance   baseline → hypothesis → (변경) → remeasure → verdict
 ## 결정 4 — 넷 다 코드를 고치지 않고 환경을 바꾸지 않는다
 
 고치는 일은 `change` · `bugfix`가, 적용은 `rollout`이 한다. 장애의 완화도 정하기만
-하고 적용은 `rollout`의 승인을 지난다. 급하다는 이유로 승인 없는 적용 경로를 만들지
+하고(`incident-mitigation: planned`) 적용은 `rollout`의 승인을 지난다. 원인 단계는
+`rollout-verification: passed`가 함께 있어야 열린다 — 정한 것은 완화가 아니다. 급하다는 이유로 승인 없는 적용 경로를 만들지
 않는다.
 
 흐름끼리 자동으로 부르지 않는다. 다음 흐름은 사람이 시작한다.

@@ -129,7 +129,7 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | `decision-choice` | 사용자가 고름. 사용자가 남기며 미정을 뜻하는 값은 없다 | `chosen` |
 | `decision-record` | 결정을 근거 · 버린 대안과 함께 적음 | `recorded` |
 | `incident-impact` | 영향 범위를 읽어 적음 | `recorded` |
-| `incident-mitigation` | 완화 판정. `mitigated`는 영향이 멈춘 것을 확인했을 때만이다 | `mitigated` · `not-needed` · `not-possible` |
+| `incident-mitigation` | 완화 판정. `planned`는 수단을 정했다는 뜻이고 영향이 멈췄다는 뜻이 아니다 | `planned` · `not-needed` · `not-possible` |
 | `incident-cause` | 원인 판정. 가장 그럴듯한 설명을 `identified`로 적지 않는다 | `identified` · `unknown` |
 | `incident-prevention` | 재발 방지 기록 | `recorded` |
 | `performance-baseline` | 기준선을 다시 잴 수 있는 방법으로 잼 | `recorded` |

@@ -20,7 +20,7 @@
 | 변형 | 하는 일 | 증거 |
 |---|---|---|
 | `impact` | 영향 범위 확인 | `incident-impact` |
-| `mitigation` | 완화 | `incident-mitigation` (`mitigated` · `not-needed` · `not-possible`) |
+| `mitigation` | 완화 | `incident-mitigation` (`planned` · `not-needed` · `not-possible`) |
 | `cause` | 원인 파악 | `incident-cause` (`identified` · `unknown`) |
 | `prevention` | 재발 방지 기록 | `incident-prevention` |
 

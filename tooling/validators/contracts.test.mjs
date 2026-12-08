@@ -3202,13 +3202,27 @@ test('명령을 미리 알 수 없는 승인 변형은 사유가 있어야 인�
     assert.equal(choice.from, undefined)
   })
 
-  test('장애는 완화 판정이 무엇이든 원인으로 가지만 판정 없이는 못 간다', () => {
+  // 수단을 정한 것은 완화가 아니다. 자동으로 넘어가면 정한 순간에 원인 단계가 시작된다.
+  test('장애의 원인 단계는 사람이 시작하고, 정한 완화는 적용 뒤 확인과 함께여야 지난다', () => {
     const steps = flow('incident').steps
     assert.deepEqual(steps.map((s) => s.id), ['impact', 'mitigation', 'cause', 'prevention'])
     const cause = steps.find((s) => s.id === 'cause')
     assert.deepEqual(cause.dependsOn, ['mitigation'])
-    const statuses = cause.expectAnyOf.flatMap((g) => g.conditions.map((c) => c.status))
-    assert.deepEqual(statuses.sort(), ['mitigated', 'not-needed', 'not-possible'])
+    assert.equal(cause.trigger, 'manual')
+    const groups = cause.expectAnyOf.map((g) => g.conditions.map((c) => `${c.evidence}=${c.status}`))
+    assert.deepEqual(groups, [
+      ['incident-mitigation=planned', 'rollout-verification=passed'],
+      ['incident-mitigation=not-needed'],
+      ['incident-mitigation=not-possible'],
+    ])
+    assert.ok(!vocab.evidence['incident-mitigation'].statuses.includes('mitigated'))
+  })
+
+  test('성능 판정은 가설과 재측정을 함께 받는다', () => {
+    assert.deepEqual(cap('performance').variants.verdict.requires, [
+      'performance.hypothesis',
+      'performance.remeasurement',
+    ])
   })
 
   // 재측정 앞에서 변경이 흐름 밖에서 일어난다. 자동으로 넘어가면 바꾸기 전 값을 다시 잰다.

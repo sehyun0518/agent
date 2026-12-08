@@ -89,6 +89,7 @@ variants:
     description: >-
       가설이 미리 정한 기준에 비춰 채택하거나 버린다.
     requires:
+      - performance.hypothesis
       - performance.remeasurement
     produces:
       - performance.verdict

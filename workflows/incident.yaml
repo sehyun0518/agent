@@ -23,14 +23,20 @@ steps:
 
   # 완화가 먼저다. 영향이 계속되는 동안 원인을 파고 있지 않는다. 완화할 필요가 없거나
   # 할 수 없다는 판정도 판정이다 — 판정 없이 원인으로 넘어가는 것만 막는다.
+  #
+  # 사람이 시작한다. 완화 수단을 정한 뒤 적용은 이 흐름 밖(rollout)에서 일어난다.
+  # 정했을 뿐인 완화는 완화가 아니므로, planned는 적용 뒤 확인이 통과한 것과 함께여야
+  # 지난다. rollout-verification은 다른 흐름이 남기므로 from을 두지 않는다.
   - id: cause
     capability: incident
     variant: cause
     gate: require-mitigation-first
-    trigger: automatic
+    trigger: manual
     dependsOn: [mitigation]
     expectAnyOf:
-      - conditions: [{ evidence: incident-mitigation, status: mitigated, from: mitigation }]
+      - conditions:
+          - { evidence: incident-mitigation, status: planned, from: mitigation }
+          - { evidence: rollout-verification, status: passed }
       - conditions: [{ evidence: incident-mitigation, status: not-needed, from: mitigation }]
       - conditions: [{ evidence: incident-mitigation, status: not-possible, from: mitigation }]
     produces: [incident.cause]

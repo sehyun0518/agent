@@ -370,7 +370,7 @@
     },
     "incident-mitigation": {
       "statuses": [
-        "mitigated",
+        "planned",
         "not-needed",
         "not-possible"
       ]
