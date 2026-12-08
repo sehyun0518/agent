@@ -3072,3 +3072,57 @@ test('하네스 경로도 플랫폼과 무관하게 슬래시다', () => {
   const winRelative = () => '.agent-harness\\harness'
   assert.equal(harnessPathFrom('/r', '/r/.agent-harness/harness', winRelative), '.agent-harness/harness')
 })
+
+// ---------------------------------------------------------------- 작은 변경용 흐름 (ADR-0045)
+// change-light는 change의 축소판이지 예외가 아니다. 가볍게 만들다가 red나 스캐폴드가
+// 빠지면 그것이 흐름 밖에서 고치던 것과 같아진다.
+{
+  const { readFileSync } = await import('node:fs')
+  const load = (name) =>
+    parseYaml(readFileSync(new URL(`../../workflows/${name}.yaml`, import.meta.url), 'utf8'))
+  const light = load('change-light')
+  const full = load('change')
+  const lightStep = (id) => light.steps.find((s) => s.id === id)
+  const isGit = (s) => s.capability === 'git-operations'
+
+  test('change-light의 unit · ui 단계는 change와 선언이 같다', () => {
+    const layered = light.steps.filter(
+      (s) => !isGit(s) && !['specification', 'documentation', 'review'].includes(s.id),
+    )
+    assert.equal(layered.length, 10)
+    for (const step of layered) {
+      assert.deepEqual(step, full.steps.find((s) => s.id === step.id), `${step.id}가 change와 다르다`)
+    }
+  })
+
+  test('change-light에는 요구사항 · integration · e2e 단계가 없다', () => {
+    const ids = light.steps.map((s) => s.id)
+    assert.equal(ids.includes('requirements'), false)
+    assert.deepEqual(
+      light.steps.filter((s) => ['integration', 'e2e'].includes(s.variant)),
+      [],
+    )
+    assert.deepEqual(light.assumes, ['requirements.spec', 'requirements.completed'])
+    assert.equal(lightStep('specification').trigger, 'manual')
+  })
+
+  // 자격 조건이다. 이것이 빠지면 통합 경계를 건드리는 변경이 이 흐름으로 판정까지 간다.
+  test('change-light의 review는 integration · e2e의 해당 없음 판정을 요구한다', () => {
+    const groups = lightStep('review').expectAnyOf
+    assert.ok(groups.length > 0)
+    for (const { conditions } of groups) {
+      for (const layer of ['integration', 'e2e']) {
+        assert.ok(
+          conditions.some(
+            (c) =>
+              c.evidence === `test.${layer}.applicability` &&
+              c.status === 'not-applicable' &&
+              c.from === 'specification',
+          ),
+          `review의 분기 하나가 ${layer} 해당 없음을 보지 않는다`,
+        )
+      }
+      assert.ok(conditions.some((c) => c.evidence === 'test.unit.result' && c.status === 'passed'))
+    }
+  })
+}

@@ -77,7 +77,7 @@ capabilities/                 작업 레이어의 단일 출처입니다.
   <id>/agents/                역할의 실행 지침을 보관합니다.
   <id>/hooks/ tests/ evals/   산출 검사와 평가 자료를 보관합니다.
 
-workflows/                    change, bugfix, review 순서를 정의합니다.
+workflows/                    change, change-light, bugfix, review 순서를 정의합니다.
   gates/                      레이어 사이의 이관 조건을 검사합니다.
 
 profiles/                     도메인별 도구와 규칙을 주입합니다.
@@ -178,7 +178,7 @@ npm run check
 
 | 커맨드 | 무엇 | 어디서 유도하나 |
 |---|---|---|
-| `/change` `/bugfix` `/review` | 흐름 전체 | `workflows/*.yaml` |
+| `/change` `/change-light` `/bugfix` `/review` | 흐름 전체 | `workflows/*.yaml` |
 | `/git-*` | Git 작업 하나씩 | `chaining.autoTriggerable: false`인 변형 |
 | `/project-*` | 프로젝트 상수 | 워크플로에 삽입되지 않은 프로파일 역할 |
 
@@ -257,5 +257,6 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0038](docs/adr/0038-layer-applicability.md) | 계층은 전부 필수이고, 해당 없음은 계약 고정 단계가 판정합니다. |
 | [ADR-0039](docs/adr/0039-setup-command.md) | 설정 커맨드는 뼈대를 놓고 채울 것을 알려줍니다. 탐지하지 않습니다. |
 | [ADR-0040](docs/adr/0040-consumer-mirror.md) | 생성물을 소비 저장소로 냅니다. 매니페스트에 적은 것만 지웁니다. |
+| [ADR-0045](docs/adr/0045-light-change-workflow.md) | 작은 변경용 흐름을 둡니다. unit · ui만 돌고, 쓸 수 있는지는 계약 고정이 판정합니다. |
 
 구조 이관 내역은 [docs/migration/inventory.md](docs/migration/inventory.md)에서 확인할 수 있습니다.

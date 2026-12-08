@@ -31,6 +31,7 @@ MCP가 필요한 작업은 해당 이름의 서브 에이전트로 호출한다.
 ## 워크플로
 
 - `bugfix` — 계층별 TDD 버그 수정
+- `change-light` — 작은 변경
 - `change` — 계층별 TDD 변경 작업
 - `review` — 검토 전용
 
