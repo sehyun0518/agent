@@ -5,11 +5,11 @@
 // 회귀 케이스가 거기 붙는다.
 
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
-import { join, dirname, basename, relative } from 'node:path'
+import { join, dirname, basename, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import { buildStepBriefing, renderStepBriefing, stepIds } from './step.mjs'
-import { readEvidenceRecords } from './evidence.mjs'
+import { readEvidenceRecords, lintEvidenceRecords, describeEvidenceProblem } from './evidence.mjs'
 import { walk } from '../walk.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -70,9 +70,23 @@ function workflowIds() {
     .map((n) => basename(n).replace(/\.ya?ml$/, ''))
 }
 
+/**
+ * 증거가 있는 곳. `--profile`이 소비 저장소를 가리키면 거기가 주 체크아웃이다 —
+ * 일은 그 저장소에서 하고 증거도 그 옆에 쌓인다(ADR-0018). ROOT만 보면 소비
+ * 저장소에서 흐름을 돌리는 내내 "대조하지 않았다"만 나온다.
+ */
+function evidenceRoot(profilePaths) {
+  for (const value of profilePaths) {
+    const marker = `${sep}.agent-harness${sep}`
+    const at = resolve(value).lastIndexOf(marker)
+    if (at !== -1) return resolve(value).slice(0, at)
+  }
+  return ROOT
+}
+
 // 발급은 정하지 않는다(execution-state). 읽는 쪽이 찾는 방법만 정한다 — ADR-0033 결정 3.
-function resolveRun(requested) {
-  const dir = join(ROOT, '.harness', 'runs')
+function resolveRun(requested, base) {
+  const dir = join(base, '.harness', 'runs')
   if (requested) return { runId: requested }
   if (!existsSync(dir)) return { runId: null }
   const runs = readdirSync(dir).filter((n) => !n.startsWith('.'))
@@ -85,12 +99,13 @@ function resolveRun(requested) {
 // 증거는 실행 산출물이라 손으로도 쓴다. 깨졌다고 브리핑 전체를 막지 않는다 —
 // ADR-0033이 "읽는 쪽이 건너뛰고 그 사실을 말한다"고 적었다. 선언과 다른 자리다:
 // 선언이 깨지면 브리핑을 만들 수 없지만, 증거가 깨져도 단계 설명은 나온다.
-function loadEvidence(runId) {
+function loadEvidence(runId, base) {
   if (!runId) return null
-  const path = join(ROOT, '.harness', 'runs', runId, 'evidence.yaml')
+  const path = join(base, '.harness', 'runs', runId, 'evidence.yaml')
   if (!existsSync(path)) return { records: [], malformed: 0, path, missing: true }
   try {
-    return { ...readEvidenceRecords(parseYaml(readFileSync(path, 'utf8'))), path }
+    const doc = parseYaml(readFileSync(path, 'utf8'))
+    return { ...readEvidenceRecords(doc), doc, path }
   } catch (error) {
     return { records: [], malformed: 0, path, broken: error.message.split('\n')[0] }
   }
@@ -123,10 +138,14 @@ if (runFlag !== -1 && (!requestedRun || requestedRun.startsWith('-'))) {
 const drop = new Set()
 if (runFlag !== -1) drop.add(runFlag).add(runFlag + 1)
 for (let i = 0; i < args.length; i += 1) if (args[i] === '--profile') drop.add(i).add(i + 1)
+// --strict: 증거를 대조하지 못했거나 대조될 수 없는 레코드가 있으면 0이 아닌 코드로 끝난다.
+// 기록한 직후에 부르면 모양이 틀린 것을 그 자리에서 안다 (ADR-0044).
+const strict = args.includes('--strict')
+args.forEach((arg, i) => arg === '--strict' && drop.add(i))
 const [workflowId, stepId] = args.filter((_, i) => !drop.has(i))
 
 if (!workflowId || !stepId) {
-  console.error('사용법: npm run step -- <workflow> <step> [--profile <경로>] [--run <runId>]')
+  console.error('사용법: npm run step -- <workflow> <step> [--profile <경로>] [--run <runId>] [--strict]')
   console.error(`워크플로: ${workflowIds().join(' · ')}`)
   process.exit(2)
 }
@@ -141,8 +160,9 @@ if (!workflowPath) {
 }
 
 const workflow = readYaml(workflowPath)
-const run = resolveRun(requestedRun)
-const evidence = loadEvidence(run.runId)
+const evidenceBase = evidenceRoot(profilePaths)
+const run = resolveRun(requestedRun, evidenceBase)
+const evidence = loadEvidence(run.runId, evidenceBase)
 
 const briefing = buildStepBriefing({
   workflow,
@@ -162,17 +182,42 @@ if (!briefing) {
 
 console.log(renderStepBriefing(briefing))
 
+let unreadable = true
 if (run.ambiguous) {
   console.log(`\n흐름이 여럿이라 증거를 대조하지 않았다. --run으로 고른다:`)
   console.log(run.ambiguous.map((r) => `  ${r}`).join('\n'))
 } else if (!run.runId) {
-  console.log('\n증거를 대조하지 않았다 — .harness/runs/에 흐름이 없다 (ADR-0033).')
+  console.log(`\n증거를 대조하지 않았다 — ${relative(ROOT, join(evidenceBase, '.harness', 'runs'))}에 흐름이 없다 (ADR-0033).`)
 } else if (evidence?.missing) {
   console.log(`\n증거를 대조하지 않았다 — ${relative(ROOT, evidence.path)}이 없다.`)
 } else if (evidence?.broken) {
   console.log(`\n증거를 대조하지 않았다 — ${relative(ROOT, evidence.path)}을 읽지 못했다.`)
   console.log(`  ${evidence.broken}`)
 } else {
+  unreadable = false
   const note = evidence.malformed ? `  (모양이 틀린 레코드 ${evidence.malformed}건은 건너뜀)` : ''
   console.log(`\n흐름 ${run.runId} · 증거 ${evidence.records.length}건과 대조했다.${note}`)
 }
+
+// 대조될 수 없는 레코드를 건수가 아니라 무엇이 틀렸는지로 말한다. 판정이 아니다 —
+// 증거가 옳은지는 보지 않고, 어떤 expect에도 맞을 수 없는 모양인지만 본다 (ADR-0044).
+let problems = []
+if (!unreadable) {
+  let evidenceVocabulary
+  try {
+    evidenceVocabulary = JSON.parse(
+      readFileSync(join(ROOT, 'packages', 'manifest-contracts', 'vocabulary.json'), 'utf8'),
+    ).evidence
+  } catch {
+    evidenceVocabulary = undefined
+  }
+  problems = lintEvidenceRecords(evidence.doc, { evidenceVocabulary, stepIds: stepIds(workflow) })
+  if (problems.length > 0) {
+    const SHOW = 12
+    console.log(`\n대조될 수 없는 레코드 ${problems.length}곳 — ${relative(ROOT, evidence.path)}`)
+    for (const problem of problems.slice(0, SHOW)) console.log(`  ${describeEvidenceProblem(problem)}`)
+    if (problems.length > SHOW) console.log(`  … 외 ${problems.length - SHOW}곳`)
+  }
+}
+
+if (strict && (unreadable || problems.length > 0)) process.exit(1)
