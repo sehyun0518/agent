@@ -236,7 +236,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0014](docs/adr/0014-return-path.md) | 되돌림은 그래프 간선이 아니며 재개 규칙을 정합니다. |
 | [ADR-0015](docs/adr/0015-permission-projection.md) | 승인 선언을 플랫폼 permission 런타임으로 투영합니다. |
 | [ADR-0016](docs/adr/0016-vendoring-drift-check.md) | 벤더링 드리프트를 기록된 해시로 대조합니다. |
-| [ADR-0017](docs/adr/0017-insert-contract.md) | 프로파일 삽입 단계도 증거로 완료를 판정합니다. |
+| [ADR-0017](docs/adr/0017-insert-contract.md) | 팩이 끼운 단계도 증거로 완료를 판정합니다. |
 | [ADR-0018](docs/adr/0018-evidence-location.md) | 증거를 격리 밖에 남기고 지금은 승격하지 않습니다. |
 | [ADR-0019](docs/adr/0019-observability-placement.md) | 관측성 작업의 자리를 정하고 감사 역할은 미룹니다. |
 | [ADR-0020](docs/adr/0020-consumer-repo-placement.md) | 소비 저장소를 하네스 안에 두지 않고 격리의 뜻을 정합니다. |

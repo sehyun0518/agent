@@ -77,3 +77,38 @@ test('소비 저장소로 낸 흐름 명령이 끼운 단계를 팩의 것으로
     assert.doesNotMatch(readFileSync(join(dir, '.claude/commands/change.md'), 'utf8'), /워크플로 파일에 없는 단계/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+// 절 제목은 실제 팩 목록 → 프로파일 읽기 → 안내 조립 → CLI 출력을 거쳐 「팩이 끼운 단계」로 나온다.
+test('I1: 단계 안내 CLI가 팩이 끼운 단계를 「팩이 끼운 단계」 제목 아래 보여 준다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-insertion-title-'))
+  try {
+    mkdirSync(join(dir, '.agent-harness'))
+    const profile = join(dir, '.agent-harness/profile.yaml')
+    writeFileSync(profile, 'id: demo\nkind: repository\npacks: [ui]\n')
+    const r = spawnSync(process.execPath,
+      ['tooling/briefing/cli.mjs', 'change', 'documentation', '--profile', profile],
+      { cwd: root, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    assert.match(r.stdout, /^팩이 끼운 단계$/m)
+    const after = r.stdout.split(/^팩이 끼운 단계$/m)[1]
+    assert.match(after, /accessibility/)
+    assert.doesNotMatch(r.stdout, /프로파일 삽입/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// 생성기가 소비 저장소로 낸 /step 명령의 설명도 같은 말을 쓴다.
+test('I2: 소비 저장소로 낸 /step 명령의 설명이 「팩이 끼운 단계」를 쓴다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-step-description-'))
+  try {
+    mkdirSync(join(dir, '.agent-harness'))
+    writeFileSync(join(dir, '.agent-harness/profile.yaml'), 'id: demo\nkind: repository\npacks: [ui]\n')
+    const r = spawnSync(process.execPath,
+      ['tooling/generators/generate.mjs', '--into', dir], { cwd: root, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    const text = readFileSync(join(dir, '.claude/commands/step.md'), 'utf8')
+    const description = text.match(/^description: (.*)$/m)?.[1]
+    assert.ok(description, 'description 줄이 있어야 한다')
+    assert.match(description, /팩이 끼운 단계/)
+    assert.doesNotMatch(description, /프로파일 삽입/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

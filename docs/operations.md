@@ -270,7 +270,7 @@ npm run step -- change unit-green --profile <프로파일> --run <runId> --stric
 npm run step -- <workflow> <step> [--profile <경로>] [--run <runId>]     # 또는 /step
 ```
 
-게이트·선행 증거·남길 증거·내는 토큰·프로파일 삽입을 한 화면에 모은다. 워크플로·
+게이트·선행 증거·남길 증거·내는 토큰·팩이 끼운 단계를 한 화면에 모은다. 워크플로·
 capability·프로파일·게이트를 **호출 시점에** 읽으므로 내용이 낡지 않는다(ADR-0032).
 어휘는 읽지 않는다 — 토큰 이름만 나오고 뜻은 `docs/vocabulary.md`에 있다.
 
