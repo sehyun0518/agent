@@ -134,6 +134,12 @@
         "failed"
       ]
     },
+    "inference-confirmation": {
+      "statuses": [
+        "none",
+        "confirmed"
+      ]
+    },
     "changed-files": {
       "statuses": [
         "recorded"

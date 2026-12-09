@@ -3,7 +3,7 @@ description: 워크플로 단계 하나에 필요한 것을 한 화면으로 모
 ---
 
 ```bash
-npm run step -- <workflow> <step> [--profile <경로>] [--run <runId>]
+npm run step -- <workflow> <step> --profile .agent-harness/profile.yaml [--run <runId>]
 ```
 
 출력은 선언에서 그때그때 조립된다. **실행하지 않는다** — 단계를 부르는 것도 증거를 남기는 것도 사람이 한다 (ADR-0002 · ADR-0032).

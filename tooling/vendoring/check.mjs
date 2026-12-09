@@ -34,8 +34,9 @@ function walk(dir) {
 const problems = []
 const current = {}
 
-for (const profile of readdirSync(join(ROOT, 'profiles'))) {
-  const skillsDir = join(ROOT, 'profiles', profile, 'skills')
+// 벤더링한 스킬은 팩 목록 옆에 있다 (ADR-0059). 루프는 자리가 하나여도 그대로 둔다.
+for (const profile of ['packs']) {
+  const skillsDir = join(ROOT, profile, 'skills')
   let packs
   try {
     packs = readdirSync(skillsDir)
@@ -50,13 +51,13 @@ for (const profile of readdirSync(join(ROOT, 'profiles'))) {
     try {
       skill = readFileSync(skillPath, 'utf8')
     } catch {
-      problems.push(`profiles/${profile}/skills/${pack}: SKILL.md가 없다.`)
+      problems.push(`${profile}/skills/${pack}: SKILL.md가 없다.`)
       continue
     }
 
     const front = parseFrontmatter(skill)
     if (front.problem) {
-      problems.push(`profiles/${profile}/skills/${pack}/SKILL.md: frontmatter를 읽을 수 없다 — ${front.problem}`)
+      problems.push(`${profile}/skills/${pack}/SKILL.md: frontmatter를 읽을 수 없다 — ${front.problem}`)
       continue
     }
 

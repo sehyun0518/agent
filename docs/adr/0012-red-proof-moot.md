@@ -4,6 +4,7 @@
 - 날짜: 2026-08-31
 - 다루는 축: 계층별 red-green 순서, 증거 어휘
 - 관련: ADR-0004(계층별 red-green) · ADR-0011(unit 계약 스캐폴드) · `workflows/gates/require-red-evidence.md`
+- 일부 개정: ADR-0056 — `moot`이면 구현 변형을 무동작으로 실행하지 않고 green과 함께 넘어간다. 「무동작으로 실행되어 빈 `changed-files`를 남긴다」는 대목만 바뀌고 나머지는 그대로다.
 
 ## 맥락
 
