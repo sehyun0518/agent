@@ -14,6 +14,7 @@ import { parse as parseYaml } from 'yaml'
 import { findIndistinctLayers, describeIndistinctLayers, findTestLayerConflicts } from './profile-testing.mjs'
 import { applyPacks, findPackProblems, findPackLayerProblems, describePackProblem, chosenPacks } from './profile-packs.mjs'
 import { readPackCatalog, packCatalogPath, baseProfile } from './pack-catalog.mjs'
+import { findSpecificationDirectoryProblem } from './profile-specification.mjs'
 import { createWorkflowGraph } from './workflow-graph.mjs'
 import { resolveRunners, findUnresolvedRunners, findDuplicateInserts } from './profile-roster.mjs'
 import { findDocumentationBypass } from './documentation-gate.mjs'
@@ -1013,6 +1014,17 @@ function checkProfilePermissions(file, raw) {
       `permissions.network가 allowlist인데 networkAllowlist가 비었다. repository 프로파일은 ` +
         `나갈 호스트를 정해야 한다 — 빈 목록은 "아직 안 정했다"는 뜻이다. (ADR-0024)`,
     )
+  }
+
+  // 계약을 두는 곳이 커밋되지 않는 자리면 정본이 한 기기에 갇힌다 (ADR-0046).
+  const specificationProblem = findSpecificationDirectoryProblem(doc.specification?.directory)
+  if (specificationProblem) {
+    const why = {
+      absolute: '저장소 루트 기준 상대 경로여야 한다.',
+      'escapes-repository': '저장소 밖을 가리킨다.',
+      'untracked-root': '커밋되지 않는 자리다. 계약은 정본이라 저장소가 추적하는 경로에 둔다.',
+    }[specificationProblem]
+    fail(file, `specification.directory "${doc.specification.directory}": ${why} (ADR-0046)`)
   }
 
   // 러너와 수동 절차는 택일이다 (ADR-0013). 판정은 profile-testing.mjs가 한다.

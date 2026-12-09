@@ -259,6 +259,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0038](docs/adr/0038-layer-applicability.md) | 계층은 전부 필수이고, 해당 없음은 계약 고정 단계가 판정합니다. |
 | [ADR-0039](docs/adr/0039-setup-command.md) | 설정 커맨드는 뼈대를 놓고 채울 것을 알려줍니다. 탐지하지 않습니다. |
 | [ADR-0040](docs/adr/0040-consumer-mirror.md) | 생성물을 소비 저장소로 냅니다. 매니페스트에 적은 것만 지웁니다. |
+| [ADR-0046](docs/adr/0046-tracked-specification-directory.md) | 계약과 테스트 계획은 커밋되는 자리에 둡니다. 실행 기록 폴더에 쓰지 않습니다. |
 | [ADR-0047](docs/adr/0047-short-returns-one-session.md) | 역할의 반환은 판정 · 경로 · 증거 · 정할 것만 담습니다. 흐름 하나에 세션 하나입니다. |
 | [ADR-0048](docs/adr/0048-inference-confirmation.md) | 묻지 않고 채운 요구사항은 사용자가 확인해야 넘어갑니다. 비고에 적는 것은 확인이 아닙니다. |
 | [ADR-0058](docs/adr/0058-profile-content-to-packs.md) | 프로파일의 내용을 팩으로 내립니다. 고르지 않으면 코어만 놓입니다. |

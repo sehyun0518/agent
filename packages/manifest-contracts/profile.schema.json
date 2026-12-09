@@ -515,6 +515,19 @@
       },
       "default": {}
     },
+    "specification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["directory"],
+      "description": "계약과 테스트 계획을 두는 곳 (ADR-0046). 정본이라 저장소가 추적하는 경로여야 한다. 없으면 docs/specs다.",
+      "properties": {
+        "directory": {
+          "type": "string",
+          "minLength": 1,
+          "description": "저장소 루트 기준 상대 경로. .harness/ · .agent-harness/ 아래일 수 없다 — 커밋되지 않는 자리다."
+        }
+      }
+    },
     "testing": {
       "type": "object",
       "description": "테스트 계층별 라이브러리 계약. repository 프로파일의 계층 선언은 domain 기본값과 합치지 않고 해당 계층 전체를 대체한다.",

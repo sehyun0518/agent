@@ -13,6 +13,7 @@
 
 import { extensionApplies, anchoredAt } from '../generators/commands.mjs'
 import { matchExpectations } from './evidence.mjs'
+import { DEFAULT_SPECIFICATION_DIRECTORY, findSpecificationDirectoryProblem } from '../validators/profile-specification.mjs'
 
 /** `gate:`가 문자열일 수도 배열일 수도 있다. */
 const gateNames = (gate) => (Array.isArray(gate) ? gate : gate ? [gate] : [])
@@ -121,6 +122,31 @@ function testLayerFor(variantId, profiles) {
 }
 
 /**
+ * 계약과 테스트 계획이 있는 곳 (ADR-0046).
+ *
+ * 계약을 쓰는 단계와 읽는 단계에만 낸다. 저장소 프로파일이 먼저이고, 아무도 정하지
+ * 않았으면 기본값이다 — "정하지 않았다"가 "아무 데나"로 읽히지 않게 기본값도 말한다.
+ */
+function specificationFor(capability, variant, profiles) {
+  const produces = capability?.produces ?? []
+  const tokens = [...(capability?.requires ?? []), ...(variant?.requires ?? []), ...produces]
+  if (!tokens.includes('specification.contract')) return null
+  const writes = produces.includes('specification.contract')
+  for (const kind of ['repository', 'domain']) {
+    for (const profile of profiles ?? []) {
+      if (profile?.kind !== kind) continue
+      const directory = profile?.specification?.directory
+      if (typeof directory !== 'string' || !directory) continue
+      // 브리핑은 검증을 거치지 않은 선언도 읽는다. 커밋되지 않는 자리를 「커밋되는 자리」라고
+      // 권하면 안 된다 — 권하지 않고 무엇이 틀렸는지 말한다 (#130 리뷰).
+      const problem = findSpecificationDirectoryProblem(directory)
+      return { directory, from: profile.id, writes, ...(problem ? { problem } : {}) }
+    }
+  }
+  return { directory: DEFAULT_SPECIFICATION_DIRECTORY, from: null, writes }
+}
+
+/**
  * 단계 하나의 브리핑. 없는 단계면 null.
  *
  * @param {{workflow: object, stepId: string, capabilities: Map<string, object>, profiles?: object[], gates?: Map<string, string>}} input
@@ -154,6 +180,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     command: commandFor(variant, profiles),
     // 테스트를 쓰는 단계는 라이브러리와 파일 규약이 있어야 한다. 그것도 프로파일에 있다.
     testLayer: testLayerFor(step.variant, profiles),
+    specification: specificationFor(capability, variant, profiles),
     dependsOn: step.dependsOn ?? [],
     gates: gateNames(step.gate).map((name) => ({
       name,
@@ -320,6 +347,26 @@ export function renderStepBriefing(b) {
     }
   }
   if (b.trigger) out.push(`실행  ${b.trigger}${b.skippable ? ' · 생략 가능 (사유를 증거로)' : ''}`)
+
+  if (b.specification?.problem) {
+    out.push('', b.specification.writes ? '계약을 둘 곳' : '계약이 있는 곳')
+    out.push(
+      bullet([
+        `정할 수 없다 — ${b.specification.from}의 specification.directory "${b.specification.directory}"는 쓸 수 없는 자리다 (${b.specification.problem}).`,
+        '프로파일을 저장소가 추적하는 상대 경로로 고친다. 그 전에는 계약을 쓰지 않는다 (ADR-0046).',
+      ]),
+    )
+  } else if (b.specification) {
+    out.push('', b.specification.writes ? '계약을 둘 곳' : '계약이 있는 곳')
+    out.push(
+      bullet([
+        `${b.specification.directory.replace(/\/+$/, '')}/   ←  ${b.specification.from ?? '기본값 (프로파일이 정하지 않았다)'}`,
+        ...(b.specification.writes
+          ? ['커밋되는 자리다. 실행 기록 폴더(.harness/)에 쓰지 않는다 (ADR-0046).']
+          : []),
+      ]),
+    )
+  }
 
   if (b.command) {
     out.push('', '돌릴 명령')

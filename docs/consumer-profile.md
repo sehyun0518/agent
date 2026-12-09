@@ -45,6 +45,7 @@ namespace: <토큰 접두사>
 | `packs` | 팩 목록에서 고른 것. 적은 팩의 규칙 팩 · 도구 · 테스트 계층만 받는다 (ADR-0051) |
 | `commands` | 실행 명령. Capability variant의 `commandKey`가 여기를 찾는다. `preflight`는 어느 변형도 가리키지 않는 규약 키다 |
 | `testing.layers` | 계층별 라이브러리·파일 패턴. 같은 계층의 domain 기본값을 전체 대체 |
+| `specification.directory` | 계약과 테스트 계획을 두는 곳. 없으면 `docs/specs`. 커밋되는 경로여야 하고 `.harness/` · `.agent-harness/` 아래면 검증기가 거부한다 (ADR-0046) |
 | `conventions` | 컨벤션 문서 **경로**. 내용을 인라인하지 않는다 |
 | `knowledge` | 저장소 상수 문서 참조 |
 | `permissions` | 권한 **축소** |
