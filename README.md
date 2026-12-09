@@ -259,6 +259,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0038](docs/adr/0038-layer-applicability.md) | 계층은 전부 필수이고, 해당 없음은 계약 고정 단계가 판정합니다. |
 | [ADR-0039](docs/adr/0039-setup-command.md) | 설정 커맨드는 뼈대를 놓고 채울 것을 알려줍니다. 탐지하지 않습니다. |
 | [ADR-0040](docs/adr/0040-consumer-mirror.md) | 생성물을 소비 저장소로 냅니다. 매니페스트에 적은 것만 지웁니다. |
+| [ADR-0046](docs/adr/0046-tracked-specification-directory.md) | 계약과 테스트 계획은 커밋되는 자리에 둡니다. 실행 기록 폴더에 쓰지 않습니다. |
 | [ADR-0058](docs/adr/0058-profile-content-to-packs.md) | 프로파일의 내용을 팩으로 내립니다. 고르지 않으면 코어만 놓입니다. |
 | [ADR-0059](docs/adr/0059-drop-domain-profile-file.md) | 도메인 프로파일 파일을 없앱니다. 하네스 쪽 선언은 팩 목록 하나입니다. |
 | [ADR-0060](docs/adr/0060-enter-layer-after-not-applicable-layer.md) | 앞 계층이 해당 없어도 다음 계층에 들어갑니다. |

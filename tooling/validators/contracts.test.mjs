@@ -5,6 +5,7 @@ import { relative as require_relative } from 'node:path'
 import { resolveTestingLayers, findTestLayerConflicts, findIndistinctLayers, describeIndistinctLayers } from './profile-testing.mjs'
 import { lintEvidenceRecords, describeEvidenceProblem } from '../briefing/evidence.mjs'
 import { createWorkflowGraph } from './workflow-graph.mjs'
+import { findSpecificationDirectoryProblem, DEFAULT_SPECIFICATION_DIRECTORY } from './profile-specification.mjs'
 import { resolveRunners, findUnresolvedRunners, findDuplicateInserts } from './profile-roster.mjs'
 import { findDocumentationBypass } from './documentation-gate.mjs'
 import { findReadonlyWriteTools } from './agent-readonly.mjs'
@@ -4418,3 +4419,62 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
     assert.equal(own.commands['test.ui'], undefined)
   })
 }
+// ---------------------------------------------------------------- 계약을 두는 곳 (ADR-0046)
+// 계약 123개가 무시되는 실행 폴더에 쌓였다. 역할 문서의 "기존 폴더 구조에 맞춘다"가
+// 그렇게 풀렸다. 자리를 선언하게 하고, 커밋되지 않는 자리는 선언에서 막는다.
+test('커밋되지 않는 자리를 계약 폴더로 선언하면 검출한다', () => {
+  for (const dir of [
+    '.harness/runs',
+    '.agent-harness/work',
+    './.agent-harness/work/x',
+    '.git/specs',
+    'docs/.harness',
+    'apps/web/.agent-harness/work',
+  ]) {
+    assert.equal(findSpecificationDirectoryProblem(dir), 'untracked-root', dir)
+  }
+  assert.equal(findSpecificationDirectoryProblem('/tmp/specs'), 'absolute')
+  assert.equal(findSpecificationDirectoryProblem('~/specs'), 'absolute')
+  assert.equal(findSpecificationDirectoryProblem('docs/../../specs'), 'escapes-repository')
+})
+
+test('추적될 수 있는 자리는 지적하지 않는다', () => {
+  for (const dir of ['docs/specs', './docs/specs/', 'apps/web/docs/specs', DEFAULT_SPECIFICATION_DIRECTORY]) {
+    assert.equal(findSpecificationDirectoryProblem(dir), null, dir)
+  }
+  // 없으면 기본값을 쓴다. 지적할 것이 없다.
+  assert.equal(findSpecificationDirectoryProblem(undefined), null)
+})
+
+test('브리핑은 계약을 쓰는 단계와 읽는 단계에 자리를 낸다', () => {
+  const wf = {
+    id: 'w',
+    steps: [
+      { id: 'spec', capability: 'specification' },
+      { id: 'impl', capability: 'implementation', dependsOn: ['spec'] },
+      { id: 'git', capability: 'git-operations' },
+    ],
+  }
+  const caps = new Map([
+    ['specification', { produces: ['specification.contract'] }],
+    ['implementation', { requires: ['specification.contract'] }],
+    ['git-operations', {}],
+  ])
+  const brief = (stepId, profiles) =>
+    renderStepBriefing(buildStepBriefing({ workflow: wf, stepId, capabilities: caps, profiles }))
+
+  assert.match(brief('spec', []), /계약을 둘 곳\n\s+docs\/specs\/\s+←\s+기본값/)
+  assert.match(brief('impl', []), /계약이 있는 곳/)
+  assert.doesNotMatch(brief('git', []), /계약/)
+
+  // 저장소 프로파일이 도메인보다 먼저다.
+  const profiles = [
+    { id: 'frontend', kind: 'domain', specification: { directory: 'specs' } },
+    { id: 'app', kind: 'repository', specification: { directory: 'apps/web/docs/specs' } },
+  ]
+  assert.match(brief('spec', profiles), /apps\/web\/docs\/specs\/\s+←\s+app/)
+
+  // 끝에 슬래시를 붙여 적어도 두 번 찍지 않는다.
+  const trailing = [{ id: 'app', kind: 'repository', specification: { directory: 'docs/specs/' } }]
+  assert.doesNotMatch(brief('spec', trailing), /specs\/\//)
+})
