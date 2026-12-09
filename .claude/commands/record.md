@@ -3,7 +3,7 @@ description: 증거 레코드 한 건을 모양을 확인한 뒤 그 흐름의 �
 ---
 
 ```bash
-npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>] [--profile <경로>] [--run <runId>]
+npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>] --profile .agent-harness/profile.yaml [--run <runId>]
 ```
 
 **판정하지 않는다** — 없는 단계 · 어휘에 없는 kind · 허용되지 않는 status · 빠진 원본 경로만 거절한다. 증거가 옳은지는 게이트와 사람이 본다 (ADR-0052).

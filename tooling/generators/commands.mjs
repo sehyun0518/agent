@@ -286,15 +286,22 @@ export function harnessPathFrom(into, root, relative) {
 /**
  * 도구 커맨드의 실행 줄.
  *
- * 하네스 자기 미러에서는 `npm run`만 적는다 — 이미 거기 서 있다. 소비 저장소로
- * 낼 때만 `cd`와 프로파일 경로를 붙인다.
+ * 하네스 자기 미러에서는 `cd` 없이 적는다 — 이미 거기 서 있다. 프로파일은 하네스 자신의
+ * 것을 가리킨다. 소비 저장소로 낼 때는 `cd`와 그 저장소의 프로파일 경로를 붙인다.
  *
  * @param {{script: string, name: string}} command
  * @param {string|null} harnessPath
  * @returns {string}
  */
+/** 하네스가 자기 흐름을 돌릴 때 쓰는 프로파일. 하네스 루트 기준이다. */
+export const OWN_PROFILE = '.agent-harness/profile.yaml'
+
 export function toolScript(command, harnessPath) {
-  if (!harnessPath || harnessPath === '.') return command.script
+  // 하네스 자신도 프로파일을 갖는다 (ADR-0062). 자리표시자로 두면 명령 · 계층 규약 없이
+  // 안내가 나오고, 증거가 어느 흐름의 것인지도 프로파일 없이 본다.
+  if (!harnessPath || harnessPath === '.') {
+    return command.script.replace('[--profile <경로>]', `--profile ${OWN_PROFILE}`)
+  }
   // `cd` 뒤에는 소비 저장소 기준 경로가 안 맞는다. 도구가 인자를 현재 위치에서
   // 푸므로, 읽는 사람이 알던 경로를 그대로 쓰면 **하네스 안을 가리킨다** (#106 리뷰).
   // 그래서 자리표시자를 하네스에서 본 경로로 바꿔 준다.

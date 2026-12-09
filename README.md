@@ -80,6 +80,7 @@ capabilities/                 작업 레이어의 단일 출처입니다.
 workflows/                    change, bugfix, review 순서를 정의합니다.
   gates/                      레이어 사이의 이관 조건을 검사합니다.
 
+.agent-harness/profile.yaml   하네스가 자기 흐름을 돌릴 때 쓰는 프로파일입니다.
 packs/                        저장소가 골라 쓰는 규칙과 도구를 제공합니다.
   packs.yaml                  팩 목록과, 고르지 않아도 놓이는 것(base)을 선언합니다.
   skills/ knowledge/          팩이 가리키는 스킬과 지식 문서를 보관합니다.
@@ -262,6 +263,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0059](docs/adr/0059-drop-domain-profile-file.md) | 도메인 프로파일 파일을 없앱니다. 하네스 쪽 선언은 팩 목록 하나입니다. |
 | [ADR-0060](docs/adr/0060-enter-layer-after-not-applicable-layer.md) | 앞 계층이 해당 없어도 다음 계층에 들어갑니다. |
 | [ADR-0061](docs/adr/0061-layers-distinct-by-tool-or-files.md) | 계층은 도구나 파일로 갈립니다. |
+| [ADR-0062](docs/adr/0062-harness-own-profile.md) | 하네스가 자기 프로파일을 갖습니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |
 | [ADR-0044](docs/adr/0044-evidence-record-lint.md) | 대조될 수 없는 증거 레코드를 브리핑이 짚습니다. 판정하지 않습니다. |
 | [ADR-0052](docs/adr/0052-evidence-record-command.md) | 증거 레코드를 명령으로 적습니다. 모양이 맞지 않으면 적지 않습니다. |
