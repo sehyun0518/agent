@@ -181,6 +181,9 @@ function collectProfilePaths() {
   const paths = baseProfile(CATALOG) ? [CATALOG_PATH] : []
   const consumer = join(ROOT, 'examples', 'consumer-repo', '.agent-harness', 'profile.yaml')
   if (existsSync(consumer)) paths.push(consumer)
+  // 하네스가 자기 흐름을 돌릴 때 쓰는 프로파일 (ADR-0062). 소비 저장소의 것과 같은 검사를 받는다.
+  const own = join(ROOT, '.agent-harness', 'profile.yaml')
+  if (existsSync(own)) paths.push(own)
   for (const path of consumerProfileArgs()) {
     if (!existsSync(path)) {
       console.error(`--profile ${path} 가 없다.`)

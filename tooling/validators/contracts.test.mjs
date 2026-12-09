@@ -14,7 +14,7 @@ import { findForeignNamespaceTokens, insertTokens } from './profile-namespace.mj
 import { findUndeclaredNestedRepos, submodulePathsFrom } from './nested-repo.mjs'
 import { findWidenedHosts, findUnfilledAllowlist } from './network-scope.mjs'
 import { adrNumbers, findAdrIndexDrift } from './adr-index.mjs'
-import { harnessPathFrom, toolScript, backTo, renderInsertionNotice } from '../generators/commands.mjs'
+import { harnessPathFrom, toolScript, backTo, renderInsertionNotice, OWN_PROFILE } from '../generators/commands.mjs'
 import { shellArg } from '../shell.mjs'
 import {
   CONVENTION_KEYS,
@@ -4382,5 +4382,39 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
   test('구분되지 않는 이유를 고칠 방법과 함께 말한다', () => {
     assert.match(describeIndistinctLayers({ other: 'unit', reason: 'no-file-patterns' }), /unit와 같은 라이브러리 집합이다.*filePatterns를 적어/)
     assert.match(describeIndistinctLayers({ other: 'unit', reason: 'shared-file-pattern', pattern: 't/**' }), /"t\/\*\*"도 같다/)
+  })
+}
+
+// ---------------------------------------------------------------- 하네스 자신의 프로파일 (ADR-0062)
+// 하네스가 자기 흐름을 이 저장소에서 돌린다. 첫 실제 실행은 임시 프로파일로 했다.
+{
+  const own = parseYaml(exFs.readFileSync(new URL(`../../${OWN_PROFILE}`, import.meta.url), 'utf8'))
+
+  test('하네스 자신의 명령은 자기 프로파일을 가리킨다', () => {
+    const script = 'npm run step -- <workflow> <step> [--profile <경로>] [--run <runId>]'
+    for (const harnessPath of [null, '.']) {
+      assert.equal(
+        toolScript({ name: 'step', script }, harnessPath),
+        'npm run step -- <workflow> <step> --profile .agent-harness/profile.yaml [--run <runId>]',
+      )
+    }
+    // 소비 저장소로 낼 때는 그 저장소의 프로파일이다.
+    assert.match(toolScript({ name: 'step', script }, '.agent-harness/harness'), /--profile '?\.\.\/\.\.\/\.agent-harness\/profile\.yaml/)
+  })
+  test('자기 프로파일의 명령이 가리키는 테스트 파일이 있다', () => {
+    for (const layer of ['unit', 'integration', 'e2e']) {
+      const command = own.commands[`test.${layer}`].command
+      // 마지막 인자가 아니라 테스트 파일을 찾는다. 뒤에 옵션이 붙어도 본다 (#149 리뷰).
+      const file = command.split(' ').find((arg) => arg.endsWith('.mjs'))
+      assert.ok(file, command)
+      assert.ok(exFs.existsSync(new URL(`../../${file}`, import.meta.url)), command)
+    }
+  })
+  test('자기 프로파일은 러너 하나를 파일로 가르고 화면 계층을 적지 않는다', () => {
+    assert.equal(own.kind, 'repository')
+    assert.deepEqual(own.packs, [])
+    assert.deepEqual(Object.keys(own.testing.layers), ['unit', 'integration', 'e2e'])
+    assert.deepEqual(findIndistinctLayers(own.testing.layers), [])
+    assert.equal(own.commands['test.ui'], undefined)
   })
 }
