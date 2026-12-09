@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { dirname, relative } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { stepIds, knownStepIds, insertedStep } from './step.mjs'
+import { TREE_KINDS, workingTreeSha } from './tree.mjs'
 import { buildRecord, checkRecord, undeclaredKind, appendRecord, renderRecord, describeRefusal } from './record.mjs'
 import {
   readYaml,
@@ -89,11 +90,16 @@ const producer = step?.capability
   ? `${step.capability}${step.variant ? `#${step.variant}` : ''}`
   : (inserted?.runner ?? undefined)
 
+const base = evidenceRoot(profilePaths)
+// 어느 트리의 것인지 적어야 하는 증거는 도구가 직접 구해 적는다 (ADR-0064).
+const treeResult = TREE_KINDS.includes(kind) ? workingTreeSha(base) : null
+
 const record = buildRecord({
   kind,
   status,
   step: stepId,
   summary: flags['--summary'],
+  tree: treeResult?.tree,
   artifact: flags['--artifact'],
   producedBy: flags['--produced-by'] ?? producer,
 })
@@ -109,7 +115,6 @@ if (problems.length > 0) {
   process.exit(1)
 }
 
-const base = evidenceRoot(profilePaths)
 const run = resolveRun(flags['--run'], base)
 if (run.ambiguous) {
   console.error('흐름이 여럿이다. --run으로 고른다:')
@@ -157,6 +162,11 @@ if (dryRun) {
   })
   console.log(`적었다 — ${shown}  (${result.count}번째)`)
   console.log(renderRecord(record).trimEnd())
+}
+
+if (treeResult?.error) {
+  console.log(`\n알림: 트리를 구하지 못해 tree 없이 적었다 — ${treeResult.error}`)
+  console.log('  어느 트리의 결과인지 대조할 수 없다. 판정 전에 사람이 확인한다 (ADR-0043).')
 }
 
 const stray = undeclaredKind(record, expected)

@@ -92,20 +92,19 @@ producedBy: test-execution#unit
   검증한 계층은 돌리지 않는다.
 - red를 확인하지 않고 테스트를 고치지 않는다. 깨졌으면 `failed`로 남기고 그 계층의
   구현 단계로 되돌린다.
-- 어느 트리에서 돌렸는지 적는다. **커밋 전이어도 트리 SHA를 적는다** — "작업 트리
-  기준" 같은 글자는 그 뒤에 파일이 바뀌어도 그대로라 대조할 수 없다. 아래 명령은
-  인덱스를 건드리지 않고 지금 작업 트리(추적 안 된 파일 포함, 무시 파일 제외)의 트리
-  SHA를 낸다. 커밋돼 있고 작업 트리가 깨끗하면 `git rev-parse HEAD^{tree}`와 같다.
-
-```bash
-(export GIT_INDEX_FILE="$(mktemp -u)"; git read-tree HEAD && git add -A && git write-tree; rm -f "$GIT_INDEX_FILE")
-```
+- 어느 트리에서 돌렸는지는 **기록 명령이 적습니다** (ADR-0064). `npm run record`가
+  `test.final.result`를 적을 때 지금 작업 트리(추적 안 된 파일 포함, 무시 파일 제외)의 트리
+  SHA를 구해 `tree`에 넣습니다. 직접 구하거나 글자로 적지 않습니다 — "작업 트리 기준" 같은
+  글자는 그 뒤에 파일이 바뀌어도 그대로라 대조할 수 없습니다.
+- 그래서 **명령을 다 돌린 뒤, 아무것도 고치지 않은 채로 기록합니다.** 기록한 뒤에 파일이
+  바뀌면 판정 단계의 안내가 트리가 다르다고 알립니다.
+- 돌릴 명령은 단계 안내의 「다시 돌릴 명령」에 계층별로 나옵니다.
 
 ```yaml
 kind: test.final.result
 status: passed | failed | errored
 summary: "unit 142 · ui 61 · integration 23 passed"
-tree: <위 명령이 낸 트리 SHA>
+tree: <기록 명령이 적는다>
 artifact: <계층별 실행 출력 원본 경로>
 producedBy: test-execution#final
 ```

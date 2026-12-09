@@ -131,6 +131,8 @@ variants:
     description: >-
       판정 직전의 트리에서 러너가 있는 계층의 명령을 전부 다시 돌린다. 새 테스트를
       쓰지 않고 red를 확인하지 않는다 — 이미 green이었던 것이 여전히 green인지만 본다.
+    # 자기 명령이 없다. 형제 변형의 명령을 전부 다시 돌린다 — 단계 안내가 그 목록을 낸다.
+    rerunsLayerCommands: true
     requires: [test.unit.completed]
     produces:
       - test.final.completed

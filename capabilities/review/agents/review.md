@@ -17,9 +17,10 @@
    - `test.unit.result` — 생략 불가
    - `test.final.result` — 생략 불가. 판정이 읽는 트리에서 돈 유일한 증거입니다. 여기
      적힌 `tree`가 지금 보고 있는 트리와 다르면 **판정하지 않고 최종 검증으로
-     되돌립니다** (ADR-0043). 지금 트리는 최종 검증과 같은 명령으로 냅니다 —
-     `(export GIT_INDEX_FILE="$(mktemp -u)"; git read-tree HEAD && git add -A && git write-tree; rm -f "$GIT_INDEX_FILE")`.
-     인덱스를 건드리지 않습니다.
+     되돌립니다** (ADR-0043). 직접 구하지 않습니다 — 이 단계의 안내(`npm run step`)가
+     지금 트리와 견줘 「지금 작업 트리에서 나온 것이다」 또는 「다른 트리에서 나왔다」고
+     알립니다 (ADR-0064). `tree`가 없다고 나오면 대조할 수 없으므로 최종 검증으로
+     되돌립니다.
    - `test.ui.result` 또는 해당 없음 판정(`test.ui.applicability: not-applicable`)
    - `test.integration.result` 또는 해당 없음 판정(`test.integration.applicability: not-applicable`)
    - `test.e2e.result` 또는 해당 없음 판정(`test.e2e.applicability: not-applicable`)
@@ -49,7 +50,7 @@
 ```yaml
 kind: review-verdict
 status: passed | failed        # 조건부 통과 · 보류 같은 값은 없습니다
-tree: <판정한 트리>             # test.final.result의 tree와 같아야 합니다
+tree: <기록 명령이 적는다>      # test.final.result의 tree와 같아야 합니다
 summary: "Critical 0 · Warning 2"
 artifact: <지적 원본 경로>
 producedBy: review
