@@ -143,6 +143,42 @@
     },
     "rollout.record": {
       "producedBy": "rollout#record"
+    },
+    "investigation.question": {
+      "producedBy": "investigation#question"
+    },
+    "investigation.findings": {
+      "producedBy": "investigation#findings"
+    },
+    "decision.options": {
+      "producedBy": "decision#options"
+    },
+    "decision.record": {
+      "producedBy": "decision#record"
+    },
+    "incident.impact": {
+      "producedBy": "incident#impact"
+    },
+    "incident.mitigation": {
+      "producedBy": "incident#mitigation"
+    },
+    "incident.cause": {
+      "producedBy": "incident#cause"
+    },
+    "incident.prevention": {
+      "producedBy": "incident#prevention"
+    },
+    "performance.baseline": {
+      "producedBy": "performance#baseline"
+    },
+    "performance.hypothesis": {
+      "producedBy": "performance#hypothesis"
+    },
+    "performance.remeasurement": {
+      "producedBy": "performance#remeasure"
+    },
+    "performance.verdict": {
+      "producedBy": "performance#verdict"
     }
   },
   "evidence": {
@@ -328,6 +364,76 @@
       "statuses": [
         "none",
         "recorded"
+      ]
+    },
+    "investigation-question": {
+      "statuses": [
+        "recorded"
+      ]
+    },
+    "investigation-findings": {
+      "statuses": [
+        "concluded",
+        "inconclusive"
+      ]
+    },
+    "decision-options": {
+      "statuses": [
+        "recorded"
+      ]
+    },
+    "decision-choice": {
+      "statuses": [
+        "chosen"
+      ]
+    },
+    "decision-record": {
+      "statuses": [
+        "recorded"
+      ]
+    },
+    "incident-impact": {
+      "statuses": [
+        "recorded"
+      ]
+    },
+    "incident-mitigation": {
+      "statuses": [
+        "planned",
+        "not-needed",
+        "not-possible"
+      ]
+    },
+    "incident-cause": {
+      "statuses": [
+        "identified",
+        "unknown"
+      ]
+    },
+    "incident-prevention": {
+      "statuses": [
+        "recorded"
+      ]
+    },
+    "performance-baseline": {
+      "statuses": [
+        "recorded"
+      ]
+    },
+    "performance-hypothesis": {
+      "statuses": [
+        "recorded"
+      ]
+    },
+    "performance-remeasurement": {
+      "statuses": [
+        "recorded"
+      ]
+    },
+    "performance-verdict": {
+      "statuses": [
+        "adopted",
+        "discarded"
       ]
     }
   }

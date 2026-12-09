@@ -1,0 +1,23 @@
+id: investigate
+title: 조사
+description: >-
+  코드를 바꾸지 않고 결론만 낸다. 질문과 답의 기준을 먼저 적고, 결론마다 다시 돌려 볼
+  수 있는 근거를 붙인다. 게이트는 하나다 (ADR-0050).
+
+steps:
+  - id: question
+    capability: investigation
+    variant: question
+    trigger: manual
+    produces: [investigation.question]
+    note: 자료를 보기 전에 적는다. 보고 나서 적으면 본 것에 맞는 질문이 된다.
+
+  - id: findings
+    capability: investigation
+    variant: findings
+    gate: require-reproducible-basis
+    trigger: automatic
+    dependsOn: [question]
+    expect:
+      - { evidence: investigation-question, status: recorded, from: question }
+    produces: [investigation.findings]

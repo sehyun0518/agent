@@ -1,0 +1,53 @@
+id: incident
+title: 장애 대응
+description: >-
+  출시된 것에서 난 문제를 영향 범위 확인 → 완화 → 원인 파악 → 재발 방지 기록 순서로
+  다룬다. 재현 테스트부터 시작하지 않는다. 고치는 일은 bugfix를, 실제 환경에 적용하는
+  일은 rollout을 사람이 따로 시작한다 (ADR-0050).
+
+steps:
+  - id: impact
+    capability: incident
+    variant: impact
+    trigger: manual
+    produces: [incident.impact]
+
+  - id: mitigation
+    capability: incident
+    variant: mitigation
+    trigger: automatic
+    dependsOn: [impact]
+    expect:
+      - { evidence: incident-impact, status: recorded, from: impact }
+    produces: [incident.mitigation]
+
+  # 완화가 먼저다. 영향이 계속되는 동안 원인을 파고 있지 않는다. 완화할 필요가 없거나
+  # 할 수 없다는 판정도 판정이다 — 판정 없이 원인으로 넘어가는 것만 막는다.
+  #
+  # 사람이 시작한다. 완화 수단을 정한 뒤 적용은 이 흐름 밖(rollout)에서 일어난다.
+  # 정했을 뿐인 완화는 완화가 아니므로, planned는 적용 뒤 확인이 통과한 것과 함께여야
+  # 지난다. rollout-verification은 다른 흐름이 남기므로 from을 두지 않는다.
+  - id: cause
+    capability: incident
+    variant: cause
+    gate: require-mitigation-first
+    trigger: manual
+    dependsOn: [mitigation]
+    expectAnyOf:
+      - conditions:
+          - { evidence: incident-mitigation, status: planned, from: mitigation }
+          - { evidence: rollout-verification, status: passed }
+      - conditions: [{ evidence: incident-mitigation, status: not-needed, from: mitigation }]
+      - conditions: [{ evidence: incident-mitigation, status: not-possible, from: mitigation }]
+    produces: [incident.cause]
+
+  # 원인을 못 찾았어도 기록은 남긴다. 무엇을 봤고 무엇이 남았는지가 다음 사람의 출발점이다.
+  - id: prevention
+    capability: incident
+    variant: prevention
+    trigger: automatic
+    dependsOn: [cause]
+    expectAnyOf:
+      - conditions: [{ evidence: incident-cause, status: identified, from: cause }]
+      - conditions: [{ evidence: incident-cause, status: unknown, from: cause }]
+    produces: [incident.prevention]

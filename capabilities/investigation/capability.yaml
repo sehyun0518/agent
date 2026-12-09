@@ -1,0 +1,85 @@
+id: investigation
+title: 조사
+description: >-
+  코드를 바꾸지 않고 결론만 내는 일이다. 무엇을 알아내려는지와 무엇이 답이 되는지를 먼저 적고, 결론마다 다시 돌려 볼 수 있는 근거를 붙인다 (ADR-0050).
+
+requires: []
+produces: []
+
+# 변형 중 가장 넓은 권한이 상한이다. 각 변형이 자기 몫으로 좁힌다. 어느 변형도 제품
+# 코드를 고치거나 실제 환경을 바꾸지 않는다.
+permissions:
+  filesystem: write
+  network: allowlist
+  destructive: false
+  networkAllowlist: []
+
+entrypoints:
+  agents:
+    - id: investigator
+      file: agents/investigator.md
+      description: >-
+        코드를 바꾸지 않고 결론만 내는 조사를 수행합니다. 질문과 답의 기준을 먼저 적고, 결론마다 다시 돌려 볼 수 있는 근거를 붙입니다. 근거가 닿지 않는 것은 결론이 아니라 추정으로 적습니다.
+      tools: [Read, Grep, Glob, Bash, Write, Edit]
+      modelTier: strong
+      memory: project
+
+variants:
+  question:
+    title: 질문과 답의 기준
+    description: >-
+      무엇을 알아내려는지, 어떤 관측이 나오면 어떤 결론인지를 자료를 보기 전에 적는다.
+    produces:
+      - investigation.question
+    permissions:
+      filesystem: write
+      network: none
+      destructive: false
+    evidence:
+      - kind: investigation-question
+        required: true
+        artifactRequired: true
+    completion:
+      requiresEvidence:
+        - investigation-question
+
+  findings:
+    title: 결론과 근거
+    description: >-
+      결론마다 다시 돌려 볼 수 있는 근거를 붙여 적는다. 근거가 닿지 않으면 결론을 내지 않는다.
+    requires:
+      - investigation.question
+    produces:
+      - investigation.findings
+    permissions:
+      filesystem: write
+      network: allowlist
+      destructive: false
+    evidence:
+      - kind: investigation-findings
+        required: true
+        artifactRequired: true
+    completion:
+      requiresEvidence:
+        - investigation-findings
+
+failure:
+  transient:
+    action: retry
+    maxAttempts: 2
+  precondition-unmet:
+    action: return-to-producer
+  contract-violation:
+    action: escalate
+    escalateTo: orchestrator
+  policy-denied:
+    action: halt
+
+chaining:
+  autoInvoke: false
+
+profileExtensible:
+  skills: true
+  agents: false
+  tools: true
+  hooks: true

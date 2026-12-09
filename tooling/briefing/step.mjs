@@ -122,6 +122,31 @@ export function approvalOf(passThrough, evidence) {
 }
 
 /**
+ * 이 단계의 전이 조건 가운데 흐름 밖에서 오는 증거 (ADR-0050).
+ *
+ * 조건에 `from`이 없고 이 단계가 남긴다고 선언한 것도 아니면, 흐름의 어느 단계도 그것을
+ * 만들지 않는다 — 사용자의 선택(`decision-choice`)이나 다른 흐름의 확인
+ * (`rollout-verification`)이 그렇다. 역할이 만들면 추천이 결정이 된다.
+ *
+ * @param {object} step 워크플로의 단계
+ * @param {string[]} declaredKinds 이 단계가 남긴다고 선언한 증거의 kind
+ * @returns {Array<{evidence: string, status: string}>}
+ */
+export function externalConditions(step, declaredKinds) {
+  const list = (value) => (Array.isArray(value) ? value : [])
+  const own = new Set(list(declaredKinds))
+  const conditions = [...list(step?.expect), ...list(step?.expectAnyOf).flatMap((g) => list(g?.conditions))]
+  const found = []
+  for (const condition of conditions) {
+    if (typeof condition?.evidence !== 'string' || typeof condition?.status !== 'string') continue
+    if (condition.from || own.has(condition.evidence)) continue
+    if (found.some((f) => f.evidence === condition.evidence && f.status === condition.status)) continue
+    found.push({ evidence: condition.evidence, status: condition.status })
+  }
+  return found
+}
+
+/**
  * 계층 해당 여부 판정이 이 흐름의 뒤 단계와 어긋나는 곳 (ADR-0067).
  *
  * 가벼운 흐름은 통합 · E2E가 해당 없음이어야 판정으로 간다. 계약 고정이 「해당 있음」을
@@ -376,6 +401,10 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     approval: approvalOf(passThrough, evidence),
     neededBy: neededByOf(steps, step.id),
     blocked: blockedByJudgement(steps, evidence),
+    external: externalConditions(
+      step,
+      (variant?.evidence ?? capability?.evidence ?? []).map((e) => e?.kind),
+    ),
     assumed: Array.isArray(workflow.assumes) ? workflow.assumes : [],
     requires: variant?.requires ?? capability?.requires ?? [],
     // 허용 status를 함께 낸다. kind만 보이면 값은 지어내게 된다 — 판정 하나에 표기가
@@ -809,6 +838,19 @@ export function renderStepBriefing(b) {
           }
         }
       }
+    }
+  }
+
+  // 흐름의 어느 단계도 만들지 않는 증거. 역할에게 넘기는 목록에 없으므로 따로 말한다.
+  if (b.external?.length) {
+    out.push('', '흐름 밖에서 오는 증거  (역할이 만들지 않는다 — 사람이 주거나 다른 흐름이 남긴다)')
+    for (const e of b.external) {
+      out.push(bullet([`${e.evidence} = ${e.status}`]))
+      out.push(
+        bullet([
+          `  적는 법  npm run record -- ${b.workflow} ${b.step} ${e.evidence} ${e.status} --summary "<한 줄>" --artifact <경로> --produced-by <남긴 쪽>`,
+        ]),
+      )
     }
   }
 

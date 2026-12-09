@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { dirname, relative } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { knownStepIds, insertedStep } from './step.mjs'
+import { knownStepIds, insertedStep, externalConditions } from './step.mjs'
 import { TREE_KINDS, workingTreeSha } from './tree.mjs'
 import {
   buildRecord,
@@ -94,7 +94,12 @@ const declared = step ? (variant?.evidence ?? capability?.evidence ?? []) : (ins
 // 끼워 넣은 단계는 자기 네임스페이스 토큰도 레코드로 남긴다. 알림에서는 그것도 선언으로 센다.
 const expected = [...declared, ...(inserted?.produces ?? []).map((kind) => ({ kind }))]
 // 끼운 단계는 capability가 없다. 그 단계를 도는 실행자(따로 도는 스킬이나 역할)가 만든 것이다.
-const producer = step?.capability
+// 흐름 밖에서 오는 증거(사용자의 선택 · 다른 흐름의 확인)는 이 단계의 역할이 만든 것이
+// 아니다. 역할 이름을 찍으면 추천이 결정으로 기록된다 (ADR-0050).
+const external = externalConditions(step, declared.map((e) => e?.kind)).some((e) => e.evidence === kind)
+const producer = external
+  ? undefined
+  : step?.capability
   ? `${step.capability}${step.variant ? `#${step.variant}` : ''}`
   : (inserted?.runner ?? undefined)
 
@@ -177,7 +182,11 @@ if (treeResult?.error) {
   console.log('  어느 트리의 결과인지 대조할 수 없다. 판정 전에 사람이 확인한다 (ADR-0043).')
 }
 
-const stray = undeclaredKind(record, expected)
+const stray = external ? null : undeclaredKind(record, expected)
+if (external) {
+  console.log(`\n알림: ${kind} 는 흐름 밖에서 오는 증거다 — ${stepId} 단계의 전이 조건이 본다.`)
+  if (!flags['--produced-by']) console.log('  누가 남겼는지 적지 않았다. --produced-by로 적는다 (예: user · rollout#verify).')
+}
 if (stray) {
   console.log(`\n알림: ${stray.kind} 는 ${stepId} 단계가 남긴다고 선언한 증거가 아니다.`)
   console.log(`  선언된 것: ${stray.declared.join(' · ')}`)

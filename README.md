@@ -64,6 +64,10 @@ Git 작업은 위 흐름에 자동으로 연결하지 않습니다. 상태 확�
 | 6 | [Documentation](capabilities/documentation/README.md) | 변경 때문에 낡은 문서를 갱신하고 근거를 남깁니다. | 문서 영향 범위를 스스로 판정하거나 제품 코드를 수정하지 않습니다. |
 | 7 | [Review](capabilities/review/README.md) | 계약과 테스트·문서 증거를 읽고 최종 판정을 내립니다. | 테스트를 다시 실행하거나 코드를 수정하지 않습니다. |
 | 수동 | [Git Operations](capabilities/git-operations/README.md) | Git과 GitHub 작업을 한 번에 하나씩 수행합니다. | 다음 Git 작업을 자동으로 이어서 수행하지 않습니다. |
+| 별도 흐름 | [Investigation](capabilities/investigation/README.md) | 코드를 바꾸지 않고 결론을 냅니다. 결론마다 다시 돌려 볼 수 있는 근거를 붙입니다. | 제품 코드를 고치거나 근거 없는 결론을 확인된 것으로 적지 않습니다. |
+| 별도 흐름 | [Decision](capabilities/decision/README.md) | 선택지를 정리하고 사용자가 고른 것을 기록합니다. | 대신 고르지 않습니다. |
+| 별도 흐름 | [Incident](capabilities/incident/README.md) | 출시된 것의 문제를 영향 범위 · 완화 · 원인 · 재발 방지 순서로 다룹니다. | 코드를 고치거나 실제 환경을 직접 바꾸지 않습니다. |
+| 별도 흐름 | [Performance](capabilities/performance/README.md) | 신호가 있을 때 기준선 · 가설 · 재측정 · 채택 또는 폐기로 진행합니다. | 재지 않은 값을 적거나 제품 코드를 고치지 않습니다. |
 | 별도 흐름 | [Rollout](capabilities/rollout/README.md) | 실제 환경을 바꾸는 일을 확인 · 계획 · 승인된 적용 · 실측 · 기록으로 수행합니다. | 승인 없이 적용하거나 계획에 없는 명령을 실행하지 않습니다. |
 
 레이어 공통 규칙과 새 레이어 추가 방법은
@@ -78,7 +82,7 @@ capabilities/                 작업 레이어의 단일 출처입니다.
   <id>/agents/                역할의 실행 지침을 보관합니다.
   <id>/hooks/ tests/ evals/   산출 검사와 평가 자료를 보관합니다.
 
-workflows/                    change, change-light, bugfix, review, rollout 순서를 정의합니다.
+workflows/                    change, change-light, bugfix, review, rollout, investigate, decide, incident, performance 순서를 정의합니다.
   gates/                      레이어 사이의 이관 조건을 검사합니다.
 
 .agent-harness/profile.yaml   하네스가 자기 흐름을 돌릴 때 쓰는 프로파일입니다.
@@ -181,7 +185,7 @@ npm run check
 
 | 커맨드 | 무엇 | 어디서 유도하나 |
 |---|---|---|
-| `/change` `/change-light` `/bugfix` `/review` `/rollout` | 흐름 전체 | `workflows/*.yaml` |
+| `/change` `/change-light` `/bugfix` `/review` `/rollout` `/investigate` `/decide` `/incident` `/performance` | 흐름 전체 | `workflows/*.yaml` |
 | `/git-*` | Git 작업 하나씩 | `chaining.autoTriggerable: false`인 변형 |
 | `/project-design-*` `/design` | 프로젝트 상수 · 디자인 표준 | 사람이 부를 때만 도는 스킬(`run.manual`). 커맨드가 아니라 스킬 자체가 진입점입니다 |
 
@@ -289,5 +293,6 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0051](docs/adr/0051-pack-catalog.md) | 실행 환경별 규칙 팩 · 도구 · 테스트 계층을 프로파일에서 빼 팩 목록에 둡니다. 저장소가 고른 팩만 주입되고 초기 설정이 의존성을 보고 제안합니다. |
 | [ADR-0045](docs/adr/0045-light-change-workflow.md) | 작은 변경용 흐름을 둡니다. unit · ui만 돌고, 쓸 수 있는지는 계약 고정이 판정합니다. |
 | [ADR-0049](docs/adr/0049-rollout-workflow.md) | 실제 환경을 바꾸는 일의 흐름을 둡니다. 승인된 계획만 적용하고 적용 뒤 읽은 값으로 끝냅니다. |
+| [ADR-0050](docs/adr/0050-remaining-loops.md) | 조사 · 결정 · 장애 대응 · 성능 흐름을 둡니다. 흐름마다 묻는 것이 다르고 게이트는 하나씩입니다. |
 
 구조 이관 내역은 [docs/migration/inventory.md](docs/migration/inventory.md)에서 확인할 수 있습니다.

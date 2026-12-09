@@ -17,6 +17,10 @@ Capability는 하네스가 수행하는 하나의 작업 유형입니다. 이 �
 | `review` | 계약과 증거를 바탕으로 최종 판정을 내립니다. | [Review](review/README.md) |
 | `git-operations` | Git과 GitHub 작업을 수동으로 수행합니다. | [Git Operations](git-operations/README.md) |
 | `rollout` | 실제 환경을 바꾸는 일을 승인과 실측 확인으로 수행합니다. | [Rollout](rollout/README.md) |
+| `investigation` | 코드를 바꾸지 않고 근거가 붙은 결론을 냅니다. | [Investigation](investigation/README.md) |
+| `decision` | 선택지를 정리하고 사용자의 결정을 기록합니다. | [Decision](decision/README.md) |
+| `incident` | 출시된 것의 문제를 완화부터 다룹니다. | [Incident](incident/README.md) |
+| `performance` | 신호가 있을 때 측정으로 채택 여부를 정합니다. | [Performance](performance/README.md) |
 
 ## 디렉터리를 읽는 순서
 

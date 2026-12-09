@@ -5977,3 +5977,134 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
   assert.doesNotMatch(text, /읽기 전용이다/)
   assert.match(text, /\(rollout 3\/5\)/)
 })
+// ---------------------------------------------------------------- 남은 흐름 (ADR-0050)
+// 넷 다 코드를 고치지 않고 환경을 바꾸지 않는다. 그리고 실패가 아닌 끝이 값으로 있어야
+// 그 자리에 가장 그럴듯한 성공이 적히지 않는다.
+{
+  const { readFileSync } = await import('node:fs')
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const flow = (id) => parseYaml(read(`workflows/${id}.yaml`))
+  const cap = (id) => parseYaml(read(`capabilities/${id}/capability.yaml`))
+  const vocab = JSON.parse(read('packages/manifest-contracts/vocabulary.json'))
+  const 흐름 = { investigate: 'investigation', decide: 'decision', incident: 'incident', performance: 'performance' }
+
+  test('남은 흐름의 어느 변형도 파괴적이지 않고 승인을 요구하지 않는다', () => {
+    for (const id of Object.values(흐름)) {
+      for (const [name, variant] of Object.entries(cap(id).variants)) {
+        assert.equal(variant.permissions.destructive, false, `${id}#${name}`)
+        assert.notEqual(variant.requiresApproval, true, `${id}#${name}`)
+      }
+    }
+  })
+
+  test('남은 흐름은 게이트가 하나씩이다', () => {
+    const gates = (id) => flow(id).steps.filter((s) => s.gate).map((s) => `${s.id}:${s.gate}`)
+    assert.deepEqual(gates('investigate'), ['findings:require-reproducible-basis'])
+    assert.deepEqual(gates('decide'), ['record:require-user-decision'])
+    assert.deepEqual(gates('incident'), ['cause:require-mitigation-first'])
+    assert.deepEqual(gates('performance'), ['remeasure:require-same-measurement'])
+  })
+
+  test('실패가 아닌 끝이 어휘에 있다', () => {
+    const has = (kind, status) => assert.ok(vocab.evidence[kind].statuses.includes(status), `${kind}: ${status}`)
+    has('investigation-findings', 'inconclusive')
+    has('incident-mitigation', 'not-possible')
+    has('incident-cause', 'unknown')
+    has('performance-verdict', 'discarded')
+  })
+
+  // 에이전트가 만들 수 있으면 추천이 결정이 된다.
+  test('사용자의 선택은 어느 변형의 산출도 아니고 기록의 전이 조건이다', () => {
+    assert.deepEqual(vocab.evidence['decision-choice'].statuses, ['chosen'])
+    for (const variant of Object.values(cap('decision').variants)) {
+      assert.ok(!variant.evidence.some((e) => e.kind === 'decision-choice'))
+    }
+    const record = flow('decide').steps.find((s) => s.id === 'record')
+    assert.equal(record.trigger, 'manual')
+    const choice = record.expect.find((c) => c.evidence === 'decision-choice')
+    assert.equal(choice.status, 'chosen')
+    assert.equal(choice.from, undefined)
+  })
+
+  // 수단을 정한 것은 완화가 아니다. 자동으로 넘어가면 정한 순간에 원인 단계가 시작된다.
+  test('장애의 원인 단계는 사람이 시작하고, 정한 완화는 적용 뒤 확인과 함께여야 지난다', () => {
+    const steps = flow('incident').steps
+    assert.deepEqual(steps.map((s) => s.id), ['impact', 'mitigation', 'cause', 'prevention'])
+    const cause = steps.find((s) => s.id === 'cause')
+    assert.deepEqual(cause.dependsOn, ['mitigation'])
+    assert.equal(cause.trigger, 'manual')
+    const groups = cause.expectAnyOf.map((g) => g.conditions.map((c) => `${c.evidence}=${c.status}`))
+    assert.deepEqual(groups, [
+      ['incident-mitigation=planned', 'rollout-verification=passed'],
+      ['incident-mitigation=not-needed'],
+      ['incident-mitigation=not-possible'],
+    ])
+    assert.ok(!vocab.evidence['incident-mitigation'].statuses.includes('mitigated'))
+  })
+
+  test('성능 판정은 가설과 재측정을 함께 받는다', () => {
+    assert.deepEqual(cap('performance').variants.verdict.requires, [
+      'performance.hypothesis',
+      'performance.remeasurement',
+    ])
+  })
+
+  // 재측정 앞에서 변경이 흐름 밖에서 일어난다. 자동으로 넘어가면 바꾸기 전 값을 다시 잰다.
+  test('성능의 재측정은 사람이 시작한다', () => {
+    const steps = flow('performance').steps
+    assert.equal(steps.find((s) => s.id === 'baseline').trigger, 'manual')
+    assert.equal(steps.find((s) => s.id === 'remeasure').trigger, 'manual')
+  })
+}
+
+// ---------------------------------------------------------------- 흐름 밖에서 오는 증거 (ADR-0050)
+// 사용자의 선택과 다른 흐름의 확인은 어느 단계의 산출도 아니다. 안내가 적는 법을 말하지
+// 않았고, 적으면 그 단계의 역할이 만든 것으로 찍혔다.
+{
+  const { externalConditions } = await import('../briefing/step.mjs')
+  const { readFileSync } = await import('node:fs')
+  const read = (path) => parseYaml(readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8'))
+
+  test('from이 없고 이 단계가 선언하지도 않은 조건을 흐름 밖 증거로 본다', () => {
+    const step = {
+      expect: [
+        { evidence: 'a', status: 'x', from: 'earlier' },
+        { evidence: 'choice', status: 'chosen' },
+        { evidence: 'own', status: 'granted' },
+        null,
+      ],
+      expectAnyOf: [
+        { conditions: [{ evidence: 'other-flow', status: 'passed' }, { evidence: 'choice', status: 'chosen' }] },
+        { conditions: 'broken' },
+      ],
+    }
+    assert.deepEqual(externalConditions(step, ['own']), [
+      { evidence: 'choice', status: 'chosen' },
+      { evidence: 'other-flow', status: 'passed' },
+    ])
+    assert.deepEqual(externalConditions(undefined, undefined), [])
+  })
+
+  test('실제 흐름에서 사용자의 선택과 다른 흐름의 확인이 흐름 밖 증거로 나온다', () => {
+    const brief = (flow, stepId, capability) =>
+      renderStepBriefing(
+        buildStepBriefing({
+          workflow: read(`workflows/${flow}.yaml`),
+          stepId,
+          capabilities: new Map([[capability, read(`capabilities/${capability}/capability.yaml`)]]),
+        }),
+      )
+    const decide = brief('decide', 'record', 'decision')
+    assert.match(decide, /흐름 밖에서 오는 증거 {2}\(역할이 만들지 않는다 — 사람이 주거나 다른 흐름이 남긴다\)\n\s+decision-choice = chosen\n\s+적는 법 {2}npm run record -- decide record decision-choice chosen [^\n]*--produced-by <남긴 쪽>/)
+    assert.match(brief('incident', 'cause', 'incident'), /흐름 밖에서 오는 증거[^\n]*\n\s+rollout-verification = passed/)
+    // 그 단계가 스스로 선언한 증거는 흐름 밖이 아니다 — rollout의 승인 기록.
+    assert.doesNotMatch(brief('rollout', 'apply', 'rollout'), /흐름 밖에서 오는 증거/)
+    assert.doesNotMatch(brief('decide', 'options', 'decision'), /흐름 밖에서 오는 증거/)
+  })
+
+  test('사용자의 선택은 어느 역할의 산출로도 선언되지 않는다', () => {
+    const decision = read('capabilities/decision/capability.yaml')
+    const kinds = Object.values(decision.variants ?? {}).flatMap((v) => (v.evidence ?? []).map((e) => e.kind))
+    assert.equal(kinds.includes('decision-choice'), false)
+  })
+}
