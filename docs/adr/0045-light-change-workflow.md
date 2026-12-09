@@ -30,10 +30,13 @@
 ```text
 specification → logic-scaffold → unit-design → unit-red → logic → unit-green
               → ui-scaffold → ui-design → ui-red → ui-implementation → ui-green
-              → documentation → review
+              → documentation → final-verification → review
 ```
 
-13단계다. Git 단계 여섯은 `change`와 같다.
+14단계다. Git 단계 여섯은 `change`와 같다.
+
+**최종 검증은 빼지 않는다** (ADR-0043). 판정이 읽는 트리에서 돈 유일한 증거이고, 두 계층뿐이라
+값이 싸다. 판정 증거(`review-verdict`)와 그것을 보는 PR 단계의 전이 조건도 `change`와 같다.
 
 없는 것은 둘이다.
 
@@ -60,6 +63,11 @@ specification → logic-scaffold → unit-design → unit-red → logic → unit
 
 해당 없음 판정에는 ADR-0038의 규칙이 그대로 붙는다 — 구체적인 사유가 있어야 하고
 게이트가 본다. 흐름을 가볍게 쓰려고 판정을 굽히면 그 사유가 기록에 남는다.
+
+**사람의 승인도 그대로 붙는다** (ADR-0066). 통합 · E2E의 해당 없음은 `approval-record:
+granted`가 있어야 하고, 이 흐름은 두 계층을 언제나 건너뛰므로 `review`의 전이 조건에
+승인을 적는다. `change`에서는 넘어가는 단계의 안내가 알리지만 여기에는 그 단계가 없다.
+가벼운 흐름을 쓰겠다는 결정이 곧 두 계층을 건너뛰겠다는 결정이고, 그 결정은 사람이 한다.
 
 ## 버린 대안
 

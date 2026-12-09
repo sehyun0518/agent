@@ -1,0 +1,388 @@
+# 팩 목록
+#
+# 저장소가 고르는 것 전부. 실행 환경에 묶인 것(규칙 팩 · 시각 확인 도구 · 테스트 러너)과
+# 저장소의 성격에 묶인 것(화면이 있는가 · 어떤 서비스를 쓰는가)을 담는다 (ADR-0058).
+#
+# **프로파일은 이것을 주입하지 않는다.** 소비 저장소가 자기 프로파일의 `packs`에 적은
+# 것만 주입된다. 초기 설정(`npm run init`)이 저장소의 의존성을 보고 제안한다.
+# 여러 개를 적을 수 있다 — 앱은 Lynx이고 랜딩은 웹인 저장소는 둘 다 적는다.
+#
+# **팩은 자기가 아는 것만 적는다.** 계층을 비워 두면 저장소가 정한다. 웹 러너를 프로파일의
+# 기본값으로 두었더니 웹이 아닌 저장소의 E2E 계층이 통째로 수동이 됐다 (ADR-0051).
+#
+# 새 실행 환경은 여기에 팩을 더한다. 프로파일은 건드리지 않는다.
+
+schemaVersion: 1
+
+# 팩이 내는 스킬과 토큰의 접두사. `frontend:data-layer`처럼 쓴다.
+namespace: frontend
+
+# 어느 저장소에나 붙는 것. 팩을 하나도 고르지 않아도 놓인다 — 코어 Capability의 배정표와
+# 지적 연결표, Git 정책 (ADR-0059). 전에는 도메인 프로파일 파일에 있었다.
+base:
+  # ---------------------------------------- 배정표
+  # generic 작업 단위 → 실행자. 오케스트레이터는 이 표를 통해서만 이름을 안다.
+  # 순서는 여기 없다 — 워크플로가 소유한다. 팩이 줄을 더한다.
+  roster:
+    - unit: 계약·컴포넌트 계획
+      runner: specification
+    - unit: 순수 함수 테스트 설계
+      runner: test-design#unit
+    - unit: UI 테스트 설계
+      runner: test-design#ui
+    - unit: 통합 테스트 설계
+      runner: test-design#integration
+    - unit: E2E 테스트 설계
+      runner: test-design#e2e
+    - unit: red 확인
+      runner: test-execution#unit
+    - unit: 컴포넌트 구현·화면 조립
+      runner: implementation
+    - unit: 테스트 실행
+      runner: test-execution
+    - unit: 문서 갱신
+      runner: documentation
+    - unit: 통합 검증·게이트 판정
+      runner: review
+
+  # ---------------------------------------- 연결표
+  # 지적 → 고칠 소유자. 팩이 줄을 더한다.
+  routing:
+    - symptom: 계약 드리프트·타입 불일치
+      owner: specification
+    - symptom: 누락된 플로우·엣지 커버리지
+      owner: test-design
+    - symptom: 테스트가 돌지 않음·red 판정 rejected
+      owner: test-design
+    - symptom: 문서 누락·설명과 계약 불일치
+      owner: documentation
+      exception: manifest가 단일 출처다. 계약 자체가 틀렸으면 specification으로 넘긴다.
+
+  # ---------------------------------------- 지식
+  knowledge:
+    observability: ./knowledge/OBSERVABILITY.md
+
+  # ---------------------------------------- 정책
+  git:
+    commitConvention: conventional
+    automaticAttribution: forbidden
+
+packs:
+  # ------------------------------------------------------------ 실행 환경과 무관한 것
+  # 아래 넷은 실행 환경이 아니라 **저장소의 성격**으로 고른다 (ADR-0058).
+  ui:
+    title: 화면이 있는 제품
+    description: >-
+      컴포넌트 설계 규칙, 데이터 레이어, 시각 확인, 디자인 표준, 접근성 점검. 실행 환경
+      팩(web · react-native · lynx)이 기대므로 그것을 고르면 함께 온다.
+    skills:
+      - id: architecture-avoid-boolean-props
+        path: skills/architecture-avoid-boolean-props
+      - id: architecture-compound-components
+        path: skills/architecture-compound-components
+      - id: patterns-children-render-props
+        path: skills/patterns-children-render-props
+      - id: patterns-explicit-variants
+        path: skills/patterns-explicit-variants
+      - id: react19-no-forwardref
+        path: skills/react19-no-forwardref
+      - id: state-lift-state
+        path: skills/state-lift-state
+      - id: state-context-interface
+        path: skills/state-context-interface
+      - id: state-decouple-implementation
+        path: skills/state-decouple-implementation
+      - id: data-layer
+        path: skills/data-layer
+        description: 데이터 레이어(API 클라이언트·페칭 훅·상태 스토어)를 만들 때의 규칙
+      - id: visual-check
+        path: skills/visual-check
+        description: 화면이 바뀌는 변경에서 정해진 시각 결정을 구현 전에 확인하는 규칙
+      - id: accessibility-audit
+        path: skills/accessibility-audit
+        description: >-
+          병합된 통합 빌드를 자동 검사 너머까지 점검하고 지적을 냅니다 — 키보드 조작,
+          포커스 관리, 스크린리더 시맨틱(ARIA), 명도 대비, 모션 환경설정. 모든 계층 green
+          이후 판정 전에 돕니다. 코드를 고치지 않고, 무엇을 어떻게 고쳐야 하는지와 소유자를
+          지적으로 냅니다.
+        run:
+          tier: reader
+          modelTier: strong
+      - id: design
+        path: skills/design
+        description: >-
+          기능의 디자인 토큰과 컴포넌트별 시각 스펙을 산출합니다 — 색·간격·타이포·상태·반응형.
+          시안도 디자인 표준도 없어 시각 결정을 새로 내려야 할 때 직접 부르세요. 컴포넌트를
+          구현하지 않고, 구현이 소비할 토큰과 스펙만 만듭니다.
+        run: { tier: writer, modelTier: strong, manual: true }
+    bindings:
+      - capability: specification
+        skills:
+          - frontend:architecture-avoid-boolean-props
+          - frontend:architecture-compound-components
+          - frontend:patterns-children-render-props
+          - frontend:patterns-explicit-variants
+          - frontend:react19-no-forwardref
+          - frontend:visual-check
+        note: >-
+          컴포넌트 API를 계약으로 고정할 때 보는 설계 규칙. visual-check는 화면이 바뀌는
+          변경에서만 읽는다 (ADR-0054).
+      # 데이터 레이어는 따로 도는 단계가 아니라 구현이 읽는 지식이다. 만들 것이 있을 때만
+      # 읽는다 (ADR-0053).
+      - capability: implementation
+        skills:
+          - frontend:data-layer
+    roster:
+      # 시각 결정이 없을 때만. 사람이 직접 부른다 (ADR-0054).
+      - unit: 토큰·시각 스펙
+        runner: design
+      - unit: 접근성 점검·지적
+        runner: accessibility-audit
+    # 순서의 단일 출처는 core 워크플로다. 팩은 단계를 **어디에 끼울지**만 선언한다.
+    # 이렇게 해야 끼운 단계도 워크플로의 gate·expect를 그대로 받는다.
+    workflowExtensions:
+      - workflow: "*"
+        insert:
+          - id: accessibility
+            # 역할이 아니라 따로 도는 스킬이다 (ADR-0055).
+            runner: accessibility-audit
+            mode: before
+            anchorCapability: documentation
+            produces: [frontend:a11y.audited]
+            # reader 등급이라 파일을 만들지 않는다. 산출은 지적이고, 그것이 증거다.
+            evidence:
+              - kind: review-findings
+                required: true
+                artifactRequired: true
+            completion:
+              requiresEvidence: [review-findings]
+            note: >-
+              병합된 통합 빌드를 문서 갱신 전에 점검하고 지적만 낸다. 코드를 고치지 않으므로
+              뒤에 재검증 단계가 필요 없다 (ADR-0007). Critical 지적이 있으면 routing이
+              정한 소유자로 되돌아가 해당 계층의 red-green을 다시 탄다.
+              review 전용 흐름에는 문서 단계가 없어 이 삽입은 건너뛰어지며, 판정만 하는
+              흐름에 감사 역할을 두지 않는 것은 의도한 결과다.
+    routing:
+      - symptom: 토큰 부재·대비 부족(뿌리가 토큰)
+        owner: design
+        exception: >-
+          design은 흐름에 끼지 않으므로 사람이 부른다. 토큰을 저장소 밖에서 관리하면 그
+          관리자에게 넘긴다.
+      - symptom: 마크업·렌더 상태·컴포넌트 경계
+        owner: implementation
+      - symptom: 데이터 페칭·API 클라이언트·상태 로직
+        owner: implementation
+      - symptom: 키보드·포커스·ARIA·모션
+        owner: implementation
+        exception: >-
+          발견은 accessibility-audit이 하고 수정은 구현이 한다. 대비의 뿌리가 토큰이면
+          design으로 넘긴다. accessibility-audit은 읽기 전용이라 소유자가 될 수 없다 (ADR-0007).
+    knowledge:
+      design: ./knowledge/DESIGN.md
+
+  project-design:
+    title: 프로젝트 상수 설계
+    description: >-
+      저장소의 구조 · 규약 같은 프로젝트 상수를 조사하고 정하고 골격으로 만든다. 사람이
+      부를 때만 돈다. 프로젝트를 시작하거나 기존 저장소에 하네스를 붙일 때 고른다.
+    # 셋으로 나눈 이유는 등급이 다르기 때문이다 — 합치면 조사의 읽기 전용이 사라진다
+    # (ADR-0010 · ADR-0057).
+    skills:
+      - id: project-design-inspect
+        path: skills/project-design-inspect
+        description: >-
+          저장소를 훑어 프로젝트 상수 중 무엇이 고정됐고 무엇이 암묵이며 무엇이 없는지
+          가릅니다. 프로젝트를 시작하거나 기존 저장소에 하네스를 붙일 때 가장 먼저
+          부르세요. 아무것도 정하지 않고 현재 상태만 근거와 함께 보고합니다.
+        run: { tier: reader, modelTier: strong, manual: true }
+      - id: project-design-decide
+        path: skills/project-design-decide
+        description: >-
+          조사가 암묵·없음으로 판정한 축을 결정으로 만듭니다. 근거와 버린 대안과 대가를
+          함께 남깁니다. 골격을 만들지 않고 결정만 기록하며, 정할 수 없는 것은 무엇이 막고
+          있는지와 함께 보류로 남깁니다.
+        run: { tier: writer, modelTier: strong, manual: true }
+      - id: project-design-scaffold
+        path: skills/project-design-scaffold
+        description: >-
+          결정 기록을 폴더·설정·규약 문서·최소 예시로 실체화합니다. 결정에 없는 것은 만들지
+          않고 필요해지면 결정으로 되돌립니다. 기능을 만들지 않고 이후 기능이 딛고 설 바닥만
+          놓습니다.
+        run: { tier: writer, modelTier: strong, manual: true }
+    roster:
+      - unit: 프로젝트 상수 조사
+        runner: project-design-inspect
+      - unit: 프로젝트 상수 결정
+        runner: project-design-decide
+      - unit: 프로젝트 골격 실체화
+        runner: project-design-scaffold
+    routing:
+      - symptom: 프로젝트 상수 부재·암묵 규약 충돌
+        owner: project-design-decide
+        exception: >-
+          기능 하나의 문제면 specification으로 간다. 이 소유자는 프로젝트 전체가 참조하는
+          상수가 없거나 서로 다를 때만 쓴다.
+
+  supabase:
+    title: Supabase
+    description: 구현이 계약에 지정된 Supabase 프로젝트의 스키마 · 타입 · 로그를 본다.
+    detect:
+      dependencies: ["@supabase/supabase-js", "@supabase/ssr"]
+    bindings:
+      - capability: implementation
+        tools: [mcp__supabase]
+        mcpServers:
+          - supabase:
+              type: http
+              url: https://mcp.supabase.com/mcp
+        note: >-
+          계약에 지정된 프로젝트의 스키마·타입·로그 확인과 허용된 통합 작업에 쓴다.
+          최초 OAuth 인증과 프로젝트 범위 설정은 docs/supabase-mcp.md를 따른다.
+
+  posthog:
+    title: PostHog
+    description: 구현이 계약에 지정된 PostHog 프로젝트의 이벤트 · 오류 · 기능 플래그를 본다.
+    detect:
+      dependencies: [posthog-js, posthog-node, posthog-react-native]
+    bindings:
+      - capability: implementation
+        tools: [mcp__posthog]
+        mcpServers:
+          - posthog:
+              type: http
+              url: https://mcp.posthog.com/mcp
+        note: >-
+          계약에 지정된 프로젝트의 이벤트·오류·기능 플래그 확인과 허용된 계측 작업에 쓴다.
+          PostHog OAuth 인증과 CLI 보조 사용은 docs/posthog-mcp.md를 따른다.
+
+  # ------------------------------------------------------------ 실행 환경
+  web:
+    title: 웹 (React · Next)
+    description: 브라우저에서 도는 React. 시각 확인과 E2E를 브라우저 자동화로 한다.
+    requires: [ui]
+    detect:
+      dependencies: [react-dom, next]
+    skills:
+      - id: react-best-practice
+        path: skills/react-best-practice
+        description: 웹 React/Next 성능 규칙 팩
+    bindings:
+      - capability: implementation
+        skills:
+          - frontend:react-best-practice
+        tools: [mcp__playwright]
+        mcpServers:
+          - playwright:
+              type: stdio
+              command: npx
+              args: ["-y", "@playwright/mcp@latest"]
+        note: Playwright는 시각 자가 점검용이다.
+      - capability: test-design
+        variant: e2e
+        tools: [mcp__playwright]
+        mcpServers:
+          - playwright:
+              type: stdio
+              command: npx
+              args: ["-y", "@playwright/mcp@latest"]
+        note: 웹 E2E 작성용.
+      - capability: review
+        tools: [mcp__playwright]
+        mcpServers:
+          - playwright:
+              type: stdio
+              command: npx
+              args: ["-y", "@playwright/mcp@latest"]
+        note: 통합 결과 시각 확인용. 테스트 실행에는 쓰지 않는다.
+    agents:
+      - id: design
+        tools: [mcp__playwright]
+        mcpServers:
+          - playwright:
+              type: stdio
+              command: npx
+              args: ["-y", "@playwright/mcp@latest"]
+      # 역할이 아니라 따로 도는 스킬이다 (ADR-0055). 도구는 그 스킬의 run에 붙는다.
+      - id: accessibility-audit
+        tools: [mcp__playwright]
+        mcpServers:
+          - playwright:
+              type: stdio
+              command: npx
+              args: ["-y", "@playwright/mcp@latest"]
+    testing:
+      layers:
+        unit:
+          libraries: [vitest]
+          filePatterns: ["**/*.unit.test.ts", "**/*.unit.test.tsx"]
+        ui:
+          libraries: [vitest, "@testing-library/react", "@testing-library/user-event"]
+          filePatterns: ["**/*.ui.test.tsx"]
+        integration:
+          libraries: [vitest, "@testing-library/react", msw]
+          filePatterns: ["**/*.integration.test.ts", "**/*.integration.test.tsx"]
+        e2e:
+          libraries: ["@playwright/test"]
+          filePatterns: ["e2e/**/*.spec.ts"]
+
+  react-native:
+    title: React Native · Expo
+    description: 네이티브 뷰로 그리는 React. 브라우저 자동화 도구가 닿지 않는다.
+    requires: [ui]
+    detect:
+      dependencies: [react-native, expo]
+    skills:
+      - id: react-native-skills
+        path: skills/react-native-skills
+        description: React Native/Expo 성능 규칙 팩
+    bindings:
+      - capability: implementation
+        skills:
+          - frontend:react-native-skills
+        note: 시각 확인은 저장소가 정한 프리뷰로 한다. 브라우저 자동화 도구를 주지 않는다.
+    # 테스트 계층은 적지 않는다. 러너가 저장소마다 달라 저장소 프로파일이 정한다.
+
+  lynx:
+    title: Lynx (ReactLynx · Vanilla Lynx)
+    description: 이중 스레드로 도는 Lynx. 브라우저 자동화 도구가 닿지 않는다.
+    requires: [ui]
+    detect:
+      dependencies: ["@lynx-js/react", "@lynx-js/rspeedy", "@lynx-js/types"]
+    skills:
+      - id: reactlynx-best-practices
+        path: skills/reactlynx-best-practices
+        description: ReactLynx 이중 스레드 규칙 팩
+      - id: vanilla-lynx
+        path: skills/vanilla-lynx
+        description: Vanilla Lynx(Element PAPI) 작성 규칙 팩
+      - id: lynx-api-docs
+        path: skills/lynx-api-docs
+        description: Lynx 요소·CSS·레이아웃·패턴 레퍼런스
+      - id: lynx-typescript
+        path: skills/lynx-typescript
+        description: Lynx 환경 TypeScript 설정·타입 레퍼런스
+      - id: rspeedy-bundle-size
+        path: skills/rspeedy-bundle-size
+        description: rspeedy/Lynx 번들 크기 분석·축소
+    bindings:
+      - capability: implementation
+        # 택일. ReactLynx와 Element PAPI는 한 화면에서 섞지 않는다. 판별 근거는 각
+        # SKILL.md의 상단 배너가 소유한다 (ADR-0009).
+        skillsOneOf:
+          - frontend:reactlynx-best-practices
+          - frontend:vanilla-lynx
+        skills:
+          - frontend:lynx-api-docs
+          - frontend:lynx-typescript
+          - frontend:rspeedy-bundle-size
+        note: 시각 확인은 저장소가 정한 호스트 앱이나 탐색기로 한다. 브라우저 자동화 도구를 주지 않는다.
+    testing:
+      layers:
+        unit:
+          libraries: [vitest]
+          filePatterns: ["**/*.unit.test.ts", "**/*.unit.test.tsx"]
+        ui:
+          libraries: [vitest, "@lynx-js/react/testing-library"]
+          filePatterns: ["**/*.ui.test.tsx"]
+        # integration · e2e는 적지 않는다. 호스트 앱을 띄우는 러너는 저장소마다 달라
+        # 저장소 프로파일이 정한다.

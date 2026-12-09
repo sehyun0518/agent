@@ -20,11 +20,17 @@ evidence:
   - kind: completeness-check
     required: true
     artifactRequired: true
+  # 슬롯이 찼는가와 그 값을 사용자가 정했는가는 다른 질문이다. 한 증거에 묶어 두니
+  # 앞의 것만 보고 통과했다 (ADR-0048).
+  - kind: inference-confirmation
+    required: true
+    artifactRequired: true
 
 # "완결"은 상태 플래그가 아니라 완결성 게이트 통과 증거로 판정한다.
 completion:
   requiresEvidence:
     - completeness-check
+    - inference-confirmation
   expectedStatus:
     completeness-check: passed
 
@@ -45,7 +51,7 @@ entrypoints:
     - event: after-capability
       file: hooks/completeness-gate.md
       blocking: true
-      description: 필수 슬롯·수용 기준 2개 이상·미확인 추론 0개를 검사하고 미달이면 산출을 막는다. 슬롯 목록은 requirements-spec 스킬이 소유한다.
+      description: 필수 슬롯·수용 기준 2개 이상·미확인 추론 0개를 검사하고 미달이면 산출을 막는다. 미확인 추론을 비고에 적는 것으로는 통과하지 못한다 (ADR-0048). 슬롯 목록은 requirements-spec 스킬이 소유한다.
 
 failure:
   transient:

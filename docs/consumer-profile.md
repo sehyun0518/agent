@@ -35,15 +35,17 @@ namespace: <토큰 접두사>
 ```
 
 `kind: repository`는 `workflowExtensions`를 가질 수 없다. 순서는 워크플로가, 도메인
-단계의 삽입 지점은 도메인 프로파일이 소유한다.
+단계의 삽입 지점은 고른 팩이 소유한다.
 
 ## 무엇을 제공하는가
 
 | 필드 | 담는 것 |
 |---|---|
 | `schemaVersion` | 이 문서가 따르는 profile 스키마 판. 하네스 밖에 놓이는 유일한 선언이라 하네스와 따로 움직일 수 있다. 판이 다르면 검증기가 거부한다 (ADR-0027) |
+| `packs` | 팩 목록에서 고른 것. 적은 팩의 규칙 팩 · 도구 · 테스트 계층만 받는다 (ADR-0051) |
 | `commands` | 실행 명령. Capability variant의 `commandKey`가 여기를 찾는다. `preflight`는 어느 변형도 가리키지 않는 규약 키다 |
 | `testing.layers` | 계층별 라이브러리·파일 패턴. 같은 계층의 domain 기본값을 전체 대체 |
+| `specification.directory` | 계약과 테스트 계획을 두는 곳. 없으면 `docs/specs`. 커밋되는 경로여야 하고 `.harness/` · `.agent-harness/` 아래면 검증기가 거부한다 (ADR-0046) |
 | `conventions` | 컨벤션 문서 **경로**. 내용을 인라인하지 않는다 |
 | `knowledge` | 저장소 상수 문서 참조 |
 | `permissions` | 권한 **축소** |
@@ -76,14 +78,51 @@ commands:
 
 키가 없으면 실행자는 명령을 **추측하지 않고** `precondition-unmet`으로 되돌린다.
 
+## 팩을 고른다
+
+저장소마다 다른 것은 전부 **팩 목록**(`packs/packs.yaml`)에 있고, 저장소가 적은
+것만 받는다 (ADR-0051 · ADR-0058).
+
+| 팩 | 무엇 | 고르는 근거 |
+|---|---|---|
+| `web` · `react-native` · `lynx` | 실행 환경의 규칙 팩 · 시각 확인 도구 · 테스트 러너 | 의존성 (초기 설정이 제안) |
+| `supabase` · `posthog` | 구현이 그 서비스를 조회하는 도구 | 의존성 (초기 설정이 제안) |
+| `ui` | 컴포넌트 설계 규칙 · 데이터 레이어 · 디자인 표준 · 접근성 점검 단계 | 실행 환경 팩을 고르면 함께 온다 |
+| `project-design` | 프로젝트 상수를 조사 · 결정 · 골격으로 만드는 수동 스킬 셋 | 직접 적는다 |
+
+```yaml
+packs: [lynx, web, supabase, project-design]     # 앱은 Lynx, 랜딩은 웹
+```
+
+**아무것도 고르지 않으면 코어만 놓인다** — 코어 역할 여덟과 흐름 셋. 접근성 점검 단계도,
+디자인 스킬도, 서비스 도구도 없다.
+
+`npm run init`이 저장소의 `package.json`들을 보고 제안한다. 새 프로파일이면 찾은 팩을
+적어 주고, 이미 있는 프로파일이면 무엇을 적으면 되는지만 알린다.
+
+| | |
+|---|---|
+| `packs`를 적었다 | 적은 팩의 스킬 · 도구 · 테스트 계층을 받는다. 다른 팩의 스킬 파일은 놓이지 않는다 |
+| `packs: []` | 코어만 쓴다 |
+| 안 적었다 | 위와 같이 생성되고, 생성기가 있는 팩을 알린다 |
+| 목록에 없는 이름 | 생성이 실패한다 — 조용히 지나가면 그 팩의 규칙이 빠진 채 정상처럼 생성된다 |
+
+테스트 계층은 고른 팩 가운데 **하나만** 그 계층을 적었을 때 제안받는다. 팩 둘이 같은
+계층을 적었으면 러너를 합칠 수 없으므로 저장소가 `testing.layers`에 정한다. 팩이 적지
+않은 계층도 저장소가 정한다 — 팩은 자기가 아는 것만 적는다.
+
 ## 계층별 라이브러리 우선순위
 
-domain 프로파일은 기본 테스트 스택을 제공하고 repository 프로파일은 필요한 계층을
-대체할 수 있다. 대체는 계층 내부 merge가 아니다. 예를 들어 repository가 `ui`를
+저장소가 고른 팩이 테스트 계층을 제안하고 repository 프로파일은
+필요한 계층을 대체할 수 있다. 대체는 계층 내부 merge가 아니다. 예를 들어 repository가 `ui`를
 선언하면 domain의 UI `libraries`와 `filePatterns`는 함께 사라지고 repository의 `ui`
 객체 전체가 사용된다. 서로 다른 러너·패턴이 섞이는 것을 막기 위해서다.
 
 repository가 계층을 선언하면 같은 이름의 `commands.test.<layer>`도 반드시 선언한다.
+
+계층은 **도구나 파일로** 갈려야 한다. 두 계층의 `libraries`가 다르면 된다. 러너 하나로 여러
+계층을 돌려 `libraries`가 같으면, 두 계층 모두 `filePatterns`를 적고 같은 패턴을 함께 적지
+않는다 (ADR-0061).
 필요한 의존성이나 명령이 없으면 자동 설치하지 않는다.
 네 계층을 모두 선언한 예시는
 [`examples/consumer-repo/.agent-harness/profile.yaml`](../examples/consumer-repo/.agent-harness/profile.yaml)에 있다.

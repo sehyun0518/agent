@@ -2,7 +2,7 @@
 description: 통합 경계와 사용자 여정을 건드리지 않는 변경을 unit → ui 두 계층의 red-green으로 끝낸다. 요구사항 단계가 없고 integration · e2e 단계가 없다. 계약 고정에서 두 계층이 해당 없음으로 판정되지 않으면 이 흐름을 쓰지 않고 change로 옮긴다 (ADR-0045).
 ---
 
-`workflows/change-light.yaml`를 읽고 그 순서대로 진행한다. 단계 19개다.
+`workflows/change-light.yaml`를 읽고 그 순서대로 진행한다. 단계 20개다.
 
 각 step의 `expect`·`expectAnyOf`가 전이 조건이고, `gate`가 가리키는
 `workflows/gates/*.md`가 무엇을 봐야 하는지 정한다. 계층은 전부 필수다 —
@@ -11,12 +11,12 @@ description: 통합 경계와 사용자 여정을 건드리지 않는 변경을 
 
 순서를 여기 옮겨 적지 않는다. 워크플로 파일이 단일 출처다.
 
-**워크플로 파일에 없는 단계가 2개 더 있다.**
+**워크플로 파일에 없는 단계가 1개 더 있다.**
 
-- `profiles/frontend/profile.yaml`의 `workflowExtensions` — `design` · `accessibility`
+- `packs/packs.yaml`의 팩이 `workflowExtensions`로 끼운다 — `accessibility`
 
-삽입 지점은 프로파일이 소유하므로 그 파일에서 읽는다. 워크플로 파일만 따르면
-도메인 단계가 통째로 빠지고, 아무것도 그것을 지적하지 않는다.
+삽입 지점은 팩이 소유하므로 그 파일에서 읽는다. 워크플로 파일만 따르면
+팩이 끼운 단계가 통째로 빠지고, 아무것도 그것을 지적하지 않는다.
 
 **자동이 아닌 것.** 이 저장소에는 워크플로 실행 엔진도 증거 저장소도 없다
 (ADR-0002). 단계 호출과 증거 기록은 사람 또는 메인 에이전트가 한다. 게이트가

@@ -44,7 +44,8 @@ Capability manifest의 `requires`·`produces`·`evidence[].kind`에 쓰이는 �
 | `implementation.completed` | 구현이 끝나고 변경 파일이 확정됨 | `implementation` |
 | `implementation.<phase>.completed` | 계층 구현 단계가 완료됨 (`logic-scaffold`·`logic`·`ui-scaffold`·`ui`·`integration`·`e2e`) | `implementation#<phase>` |
 | `documentation.completed` | 문서 갱신이 끝나고 변경 파일이 확정됨 | `documentation` |
-| `review.completed` | 최종 판정이 내려짐 (통과 여부는 verdict가 담음) | `review` |
+| `test.final.completed` | 최종 검증이 실행됨 | `test-execution#final` |
+| `review.completed` | 최종 판정이 내려짐 (통과 여부는 `review-verdict` 증거가 담음) | `review` |
 
 `test.*.completed`는 "실행됐다"만 뜻한다. 통과/실패는 증거의 `status`가 담고, 그 판정은
 워크플로의 전이 조건이 본다. 실행 사실과 판정 결과를 한 토큰에 섞으면 "돌렸는데 실패"와
@@ -86,6 +87,7 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | 토큰 | 담는 것 | 허용 status |
 |---|---|---|
 | `completeness-check` | 완결성 게이트 판정 (어느 슬롯이 왜 미달인지 포함) | `passed` · `failed` |
+| `inference-confirmation` | 에이전트가 묻지 않고 채운 항목을 사용자가 확인했는가. 미확인을 뜻하는 값이 없다 — 남아 있으면 이 증거를 남길 수 없다 (ADR-0048) | `none` · `confirmed` |
 | `changed-files` | 이 단계가 만든/고친 파일 목록 | `recorded` |
 | `contract-diff` | 계약이 이전 고정본에서 어떻게 달라졌는지 | `recorded` · `violated` |
 | `contract-deviation` | 하류가 계약의 모호·모순을 만나 내린 잠정 선택과 그 근거 | `recorded` |
@@ -96,15 +98,20 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | `test.<layer>.red-proof` | 해당 계층 실패가 예상한 단언 때문임을 보이는 근거 | `confirmed` · `rejected` · `moot`(integration·e2e만) |
 | `test.integration.manual-result` | 러너 대신 문서화된 수동 절차로 검증한 결과 | `passed` · `failed` |
 | `test.e2e.manual-result` | 러너 대신 문서화된 수동 절차로 검증한 결과 | `passed` · `failed` |
+| `test.e2e.human-check` | 러너가 있는 계층에서 러너가 판정하지 못해 사람이 확인한 잔여분 | `passed` · `failed` · `pending` |
 | `test.<layer>.applicability` | 이 변경에 그 계층이 해당되는지, 아니면 왜 아닌지 | `applicable` · `not-applicable` |
 | `documentation-impact` | 이 변경이 어떤 문서에 영향을 주는지, 없다면 왜 없는지 | `required` · `not-applicable` |
+| `test.final.result` | 판정 직전 트리에서 러너가 있는 계층을 전부 다시 돌린 결과 | `passed` · `failed` · `errored` |
 | `review-findings` | 지적 목록 + 우선순위 + 소유자 | `recorded` |
+| `review-verdict` | 최종 판정과 판정한 트리 | `passed` · `failed` |
 | `policy-decision` | 정책 판정 기록 (허용/거부 + 근거 정책 id) | `allowed` · `denied` |
 | `approval-record` | 파괴적 작업에 대한 사람의 승인 기록 | `granted` · `refused` |
 
 `moot`는 **red가 애초에 존재하지 않았던** 경우다 — 그 계층이 검증하려는 것을 선행 계층이
 이미 만들어놔서 첫 실행부터 전부 통과한다. 실패가 0건이므로 `confirmed`도 `rejected`도
-사실과 어긋난다. 생략과도 다르다 — 테스트는 작성됐고 실행됐고 통과했다.
+사실과 어긋난다. 생략과도 다르다 — 테스트는 작성됐고 실행됐고 통과했다. 이때 구현과
+green 단계는 넘어가고, red 단계가 같은 실행의 결과를 `test.<layer>.result`로 함께 남긴다
+(ADR-0056).
 
 **`unit`·`ui`에는 `moot`가 없다.** 두 계층에는 앞에 스캐폴드 단계가 있고, 스캐폴드가 동작을
 의도적으로 비우므로 red가 반드시 관찰된다. `integration`·`e2e`는 비울 스캐폴드가 없고 선행
@@ -123,6 +130,10 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 `manual-result`는 생략이 **아니다.** 검증은 했고 러너를 쓰지 않았을 뿐이라 승인이 필요
 없다. 승인은 "검증을 포기한다"에 붙는 것이지 "다른 방법으로 검증했다"에 붙는 것이 아니다.
 성립 조건은 `workflows/gates/require-test-evidence.md`가 정한다 (ADR-0013).
+
+`human-check`는 `manual-result`와 다르다. 러너가 **있는** 계층에서 러너가 판정하지 못하는
+잔여분이고, 계층의 완료 조건이 아니며 전이를 막지 않는다. `pending`은 판정 레이어가 후속
+항목으로 싣는다 (ADR-0041).
 
 `integration`·`e2e`에만 있는 이유는 그 둘만 러너가 저장소 밖 환경(에뮬레이터·기기·실
 서버)을 요구할 수 있기 때문이다. `unit`·`ui`는 같은 프로세스 안에서 도므로 "러너를 둘 수
@@ -144,18 +155,18 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 ## 4. 프로파일 확장 예시
 
 ```yaml
-# profiles/frontend/profile.yaml → namespace: frontend
-frontend:design.tokens-frozen      # 디자인 토큰 고정 신호
+# packs/packs.yaml → namespace: frontend
+frontend:a11y.audited              # 접근성 점검 완료 신호
 frontend:a11y.axe-result           # axe 실행 결과 증거
 frontend:visual.snapshot-result    # 비주얼 스냅샷 증거
 ```
 
-이 토큰들은 코어 표에 등록하지 않는다. 프론트엔드 프로파일을 떼어내면 함께 사라진다.
+이 토큰들은 코어 표에 등록하지 않는다. 그 토큰을 내는 팩을 고르지 않으면 함께 사라진다.
 
 **도메인 단계의 생략 어휘는 여기 온다.** 코어 계층은 `specification`이 해당 여부를
-판정하지만, **`specification`은 `state-data`를 모른다** — 도메인 단계의 해당 여부를
-판정할 코어 증거가 없다. 그래서 프로파일이 끼운 단계는 자기 네임스페이스에 생략 어휘를
-만든다 — `frontend:state.skip-justification`처럼. 코어에 두면 코어가 도메인 축을 알기
+판정하지만, **`specification`은 팩이 끼운 단계를 모른다** — 도메인 단계의 해당 여부를
+판정할 코어 증거가 없다. 그래서 팩이 끼운 단계는 자기 네임스페이스에 생략 어휘를
+만든다 — `<네임스페이스>:<단계>.skip-justification` 모양이다. 코어에 두면 코어가 도메인 축을 알기
 시작한다 (ADR-0017 · ADR-0038).
 
 ## 5. 증거 레코드 형식
@@ -186,6 +197,7 @@ evidence:
   `unit-red`와 `unit-green` 둘 다이고, `change`·`bugfix`에서 여덟 곳이 그렇다. 게이트의
   `expect.from`이 찾는 것은 `step`이다 (ADR-0033).
 - `status`는 워크플로 전이 조건이 대조하는 값이다. 상태 머신이 아니라 이 값이 전이를 결정한다.
+- 레코드는 `npm run record`로 적는다. 이 형식에 맞지 않으면 적지 않는다 (ADR-0052).
 - `artifact`는 코어 증거에서 **필수**다. capability manifest가 `artifactRequired: true`로
   선언하고 `npm run validate`가 대조한다. `status`와 `summary` 한 줄만 남는 증거는 세션과
   함께 사라지고, 다음 세션은 그것을 봤다고 착각한 채 게이트를 통과시킨다.

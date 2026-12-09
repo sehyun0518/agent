@@ -112,10 +112,37 @@ variants:
       - kind: test.e2e.manual-result
         required: false
         artifactRequired: true
+      # 러너가 있는 저장소에서 러너가 판정하지 못하는 잔여분(화면 낭독 청취·실기기 결제 등)을
+      # 사람이 확인한 결과. 이 계층의 완료 조건이 아니고 전이를 막지 않는다 — `pending`으로
+      # 남으면 판정 레이어가 후속 항목으로 싣는다 (ADR-0041).
+      - kind: test.e2e.human-check
+        required: false
+        artifactRequired: true
     completion:
       # 러너 결과이거나 수동 검증 결과이거나. 둘 중 하나면 이 계층은 검증된 것이다.
       requiresEvidence:
         - [test.e2e.result, test.e2e.manual-result]
+
+  # 계층마다 green은 그 계층을 구현한 직후에 난다. 뒤 계층의 구현이 앞 계층을 깨도
+  # 앞 계층의 증거는 passed인 채 남고, 판정 레이어는 그것을 읽는다. 마지막 구현과
+  # 문서 갱신이 끝난 트리에서 러너가 있는 계층을 전부 다시 돈다 (ADR-0043).
+  final:
+    title: 최종 검증
+    description: >-
+      판정 직전의 트리에서 러너가 있는 계층의 명령을 전부 다시 돌린다. 새 테스트를
+      쓰지 않고 red를 확인하지 않는다 — 이미 green이었던 것이 여전히 green인지만 본다.
+    # 자기 명령이 없다. 형제 변형의 명령을 전부 다시 돌린다 — 단계 안내가 그 목록을 낸다.
+    rerunsLayerCommands: true
+    requires: [test.unit.completed]
+    produces:
+      - test.final.completed
+    evidence:
+      - kind: test.final.result
+        required: true
+        artifactRequired: true
+    completion:
+      requiresEvidence:
+        - test.final.result
 
 failure:
   transient:

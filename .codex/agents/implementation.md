@@ -3,17 +3,18 @@ name: implementation
 source: capabilities/implementation/agents/implementation.md
 capability: implementation
 skills:
+  - data-layer
+  - react-best-practice
+  - react-native-skills
   - lynx-api-docs
   - lynx-typescript
   - rspeedy-bundle-size
-  - react-best-practice
-  - react-native-skills
   - reactlynx-best-practices
   - vanilla-lynx
 mcpServers:
-  - playwright
   - supabase
   - posthog
+  - playwright
 ---
 
 # implementation (Codex 래퍼)

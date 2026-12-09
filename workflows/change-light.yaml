@@ -136,24 +136,36 @@ steps:
       - conditions: [{ evidence: documentation-impact, status: not-applicable, from: specification }]
     produces: [documentation.changeset, documentation.completed]
 
+  # 최종 검증 — 계층별 green은 그 계층 직후의 트리에서 났다. 판정이 읽을 트리에서
+  # 러너가 있는 계층을 전부 다시 돈다 (ADR-0043). 가벼운 흐름에서도 빼지 않는다 —
+  # 두 계층뿐이라 값이 싸고, 판정이 기댈 수 있는 유일한 "지금 트리"의 증거다.
+  - id: final-verification
+    capability: test-execution
+    variant: final
+    trigger: automatic
+    dependsOn: [documentation]
+    expectAnyOf:
+      - conditions: [{ evidence: changed-files, status: recorded, from: documentation }]
+      - conditions: [{ evidence: documentation-impact, status: not-applicable, from: specification }]
+    produces: [test.final.completed]
+
   # integration · e2e의 해당 없음 판정이 전이 조건이다. 둘 중 하나라도 해당 있음이면
   # 이 흐름에는 그 계층을 돌릴 단계가 없으므로 판정으로 갈 수 없다 — change로 옮긴다.
+  #
+  # 그 판정에는 사람의 승인이 붙어야 한다 (게이트 require-test-evidence · ADR-0066).
+  # 이 흐름은 두 계층을 **언제나** 건너뛰므로 승인을 전이 조건에 적는다 — change에서는
+  # 넘어가는 단계의 안내가 알리지만 여기에는 그 단계가 없다.
   - id: review
     capability: review
     gate: [require-test-evidence, require-documentation-evidence]
     trigger: automatic
-    dependsOn: [documentation]
-    expectAnyOf:
-      - conditions:
-          - { evidence: test.unit.result, status: passed, from: unit-green }
-          - { evidence: test.integration.applicability, status: not-applicable, from: specification }
-          - { evidence: test.e2e.applicability, status: not-applicable, from: specification }
-          - { evidence: changed-files, status: recorded, from: documentation }
-      - conditions:
-          - { evidence: test.unit.result, status: passed, from: unit-green }
-          - { evidence: test.integration.applicability, status: not-applicable, from: specification }
-          - { evidence: test.e2e.applicability, status: not-applicable, from: specification }
-          - { evidence: documentation-impact, status: not-applicable, from: specification }
+    dependsOn: [final-verification]
+    expect:
+      - { evidence: test.unit.result, status: passed, from: unit-green }
+      - { evidence: test.final.result, status: passed, from: final-verification }
+      - { evidence: test.integration.applicability, status: not-applicable, from: specification }
+      - { evidence: test.e2e.applicability, status: not-applicable, from: specification }
+      - { evidence: approval-record, status: granted, from: specification }
     produces: [review.verdict, review.completed]
 
   # Git 작업은 전부 수동이며 서로 연쇄하지 않는다.
@@ -161,5 +173,20 @@ steps:
   - { id: commit, capability: git-operations, variant: commit, trigger: manual, produces: [git.commit-ref] }
   - { id: push, capability: git-operations, variant: push, trigger: manual, produces: [git.push-ref] }
   - { id: pr-preview, capability: git-operations, variant: pr-preview, trigger: manual, produces: [git.pr-preview] }
-  - { id: pr-create, capability: git-operations, variant: pr-create, trigger: manual, produces: [git.pr-ref] }
-  - { id: pr-update, capability: git-operations, variant: pr-update, trigger: manual, produces: [git.pr-ref] }
+  - id: pr-create
+    capability: git-operations
+    variant: pr-create
+    trigger: manual
+    dependsOn: [review]
+    # 실패 판정인 채 PR이 나가지 않게 한다 (ADR-0043).
+    expect:
+      - { evidence: review-verdict, status: passed, from: review }
+    produces: [git.pr-ref]
+  - id: pr-update
+    capability: git-operations
+    variant: pr-update
+    trigger: manual
+    dependsOn: [review]
+    expect:
+      - { evidence: review-verdict, status: passed, from: review }
+    produces: [git.pr-ref]

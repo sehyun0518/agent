@@ -8,6 +8,7 @@ skills:
   - patterns-children-render-props
   - patterns-explicit-variants
   - react19-no-forwardref
+  - visual-check
 ---
 
 # spec (Codex 래퍼)

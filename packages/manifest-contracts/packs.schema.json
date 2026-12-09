@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-harness/schemas/packs.schema.json",
+  "title": "Pack catalog",
+  "description": "팩 목록 (packs/packs.yaml). 하네스에 하나다. 저장소가 고르는 것(packs)과 어느 저장소에나 붙는 것(base)을 담는다. 소비 저장소가 자기 프로파일의 packs로 고른 것과 그것이 requires로 기대는 것만 주입된다 (ADR-0051 · ADR-0058 · ADR-0059).",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "namespace",
+    "packs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "packs": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "detect": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dependencies"
+            ],
+            "description": "초기 설정이 이 팩을 제안하는 근거. 저장소의 package.json 어디에든 이 가운데 하나가 있으면 제안한다. 제안일 뿐 자동으로 주입하지 않는다.",
+            "properties": {
+              "dependencies": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          "skills": {
+            "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/skills",
+            "description": "이 팩이 내는 스킬. 팩을 고른 저장소에만 놓인다."
+          },
+          "bindings": {
+            "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/bindings",
+            "description": "이 팩이 주입하는 것. 프로파일의 bindings와 같은 모양이다."
+          },
+          "agents": {
+            "type": "array",
+            "description": "프로파일 역할이나 따로 도는 스킬(run을 단 스킬)에 이 팩이 더하는 도구. id는 역할 id 또는 그 스킬 id.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "id"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "tools": {
+                  "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/agents/items/properties/tools"
+                },
+                "mcpServers": {
+                  "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/agents/items/properties/mcpServers"
+                }
+              }
+            }
+          },
+          "testing": {
+            "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/testing"
+          },
+          "requires": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*$"
+            },
+            "description": "이 팩을 고르면 함께 오는 팩. 저장소는 적지 않아도 된다 (ADR-0058)."
+          },
+          "roster": {
+            "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/roster",
+            "description": "이 팩이 더하는 작업 단위 → 실행자. 프로파일의 같은 필드와 모양이 같다 (ADR-0058)."
+          },
+          "routing": {
+            "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/routing",
+            "description": "이 팩이 더하는 지적 → 소유자. 프로파일의 같은 필드와 모양이 같다 (ADR-0058)."
+          },
+          "workflowExtensions": {
+            "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/workflowExtensions",
+            "description": "이 팩이 워크플로에 끼우는 단계. 프로파일의 같은 필드와 모양이 같다 (ADR-0058)."
+          },
+          "knowledge": {
+            "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/knowledge",
+            "description": "이 팩이 가리키는 지식 문서. 프로파일의 같은 필드와 모양이 같다 (ADR-0058)."
+          }
+        }
+      }
+    },
+    "namespace": {
+      "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/namespace",
+      "description": "팩이 내는 스킬과 확장 토큰의 접두사."
+    },
+    "base": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "팩을 하나도 고르지 않아도 놓이는 것. 코어 Capability의 배정표 · 지적 연결표, 지식 문서, Git 정책 (ADR-0059).",
+      "properties": {
+        "roster": {
+          "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/roster"
+        },
+        "routing": {
+          "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/routing"
+        },
+        "knowledge": {
+          "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/knowledge"
+        },
+        "git": {
+          "$ref": "https://agent-harness/schemas/profile.schema.json#/properties/git"
+        }
+      }
+    }
+  }
+}
