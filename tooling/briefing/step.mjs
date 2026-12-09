@@ -33,7 +33,9 @@ export function parseGateHeader(markdown) {
   const text = markdown ?? ''
   const head = text.split('\n## ')[0]
   const blocking = /^- blocking:\s*예/m.test(head)
-  const consumesLine = head.match(/^- 소비 증거:\s*([\s\S]*?)(?=\n- |\n\n|$)/m)?.[1] ?? ''
+  // 목록이 여러 줄에 걸친다. `m` 플래그 아래 `$`는 첫 줄 끝에서도 맞아서 첫 줄만 읽고
+  // 있었다 — 판정 단계의 안내에 `test.final.result`가 빠져 나왔다. 글의 끝만 끝으로 본다.
+  const consumesLine = head.match(/^- 소비 증거:\s*([\s\S]*?)(?=\n- |\n\n|(?![\s\S]))/m)?.[1] ?? ''
   const consumes = [...consumesLine.matchAll(/`([^`]+)`/g)].map((m) => m[1])
   return { blocking, consumes }
 }
@@ -243,6 +245,8 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
       id: a.id,
       background: !!a.background,
       isolation: a.isolation ?? 'none',
+      // 도구를 하나도 주지 않은 역할. 파일을 쓰지 못한다.
+      ...(Array.isArray(a.tools) && a.tools.length === 0 ? { toolless: true } : {}),
     })),
     trigger: step.trigger ?? null,
     // 명령을 돌리는 것이 일인 단계인데 명령이 안 나왔다. capability에서 키를 찾고
@@ -413,6 +417,10 @@ export function renderStepBriefing(b) {
     for (const agent of b.agents) {
       const flags = [agent.background && 'background', `isolation: ${agent.isolation}`].filter(Boolean)
       out.push(`      agent: ${agent.id}  (${flags.join(' · ')})`)
+      // 도구 없는 역할에게 원본 파일을 쓰라고 하면 헛돈다 — 두 번의 실행에서 두 번씩 그랬다.
+      if (agent.toolless && b.evidence.some((e) => e?.artifactRequired)) {
+        out.push('             도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다')
+      }
     }
   }
   if (b.trigger) out.push(`실행  ${b.trigger}${b.skippable ? ' · 생략 가능 (사유를 증거로)' : ''}`)
