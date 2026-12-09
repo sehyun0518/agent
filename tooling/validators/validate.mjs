@@ -31,6 +31,7 @@ import {
   findUnproducedVerdicts,
 } from './layer-applicability.mjs'
 import { findMissingScaffolds } from './workflow-scaffold.mjs'
+import { findVendorNames } from './vendor-names.mjs'
 import { findUnisolatedBackgroundAgents, findIsolatedRolesFeedingLaterSteps } from './background-isolation.mjs'
 import { toolRequirement, writesFilesystem } from './tools.mjs'
 import { runSkills, findReaderWriteTools, findManualInserts } from '../generators/executors.mjs'
@@ -1312,6 +1313,19 @@ for (const { capability, agent } of findUnisolatedBackgroundAgents(CAPABILITIES)
     `역할 '${agent}'이 background: true인데 isolation이 없다. 쓰기 도구를 가진 역할이 ` +
       `부른 쪽과 같은 작업 트리에서 동시에 돈다 — isolation: worktree를 선언하라. (ADR-0028)`,
   )
+}
+
+// 리뷰 봇의 상표명은 저장소에 남기지 않는다. 하네스는 특정 벤더의 것이 아니고,
+// 이름은 낡는다 — 열여섯 곳에 들어와 있었다 (#108).
+const NAME_SOURCES = [
+  ...walk(join(ROOT, 'docs'), (p) => p.endsWith('.md')),
+  ...walk(join(ROOT, 'tooling'), (p) => p.endsWith('.mjs')),
+  join(ROOT, 'README.md'),
+].filter(existsSync)
+for (const { path, name, line } of findVendorNames(
+  NAME_SOURCES.map((p) => ({ path: relative(ROOT, p), text: readFileSync(p, 'utf8') })),
+)) {
+  fail(join(ROOT, path), `${line}행에 '${name}'이 있다. 리뷰 봇의 상표명을 적지 않는다 — 붙는 봇은 저장소마다 다르다.`)
 }
 
 // 격리된 역할의 산출은 다음 단계에 닿지 않는다. 흐름에는 커밋이 붙지 않는다.
