@@ -2187,8 +2187,37 @@ test('렌더가 선언에 없는 것을 지어내지 않는다', () => {
   const text = renderStepBriefing(b)
   assert.match(text, /단계  spec   \(change 1\/2\)/)
   assert.doesNotMatch(text, /요구 토큰/)
+  assert.doesNotMatch(text, /^팩이 끼운 단계$/m)
   assert.doesNotMatch(text, /프로파일 삽입/)
   assert.match(text, /자동 아님/)
+})
+
+// 계약 C1: 앵커 단계의 안내가 끼운 단계를 「팩이 끼운 단계」 제목 아래 보여 준다.
+test('끼운 단계가 있으면 절 제목이 「팩이 끼운 단계」다', () => {
+  const 프로파일 = [{
+    id: 'frontend',
+    workflowExtensions: [
+      { workflow: '*', insert: [{ id: 'accessibility', anchorCapability: 'implementation', runner: 'audit' }] },
+    ],
+  }]
+  const text = renderStepBriefing(
+    buildStepBriefing({ workflow: 워크플로, stepId: 'logic', capabilities: 역량, profiles: 프로파일 }),
+  )
+  assert.match(text, /^팩이 끼운 단계$/m)
+  const lines = text.split('\n')
+  const at = lines.findIndex((l) => l === '팩이 끼운 단계')
+  assert.ok(at > 0)
+  assert.equal(lines[at - 1], '')
+  assert.match(lines[at + 1], /accessibility/)
+  assert.doesNotMatch(text, /프로파일 삽입/)
+})
+
+// 계약 C2
+test('/step 명령의 설명이 「팩이 끼운 단계」를 쓴다', () => {
+  const step = TOOL_COMMANDS.find((c) => c.name === 'step')
+  assert.ok(step)
+  assert.ok(step.description.includes('팩이 끼운 단계'))
+  assert.ok(!step.description.includes('프로파일 삽입'))
 })
 
 // expectAnyOf는 {conditions} 묶음의 배열이다 — 바깥이 OR, 안이 AND

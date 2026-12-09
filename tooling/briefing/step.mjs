@@ -38,7 +38,7 @@ export function parseGateHeader(markdown) {
 }
 
 /**
- * 이 단계에 걸리는 프로파일 삽입.
+ * 이 단계에 걸리는, 팩이 끼운 단계.
  *
  * 붙는지 판정하는 규칙은 **여기서 정하지 않는다.** 생성기가 같은 규칙으로 커맨드에
  * 삽입을 적고 있고, 두 곳이 다르면 브리핑과 커맨드가 서로 다른 말을 한다.
@@ -542,7 +542,7 @@ export function renderStepBriefing(b) {
   }
 
   if (b.insertions.length) {
-    out.push('', '프로파일 삽입')
+    out.push('', '팩이 끼운 단계')
     for (const i of b.insertions) {
       out.push(bullet([`${i.id}  (${i.profile} · ${i.mode} · runner: ${i.runner})`]))
       if (i.note) out.push(bullet([`      ${i.note.split('\n')[0]}`]))
