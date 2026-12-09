@@ -1,5 +1,5 @@
 # BEGIN agent-harness MCP
-# 생성물: profiles/ · capabilities/를 고치고 npm run generate를 실행한다.
+# 생성물: packs/ · capabilities/를 고치고 npm run generate를 실행한다.
 [mcp_servers."playwright"]
 command = "npx"
 args = ["-y","@playwright/mcp@latest"]

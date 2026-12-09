@@ -64,6 +64,13 @@ memory: project
 `rejected`면 되돌린다. 테스트가 아직 돌지도 않는 상태이므로 고칠 곳은 테스트 쪽이며,
 어디로 보낼지는 하네스의 routing이 정한다.
 
+### 첫 실행부터 전부 통과하면 (integration · e2e)
+
+red가 관찰되지 않은 것이다. 성립 조건 셋을 만족하면 `test.<layer>.red-proof: moot`로
+남기고(`workflows/gates/require-red-evidence.md`), **같은 실행의 결과를
+`test.<layer>.result: passed`로 함께 남긴다.** 구현과 green 단계는 넘어가므로 이 실행이
+그 계층의 결과다 (ADR-0056). 두 기록의 `artifact`는 같은 실행 출력을 가리킨다.
+
 ## 3. 증거 기록
 
 ```yaml

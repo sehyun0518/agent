@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// capabilities/ + profiles/ + packages/orchestrator/ 를 단일 출처로 플랫폼 미러를 생성한다.
+// capabilities/ + packs/ + packages/orchestrator/ 를 단일 출처로 플랫폼 미러를 생성한다.
 //
 //   node tooling/generators/generate.mjs           미러를 쓴다
 //   node tooling/generators/generate.mjs --check   쓰지 않고 드리프트만 보고한다 (CI 게이트)
@@ -14,6 +14,8 @@ import { fileURLToPath } from 'node:url'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import { renderCodexMcp, mergeCodexMcp } from './mcp.mjs'
 import { renderCodexAgentConfig } from './codex-agent.mjs'
+import { applyPacks, findPackProblems, describePackProblem, chosenPacks, packIds } from '../validators/profile-packs.mjs'
+import { readPackCatalog, baseProfile, packCatalogDir, PACK_CATALOG_DIR, PACK_CATALOG_FILE } from '../validators/pack-catalog.mjs'
 import {
   buildSettings,
   findPermissionMismatches,
@@ -28,6 +30,7 @@ import {
   findUnmanagedFiles,
 } from './consumer-mirror.mjs'
 import {
+  renderInsertionNotice,
   commandsFromCapabilities,
   commandsFromProfile,
   commandsFromWorkflows,
@@ -36,6 +39,7 @@ import {
   toolScript,
   findDuplicateCommands,
 } from './commands.mjs'
+import { collectExecutors, withForkFrontmatter } from './executors.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const CHECK_ONLY = process.argv.includes('--check')
@@ -59,6 +63,27 @@ if (INTO && !statSync(INTO).isDirectory()) {
   console.error(`--into ${process.argv[intoFlag + 1]} 은 디렉터리가 아니다.`)
   process.exit(2)
 }
+
+// 소비 저장소의 프로파일. 팩을 고르는 자리다 (ADR-0051). 없거나 깨졌으면 팩 없이 낸다 —
+// 프로파일 자체의 검증은 이 명령의 일이 아니다.
+const MANIFEST_DIR_PROFILE = '.agent-harness/profile.yaml'
+const CATALOG_LABEL = `${PACK_CATALOG_DIR}/${PACK_CATALOG_FILE}`
+function readConsumerProfile() {
+  if (!INTO) return null
+  const path = join(INTO, MANIFEST_DIR_PROFILE)
+  if (!existsSync(path)) return null
+  try {
+    const doc = parseYaml(readFileSync(path, 'utf8'))
+    return doc !== null && typeof doc === 'object' && !Array.isArray(doc) ? doc : null
+  } catch {
+    return null
+  }
+}
+const CONSUMER_PROFILE = readConsumerProfile()
+// 소비 저장소로 낼 때는 그 저장소가 고른 팩만 더한다. 하네스 자신의 생성물은 목록 전체를
+// 담는다 — 목록에 있는 것이 생성까지 되는지 여기서 확인된다.
+const CONSUMER_PACKS = chosenPacks(CONSUMER_PROFILE ? [CONSUMER_PROFILE] : [])
+const PACKS = INTO ? (CONSUMER_PACKS ?? []) : 'all'
 
 /**
  * 쓰려는 디렉터리가 정말 소비 저장소 안인지.
@@ -138,6 +163,7 @@ function collectSources() {
   const skills = new Map() // name → 소스 디렉터리
   const capabilities = []
   const profiles = []
+  const catalogs = []
   const workflows = []
 
   for (const id of listDirs(join(ROOT, 'capabilities'))) {
@@ -183,15 +209,17 @@ function collectSources() {
     })
   }
 
-  for (const id of listDirs(join(ROOT, 'profiles'))) {
-    const dir = join(ROOT, 'profiles', id)
-    const profilePath = join(dir, 'profile.yaml')
-    if (!existsSync(profilePath)) continue
-    const profile = parseYaml(readFileSync(profilePath, 'utf8'))
-    if (!isDocument(profile)) {
-      errors.push(`profiles/${id}/profile.yaml: 파싱 결과가 객체가 아니다. 빈 파일이거나 문법이 깨졌다.`)
-      continue
-    }
+  // 하네스 쪽 선언은 팩 목록 하나다. 그 `base`에 고른 팩을 더한다 (ADR-0059).
+  const catalog = readPackCatalog(ROOT)
+  const rawProfile = baseProfile(catalog)
+  if (existsSync(join(packCatalogDir(ROOT), PACK_CATALOG_FILE)) && !rawProfile) {
+    errors.push(`${CATALOG_LABEL}: 읽지 못했다. 문법이 깨졌거나 namespace가 없다.`)
+  }
+  for (const base of rawProfile ? [rawProfile] : []) {
+    const id = base.id
+    const dir = packCatalogDir(ROOT)
+    catalogs.push({ profile: base, catalog })
+    const profile = applyPacks(base, catalog, PACKS)
     profiles.push(profile)
 
     for (const agent of profile.agents ?? []) {
@@ -208,7 +236,7 @@ function collectSources() {
     for (const skill of profile.skills ?? []) {
       const path = join(dir, skill.path)
       if (!existsSync(path) || !statSync(path).isDirectory() || !existsSync(join(path, 'SKILL.md'))) {
-        errors.push(`profiles/${id}: 스킬 "${skill.id}"는 SKILL.md를 가진 디렉터리여야 한다.`)
+        errors.push(`${CATALOG_LABEL}: 스킬 "${skill.id}"는 SKILL.md를 가진 디렉터리여야 한다.`)
         continue
       }
       skills.set(skill.id, path)
@@ -218,7 +246,7 @@ function collectSources() {
     for (const binding of profile.bindings ?? []) {
       const targets = agents.filter((a) => a.owner === `capability:${binding.capability}`)
       if (targets.length === 0) {
-        errors.push(`profiles/${id}: 바인딩 대상 capability "${binding.capability}"를 찾을 수 없다.`)
+        errors.push(`${CATALOG_LABEL}: 바인딩 대상 capability "${binding.capability}"를 찾을 수 없다.`)
         continue
       }
       for (const target of targets) {
@@ -228,6 +256,20 @@ function collectSources() {
         if (binding.mcpServers?.length) target.mcpServers = [...(target.mcpServers ?? []), ...binding.mcpServers]
       }
     }
+  }
+
+  // 저장소가 적은 팩이 목록에 없으면 그 팩의 규칙이 빠진 생성물이 정상처럼 나온다.
+  // 조용히 내지 않는다.
+  for (const problem of findPackProblems({ catalogs, profiles: CONSUMER_PROFILE ? [CONSUMER_PROFILE] : [] })) {
+    if (problem.problem === 'unknown-pack') errors.push(`${MANIFEST_DIR_PROFILE}: ${describePackProblem(problem)}`)
+  }
+  // 안 적은 것과 하나도 안 쓰는 것은 다르다. 안 적었으면 무엇이 있는지 알린다.
+  const available = catalogs.flatMap(({ catalog }) => packIds(catalog))
+  if (INTO && CONSUMER_PACKS === null && available.length > 0) {
+    console.log(
+      `알림: ${MANIFEST_DIR_PROFILE}에 packs가 없다. 실행 환경별 규칙 팩 없이 낸다. ` +
+        `있는 팩: ${available.join(' · ')} — npm run init이 의존성을 보고 제안한다 (ADR-0051).`,
+    )
   }
 
   for (const path of listFiles(join(ROOT, 'workflows'))) {
@@ -303,7 +345,7 @@ function sourcePathOf(agent) {
 
 function ownerLabel(agent) {
   if (agent.owner === 'orchestrator') return '조정자 (Capability 아님)'
-  if (agent.profile) return `프로파일 \`${agent.profile}\``
+  if (agent.profile) return `팩 목록(\`${CATALOG_LABEL}\`)`
   return `Capability \`${agent.capability}\``
 }
 
@@ -313,33 +355,6 @@ function ownerLabel(agent) {
  * 수동 실행 대상의 진입점. 본문은 얇은 래퍼다 — 절차를 여기 요약하면 소스가 바뀔 때
  * 함께 안 바뀌어 조용히 틀린 문서가 된다(ADR-0006).
  */
-/**
- * 워크플로 파일에 없는 단계가 있다는 사실을 알린다.
- *
- * 삽입 지점은 프로파일이 소유하므로 여기에 옮겨 적지 않는다. 무엇이 붙는지와 어디를
- * 읽어야 하는지까지만 낸다 — 그것이 없으면 워크플로 파일을 충실히 따를수록 도메인
- * 단계가 조용히 빠진다 (#52).
- */
-function renderInsertions(insertions) {
-  if (!insertions || insertions.length === 0) return ''
-  const byProfile = new Map()
-  for (const { profile, id } of insertions) {
-    if (!byProfile.has(profile)) byProfile.set(profile, [])
-    byProfile.get(profile).push(id)
-  }
-  const lines = [...byProfile].map(
-    ([profile, ids]) =>
-      `- \`profiles/${profile}/profile.yaml\`의 \`workflowExtensions\` — ` +
-      ids.map((id) => `\`${id}\``).join(' · '),
-  )
-  return (
-    `**워크플로 파일에 없는 단계가 ${insertions.length}개 더 있다.**\n\n` +
-    `${lines.join('\n')}\n\n` +
-    `삽입 지점은 프로파일이 소유하므로 그 파일에서 읽는다. 워크플로 파일만 따르면\n` +
-    `도메인 단계가 통째로 빠지고, 아무것도 그것을 지적하지 않는다.\n\n`
-  )
-}
-
 const HARNESS_PATH = harnessPathFrom(INTO, ROOT, relative)
 
 function renderCommand(command) {
@@ -356,7 +371,7 @@ function renderCommand(command) {
       `건너뛰는 것이 아니라 계약 고정 단계의 \`test.<layer>.applicability\` 판정이\n` +
       `\`not-applicable\`일 때 넘어간다 (ADR-0038).\n\n` +
       `순서를 여기 옮겨 적지 않는다. 워크플로 파일이 단일 출처다.\n\n` +
-      renderInsertions(command.insertions) +
+      renderInsertionNotice(command.insertions, CATALOG_LABEL) +
       `**자동이 아닌 것.** 이 저장소에는 워크플로 실행 엔진도 증거 저장소도 없다\n` +
       `(ADR-0002). 단계 호출과 증거 기록은 사람 또는 메인 에이전트가 한다. 게이트가\n` +
       `증거를 본다고 돼 있으면 그 증거를 실제로 남겼는지 직접 확인해야 한다.\n\n` +
@@ -382,7 +397,7 @@ function renderCommand(command) {
   const source =
     command.kind === 'variant'
       ? `capabilities/${command.capability}/capability.yaml`
-      : `profiles/*/profile.yaml`
+      : CATALOG_LABEL
 
   return (
     `---\n${stringifyYaml(front, { lineWidth: 0 })}---\n\n` +
@@ -427,8 +442,8 @@ function renderCodexEntry({ capabilities, workflows, profiles }) {
     `## 단일 출처\n\n` +
     `| 영역 | 위치 |\n|---|---|\n` +
     `| 작업 계약 | \`capabilities/<id>/capability.yaml\` |\n` +
-    `| 역할 본문 | \`capabilities/<id>/agents/\` · \`profiles/<id>/agents/\` |\n` +
-    `| 도메인 바인딩 | \`profiles/<id>/profile.yaml\` |\n` +
+    `| 역할 본문 | \`capabilities/<id>/agents/\` |\n` +
+    `| 팩 목록 · 스킬 | \`${CATALOG_LABEL}\` · \`${PACK_CATALOG_DIR}/skills/\` |\n` +
     `| 조정자 | \`packages/orchestrator/\` |\n` +
     `| 워크플로 | \`workflows/\` |\n` +
     `| 정책 | \`policies/\` |\n` +
@@ -471,6 +486,59 @@ function emit(path, content) {
 const permissionTable = JSON.parse(readFileSync(join(ROOT, 'tooling', 'generators', 'permissions.json'), 'utf8'))
 
 const sources = collectSources()
+
+// 따로 도는 스킬. 역할을 선언하지 않고 단계를 돌린다 (ADR-0055).
+const executorTable = JSON.parse(readFileSync(join(ROOT, 'tooling', 'generators', 'executors.json'), 'utf8'))
+const stepRunners = collectExecutors(sources.profiles, executorTable.tiers)
+for (const { problem, skill, detail } of stepRunners.problems) {
+  errors.push(
+    problem === 'unknown-tier'
+      ? `스킬 "${skill}": run.tier "${detail}"는 없는 등급이다. 있는 것: ${Object.keys(executorTable.tiers).join(' · ')}`
+      : problem === 'name-collision'
+        ? `스킬 "${skill}": 실행자 이름 "${detail}"가 도구가 다른 스킬과 겹친다. 도구 이름이 기호만 다르다.`
+        : `스킬 "${skill}": 실행자 "${detail}"를 함께 쓰는 다른 스킬과 mcpServers 정의가 다르다.`,
+  )
+}
+// Claude에서는 실행자가 에이전트다. 본문은 등급이 갖고, 도구와 서버는 스킬이 더한다.
+const executorAgents = stepRunners.executors.map((executor) => ({
+  ...executor,
+  owner: 'executor',
+  capability: null,
+  profile: null,
+  dir: ROOT,
+  skills: [],
+}))
+// Codex에는 따로 도는 스킬이 없다. 스킬마다 그 스킬을 읽고 따르는 서브 에이전트를 낸다.
+const stepAgents = stepRunners.steps.map((step) => {
+  const executor = stepRunners.executors.find((e) => e.id === step.executor)
+  const profile = sources.profiles.find((p) => p.id === step.profile)
+  const skill = (profile?.skills ?? []).find((s) => s.id === step.skill)
+  return {
+    id: step.skill,
+    description: skill?.description ?? executor.description,
+    owner: `profile:${step.profile}`,
+    capability: null,
+    profile: step.profile,
+    dir: packCatalogDir(ROOT),
+    file: `${step.path}/SKILL.md`,
+    tools: executor.tools,
+    readonly: executor.readonly,
+    mcpServers: executor.mcpServers,
+    skills: [],
+  }
+})
+const forkTargets = new Map(stepRunners.steps.map((step) => [step.skill, step]))
+// 같은 플랫폼에 나가는 것끼리 이름이 겹치면 파일을 덮어쓴다. Claude에는 역할과 실행자가,
+// Codex에는 역할과 스킬마다의 서브 에이전트가 나간다.
+for (const generated of [executorAgents, stepAgents]) {
+  const seen = new Set(sources.agents.map((agent) => agent.id))
+  for (const { id } of generated) {
+    if (seen.has(id)) {
+      errors.push(`"${id}": 선언된 역할이나 다른 따로 도는 스킬과 이름이 겹친다. 이름을 바꾼다.`)
+    }
+    seen.add(id)
+  }
+}
 const CAPABILITY_MAP = new Map(sources.capabilities.map((c) => [c.id, c]))
 const { agents, skills } = sources
 
@@ -480,14 +548,34 @@ for (const [platform, config] of Object.entries(platforms)) {
   refuseEscapingOutput(join(OUT_BASE, config.outputDir))
 
   if (platform === 'claude') {
-    for (const agent of agents) emit(out(config.agentDir, `${agent.id}.md`), renderClaudeAgent(agent, config))
+    for (const agent of [...agents, ...executorAgents]) {
+      emit(out(config.agentDir, `${agent.id}.md`), renderClaudeAgent(agent, config))
+    }
     if (config.commandDir) {
       for (const command of sources.commands) {
         emit(out(config.commandDir, `${command.name}.md`), renderCommand(command))
       }
     }
     for (const [name, dir] of skills) {
-      for (const { rel, path } of skillFiles(dir)) emit(out(config.skillDir, name, rel), readFileSync(path, 'utf8'))
+      for (const { rel, path } of skillFiles(dir)) {
+        const text = readFileSync(path, 'utf8')
+        // 따로 도는 스킬은 머리에 실행자를 적는다. 원본은 플랫폼을 모른다.
+        if (rel !== config.skillFile || !forkTargets.has(name)) {
+          emit(out(config.skillDir, name, rel), text)
+          continue
+        }
+        const target = forkTargets.get(name)
+        const forked = withForkFrontmatter(text, target.executor, { manual: target.run.manual === true })
+        if (forked.error) {
+          errors.push(
+            forked.error === 'no-frontmatter'
+              ? `스킬 "${name}": run을 달았는데 SKILL.md에 frontmatter가 없다.`
+              : `스킬 "${name}": SKILL.md가 context · agent · background · disable-model-invocation을 직접 적고 있다. run이 정한다.`,
+          )
+          continue
+        }
+        emit(out(config.skillDir, name, rel), forked.text)
+      }
     }
 
   } else if (platform === 'codex') {
@@ -495,16 +583,17 @@ for (const [platform, config] of Object.entries(platforms)) {
     refuseEscapingOutput(mcpPath)
     try {
       const current = existsSync(mcpPath) ? readFileSync(mcpPath, 'utf8') : ''
-      emit(mcpPath, mergeCodexMcp(current, renderCodexMcp(agents)))
+      emit(mcpPath, mergeCodexMcp(current, renderCodexMcp([...agents, ...stepAgents])))
     } catch (error) {
       errors.push(error.message)
     }
-    const serverNames = [...new Set(agents.flatMap((agent) => (agent.mcpServers ?? []).flatMap(Object.keys)))]
-    for (const agent of agents) {
+    const codexAgents = [...agents, ...stepAgents]
+    const serverNames = [...new Set(codexAgents.flatMap((agent) => (agent.mcpServers ?? []).flatMap(Object.keys)))]
+    for (const agent of codexAgents) {
       emit(out(config.agentDir, `${agent.id}.md`), renderCodexAgent(agent))
       const manifest = agent.capability
         ? `capabilities/${agent.capability}/capability.yaml`
-        : agent.profile ? `profiles/${agent.profile}/profile.yaml` : 'packages/orchestrator/orchestrator.yaml'
+        : agent.profile ? CATALOG_LABEL : 'packages/orchestrator/orchestrator.yaml'
       emit(out(config.agentDir, `${agent.id}.toml`), renderCodexAgentConfig(agent, {
         source: sourcePathOf(agent), manifest, harnessPath: HARNESS_PATH, serverNames,
       }))
@@ -522,7 +611,7 @@ for (const [platform, config] of Object.entries(platforms)) {
         `- \`skills/\` — \`SKILL.md\` 미러. 규칙 팩은 \`rules/\` 하위까지 그대로 옮긴다.\n` +
         `- \`rules/permissions.rules\` — 승인·금지 명령을 Codex 런타임에 투영한 생성 규칙이다.\n\n` +
         `- \`config.toml\` — MCP 서버 설정. 하네스 관리 블록만 생성하며 나머지 설정은 보존한다.\n\n` +
-        `수정은 \`capabilities/\`·\`profiles/\`·\`packages/orchestrator/\`에서 하고\n` +
+        `수정은 \`capabilities/\`·\`${PACK_CATALOG_DIR}/\`·\`packages/orchestrator/\`에서 하고\n` +
         `\`npm run generate\`를 돌린다. CI가 재생성 결과와 커밋 상태를 대조한다.\n`,
     )
   } else {
@@ -625,7 +714,9 @@ if (INTO) {
 } else {
   for (const [platform, config] of Object.entries(platforms)) {
     if (platform.startsWith('$') || !config.enabled) continue
-    for (const sub of [config.agentDir, config.skillDir, 'rules'].filter(Boolean)) {
+    // 커맨드도 본다. 빠져 있어서 수동 역할이 사라진 뒤에도 그 커맨드가 남아 없는 역할을
+    // 부르라고 안내했다 (ADR-0057).
+    for (const sub of [config.agentDir, config.skillDir, config.commandDir, 'rules'].filter(Boolean)) {
       for (const path of listFiles(join(ROOT, config.outputDir, sub))) {
         const rel = toPosix(relative(ROOT, path))
         if (expected.has(rel)) continue

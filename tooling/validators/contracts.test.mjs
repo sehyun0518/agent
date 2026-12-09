@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { parse as parseYaml } from 'yaml'
 import { relative as require_relative } from 'node:path'
-import { resolveTestingLayers, findTestLayerConflicts } from './profile-testing.mjs'
+import { resolveTestingLayers, findTestLayerConflicts, findIndistinctLayers, describeIndistinctLayers } from './profile-testing.mjs'
+import { lintEvidenceRecords, describeEvidenceProblem } from '../briefing/evidence.mjs'
 import { createWorkflowGraph } from './workflow-graph.mjs'
 import { resolveRunners, findUnresolvedRunners, findDuplicateInserts } from './profile-roster.mjs'
 import { findDocumentationBypass } from './documentation-gate.mjs'
@@ -13,7 +14,7 @@ import { findForeignNamespaceTokens, insertTokens } from './profile-namespace.mj
 import { findUndeclaredNestedRepos, submodulePathsFrom } from './nested-repo.mjs'
 import { findWidenedHosts, findUnfilledAllowlist } from './network-scope.mjs'
 import { adrNumbers, findAdrIndexDrift } from './adr-index.mjs'
-import { harnessPathFrom, toolScript, backTo } from '../generators/commands.mjs'
+import { harnessPathFrom, toolScript, backTo, renderInsertionNotice, OWN_PROFILE } from '../generators/commands.mjs'
 import { shellArg } from '../shell.mjs'
 import {
   CONVENTION_KEYS,
@@ -60,7 +61,12 @@ import { findUnansweredReviews, findPendingChecks, reviewers } from '../briefing
 import { findBrokenSectionRefs, sectionNumbers } from './doc-refs.mjs'
 import { findUnknownHookEvents, hookEventOf, knownHookEvents, isHookDoc } from './hook-events.mjs'
 import { findLayerAdvice, renderLayerAdvice, testLayersInCommands } from './layer-advice.mjs'
-import { findLayerStepsWithoutEscape, findUnproducedVerdicts, layerOfStep } from './layer-applicability.mjs'
+import {
+  findLayerStepsWithoutEscape,
+  findLayerEntriesBlockedByPreviousLayer,
+  findUnproducedVerdicts,
+  layerOfStep,
+} from './layer-applicability.mjs'
 import { skeleton, slug, yamlScalar, submoduleProblem, whatIsLeft } from '../setup/init.mjs'
 import {
   findUnreachablePreconditions,
@@ -539,9 +545,9 @@ test('evidence가 없어도 터지지 않는다', () => {
   assert.deepEqual(findEvidenceWithoutArtifact(undefined), [])
 })
 
-// ---------------------------------------------------------------- 프로파일 삽입
-// 순서의 단일 출처는 워크플로이고 삽입 지점은 프로파일이 소유한다. 그 분리 때문에
-// 워크플로 파일만 읽는 실행자에게 도메인 단계의 존재가 전달되지 않았다 (#52).
+// ---------------------------------------------------------------- 팩이 끼운 단계
+// 순서의 단일 출처는 워크플로이고 삽입 지점은 팩이 소유한다. 그 분리 때문에
+// 워크플로 파일만 읽는 실행자에게 끼운 단계의 존재가 전달되지 않았다 (#52).
 
 const 프로파일 = [
   {
@@ -2239,7 +2245,7 @@ test('프로파일을 읽었는데 키가 없는 것과 안 읽은 것을 가른
   assert.match(renderStepBriefing(있음), /다른 이름으로 선언했는지/)
 })
 
-// 도메인 프로파일이 commands: {} 를 갖고 있다. 빈 객체는 봤다고 세지 않는다.
+// 고른 팩이 commands: {} 를 갖고 있다. 빈 객체는 봤다고 세지 않는다.
 test('빈 commands는 봤다고 세지 않는다', () => {
   const wf = { id: 'w', steps: [{ id: 's', capability: 'te', variant: 'ui' }] }
   const caps = new Map([['te', { variants: { ui: { commandKey: 'test.ui' } } }]])
@@ -2371,6 +2377,51 @@ test('다른 단계의 증거로 통과하지 않는다', () => {
   const [m] = matchExpectations([레코드({ step: 'unit-green' })], [기대])
   assert.equal(m.found, null)
   assert.equal(m.sameKind, true)
+})
+
+// 정정은 덧붙인다. 같은 단계의 같은 kind는 마지막 것만 본다 (ADR-0033).
+// 첫 실제 실행에서 「해당 없음」을 「해당」으로 정정했는데 두 묶음이 함께 성립한다고 나왔다.
+test('같은 단계의 나중 기록이 앞 기록을 바꾼다', () => {
+  const 판정 = (status, summary) => ({ kind: 'documentation-impact', status, step: 'specification', summary })
+  const records = [판정('not-applicable', '처음'), 판정('required', '정정')]
+  const [옛, 새] = matchExpectations(records, [
+    { evidence: 'documentation-impact', status: 'not-applicable', from: 'specification' },
+    { evidence: 'documentation-impact', status: 'required', from: 'specification' },
+  ])
+  assert.equal(옛.found, null)
+  assert.equal(옛.superseded.summary, '처음')
+  assert.equal(옛.sameKind, true)
+  assert.equal(새.found.summary, '정정')
+  assert.equal(새.superseded, null)
+})
+test('같은 status로 다시 적으면 마지막 것을 돌려준다', () => {
+  const [m] = matchExpectations([레코드({ summary: '처음' }), 레코드({ summary: '다시' })], [기대])
+  assert.equal(m.found.summary, '다시')
+})
+test('다른 단계의 기록은 서로를 바꾸지 않는다', () => {
+  // unit-red의 failed가 unit-green의 passed를, 그 반대도 밀어내지 않는다.
+  const records = [
+    { kind: 'test.unit.result', status: 'failed', step: 'unit-red' },
+    { kind: 'test.unit.result', status: 'passed', step: 'unit-green' },
+  ]
+  const [red, green, 아무] = matchExpectations(records, [
+    { evidence: 'test.unit.result', status: 'failed', from: 'unit-red' },
+    { evidence: 'test.unit.result', status: 'passed', from: 'unit-green' },
+    { evidence: 'test.unit.result', status: 'failed' },
+  ])
+  assert.ok(red.found)
+  assert.ok(green.found)
+  // from이 없으면 단계마다 마지막 것을 본다 — unit-red의 마지막은 failed다.
+  assert.equal(아무.found.step, 'unit-red')
+})
+test('from이 없어도 같은 단계 안에서는 나중 기록이 이긴다', () => {
+  const records = [
+    { kind: 'test.ui.applicability', status: 'not-applicable', step: 'specification' },
+    { kind: 'test.ui.applicability', status: 'applicable', step: 'specification' },
+  ]
+  const [m] = matchExpectations(records, [{ evidence: 'test.ui.applicability', status: 'not-applicable' }])
+  assert.equal(m.found, null)
+  assert.ok(m.superseded)
 })
 
 test('from이 없으면 단계를 보지 않는다', () => {
@@ -2718,7 +2769,7 @@ test('id가 같아도 도메인 제안은 살아 있다', () => {
 
 test('suggestions가 없어도 렌더가 터지지 않는다', () => {
   assert.deepEqual(renderLayerAdvice([{ layer: 'unit' }]), [
-    'testing.layers.unit가 없다. 도메인 프로파일에도 그 계층이 없어 제안할 것이 없다.',
+    'testing.layers.unit가 없다. 팩 목록에도 그 계층이 없어 제안할 것이 없다.',
   ])
   assert.deepEqual(renderLayerAdvice(undefined), [])
 })
@@ -3073,6 +3124,1300 @@ test('하네스 경로도 플랫폼과 무관하게 슬래시다', () => {
   assert.equal(harnessPathFrom('/r', '/r/.agent-harness/harness', winRelative), '.agent-harness/harness')
 })
 
+// ---------------------------------------------------------------- 증거 레코드의 모양 (ADR-0044)
+// 필드 이름 하나가 달라 한 달 치 실행 34건의 대조가 0건이었다. 레코드는 118건 남겼는데
+// 단계를 step이 아니라 from에 적었다. 건수만 세면 "증거가 없다"와 구분되지 않는다.
+const 증거어휘 = {
+  'test.unit.result': { statuses: ['passed', 'failed', 'errored'] },
+  'changed-files': { statuses: ['recorded'] },
+}
+const lintRecords = (records) => lintEvidenceRecords(records, { evidenceVocabulary: 증거어휘, stepIds: ['unit-red', 'unit-green'] })
+
+test('모양이 맞는 레코드에는 지적이 없다', () => {
+  assert.deepEqual(lintRecords([{ kind: 'test.unit.result', status: 'passed', step: 'unit-green' }]), [])
+  assert.deepEqual(lintRecords({ evidence: [{ kind: 'changed-files', status: 'recorded', step: 'unit-red' }] }), [])
+})
+
+test('단계를 from에 적은 레코드를 짚는다', () => {
+  const found = lintRecords([{ kind: 'test.unit.result', status: 'passed', from: 'unit-green' }])
+  assert.deepEqual(found, [{ index: 1, problem: 'from-instead-of-step', detail: 'unit-green' }])
+  assert.match(describeEvidenceProblem(found[0]), /step 대신 from/)
+})
+
+test('없는 필드 · 없는 단계 · 어휘 밖 kind · 허용되지 않는 status를 가른다', () => {
+  const found = lintRecords([
+    { status: 'passed', step: 'unit-green' },
+    { kind: 'test.unit.result', step: 'unit-green' },
+    { kind: 'test.unit.result', status: 'passed' },
+    { kind: 'test.unit.result', status: 'passed', step: 'unit-verde' },
+    { kind: 'test.unit.outcome', status: 'passed', step: 'unit-green' },
+    { kind: 'test.unit.result', status: 'PASS', step: 'unit-green' },
+    'passed',
+  ])
+  assert.deepEqual(
+    found.map((p) => [p.index, p.problem]),
+    [
+      [1, 'missing-kind'],
+      [2, 'missing-status'],
+      [3, 'missing-step'],
+      [4, 'unknown-step'],
+      [5, 'unknown-kind'],
+      [6, 'status-not-allowed'],
+      [7, 'not-a-record'],
+    ],
+  )
+})
+
+test('kind가 문자열이 아니면 어휘 밖 kind로 짚는다', () => {
+  const found = lintRecords([{ kind: true, status: 'passed', step: 'unit-green' }])
+  assert.deepEqual(found, [{ index: 1, problem: 'unknown-kind', detail: 'true' }])
+  // 어휘를 주지 않아도 짚는다.
+  assert.deepEqual(
+    lintEvidenceRecords([{ kind: 123, status: 'passed', step: 'x' }]).map((p) => p.problem),
+    ['unknown-kind'],
+  )
+})
+
+// 프로파일이 삽입 단계로 넣은 kind는 어휘 밖이다. 그것을 틀렸다고 하면 삽입을 못 쓴다.
+test('네임스페이스 kind는 어휘로 보지 않는다', () => {
+  assert.deepEqual(lintRecords([{ kind: 'fe:visual-diff', status: 'whatever', step: 'unit-green' }]), [])
+})
+
+test('어휘와 단계 목록을 주지 않으면 필드만 본다', () => {
+  const found = lintEvidenceRecords([{ kind: 'x', status: 'y', step: 'z' }, { kind: 'x' }])
+  assert.deepEqual(
+    found.map((p) => p.problem),
+    ['missing-status', 'missing-step'],
+  )
+})
+
+// ---------------------------------------------------------------------------
+// 증거 기록 명령 (ADR-0052)
+// ---------------------------------------------------------------------------
+
+const {
+  buildRecord: recBuild,
+  renderRecord: recRender,
+  checkRecord: recCheck,
+  undeclaredKind: recUndeclared,
+  appendRecord: recAppend,
+  describeRefusal: recRefusal,
+} = await import('../briefing/record.mjs')
+const { knownStepIds: recKnownSteps, insertedStep: recInserted } = await import('../briefing/step.mjs')
+const recFs = await import('node:fs')
+const recPath = await import('node:path')
+const recOs = await import('node:os')
+const recUrl = await import('node:url')
+const { spawnSync: recSpawn } = await import('node:child_process')
+
+const REC_VOCAB = {
+  'test.unit.result': { statuses: ['passed', 'failed', 'errored'] },
+  'changed-files': { statuses: ['recorded'] },
+}
+const REC = { kind: 'test.unit.result', status: 'failed', step: 'unit-red', artifact: 'u.json' }
+
+test('빈 값은 필드를 두지 않는다', () => {
+  assert.deepEqual(recBuild({ kind: 'a', status: 'b', step: 'c', summary: '  ', artifact: undefined }), {
+    kind: 'a',
+    status: 'b',
+    step: 'c',
+  })
+})
+
+test('레코드는 블록 모양으로 적고 요약은 따옴표로 감싼다', () => {
+  const text = recRender({ ...REC, summary: '3 failed: "x" 기대\n둘째 줄', producedBy: 'test-execution#unit' })
+  assert.match(text, /^- kind: test\.unit\.result\n {2}status: failed\n {2}step: unit-red\n/)
+  assert.match(text, /producedBy: test-execution#unit\n$/)
+  // 다시 읽으면 같은 값이다. 줄바꿈이 들어도 레코드 하나다.
+  const [back] = parseYaml(text)
+  assert.equal(back.summary, '3 failed: "x" 기대\n둘째 줄')
+  assert.equal(back.producedBy, 'test-execution#unit')
+})
+
+test('YAML이 문자열로 읽지 않는 값은 따옴표로 감싼다', () => {
+  for (const value of ['true', 'null', '123', 'a: b', 'key:', '- x', '']) {
+    const [back] = parseYaml(recRender({ kind: 'k', status: value === '' ? 's' : value, step: 's' }))
+    assert.equal(back.status, value === '' ? 's' : value)
+  }
+  // 경로는 따옴표 없이 남는다.
+  assert.match(recRender({ ...REC, artifact: '.harness/runs/r1/unit.json' }), /artifact: \.harness\/runs\/r1\/unit\.json\n/)
+})
+
+test('모양은 적은 뒤에 짚는 검사와 같은 것을 거절한다', () => {
+  const known = { evidenceVocabulary: REC_VOCAB, stepIds: ['unit-red'] }
+  assert.deepEqual(recCheck(REC, known), [])
+  assert.deepEqual(
+    recCheck({ ...REC, status: 'PASS' }, known).map((p) => p.problem),
+    ['status-not-allowed'],
+  )
+  assert.deepEqual(
+    recCheck({ ...REC, step: 'unit-rd' }, known).map((p) => p.problem),
+    ['unknown-step'],
+  )
+  assert.deepEqual(
+    recCheck({ ...REC, kind: 'test.unit.verdict' }, known).map((p) => p.problem),
+    ['unknown-kind'],
+  )
+  // 네임스페이스 kind의 값은 보지 않는다.
+  assert.deepEqual(recCheck({ kind: 'fe:visual-diff', status: 'anything', step: 'unit-red' }, known), [])
+})
+
+test('원본 경로가 필수인 증거는 경로 없이 적지 않는다', () => {
+  const declared = [{ kind: 'test.unit.result', artifactRequired: true }, { kind: 'changed-files' }]
+  const { artifact: _dropped, ...bare } = REC
+  assert.deepEqual(recCheck(bare, { declared }), [{ problem: 'artifact-required', detail: 'test.unit.result' }])
+  assert.deepEqual(recCheck(REC, { declared }), [])
+  // 필수로 선언하지 않은 것은 경로가 없어도 된다.
+  assert.deepEqual(recCheck({ kind: 'changed-files', status: 'recorded', step: 'x' }, { declared }), [])
+  assert.match(recRefusal({ problem: 'artifact-required', detail: 'test.unit.result' }), /--artifact/)
+})
+
+test('선언하지 않은 kind는 거절하지 않고 알린다', () => {
+  const declared = [{ kind: 'test.unit.result' }]
+  assert.equal(recUndeclared(REC, declared), null)
+  assert.deepEqual(recUndeclared({ ...REC, kind: 'changed-files' }, declared), {
+    kind: 'changed-files',
+    declared: ['test.unit.result'],
+  })
+  // 선언을 못 읽었으면 말하지 않는다.
+  assert.equal(recUndeclared(REC, []), null)
+})
+
+test('없는 파일과 빈 파일에는 목록으로 적는다', () => {
+  for (const text of [null, '', '\n', '# 주석만 있다\n']) {
+    const result = recAppend(text, REC, parseYaml)
+    assert.equal(result.count, 1)
+    assert.deepEqual(parseYaml(result.text), [REC])
+  }
+  // 주석은 남는다.
+  assert.match(recAppend('# 주석만 있다\n', REC, parseYaml).text, /^# 주석만 있다\n- kind:/)
+})
+
+test('있던 줄은 한 글자도 바꾸지 않고 끝에 덧붙인다', () => {
+  // 한 줄 모양 · 주석 · 끝 줄바꿈 없음 — 손으로 적은 파일이 이렇다.
+  const before = '- { kind: changed-files, status: recorded, step: logic }   # 손으로 적음\n- kind: x\n  status: y'
+  const result = recAppend(before, REC, parseYaml)
+  assert.ok(result.text.startsWith(`${before}\n`))
+  assert.equal(result.count, 3)
+  assert.deepEqual(parseYaml(result.text)[2], REC)
+})
+
+test('evidence: 아래에 적힌 파일이면 그 들여쓰기를 따른다', () => {
+  const before = 'evidence:\n    - kind: changed-files\n      status: recorded\n      step: logic\n'
+  const result = recAppend(before, REC, parseYaml)
+  assert.ok(result.text.startsWith(before))
+  assert.match(result.text, /\n {4}- kind: test\.unit\.result\n {6}status: failed\n/)
+  assert.deepEqual(parseYaml(result.text).evidence[1], REC)
+})
+
+test('덧붙일 수 없는 파일은 바꾸지 않고 이유를 말한다', () => {
+  // 깨진 파일.
+  assert.equal(recAppend('- kind: [\n', REC, parseYaml).error, 'unreadable')
+  // 레코드 목록이 아니다.
+  assert.equal(recAppend('runId: r1\n', REC, parseYaml).error, 'not-a-record-list')
+  assert.equal(recAppend('just text\n', REC, parseYaml).error, 'not-a-record-list')
+  // 한 줄 모양의 목록 끝에는 덧붙일 수 없다.
+  assert.equal(recAppend('[]\n', REC, parseYaml).error, 'cannot-append')
+  assert.equal(recAppend('evidence: []\n', REC, parseYaml).error, 'cannot-append')
+  // evidence: 뒤에 다른 키가 있으면 끝에 붙인 것이 그 키 아래로 간다.
+  const trailing = 'evidence:\n  - kind: a\n    status: b\n    step: c\nnotes:\n  - 메모\n'
+  assert.equal(recAppend(trailing, REC, parseYaml).error, 'cannot-append')
+  for (const error of ['unreadable', 'not-a-record-list', 'cannot-append']) {
+    assert.ok(recRefusal({ error }).length > 0)
+  }
+})
+
+test('프로파일이 끼워 넣은 단계도 이 흐름의 단계다', () => {
+  const workflow = {
+    id: 'change',
+    steps: [
+      { id: 'specification', capability: 'specification' },
+      { id: 'review', capability: 'review' },
+    ],
+  }
+  const profiles = [
+    {
+      id: 'fe',
+      workflowExtensions: [
+        {
+          workflow: '*',
+          insert: [
+            {
+              id: 'design',
+              anchorCapability: 'specification',
+              evidence: [{ kind: 'changed-files' }],
+              produces: ['fe:design.frozen'],
+            },
+            // 붙을 단계가 이 흐름에 없으면 이 흐름의 단계가 아니다.
+            { id: 'ghost', anchorCapability: 'implementation' },
+          ],
+        },
+        { workflow: 'bugfix', insert: [{ id: 'other', anchorCapability: 'review' }] },
+      ],
+    },
+  ]
+  assert.deepEqual(recKnownSteps(workflow, profiles), ['specification', 'review', 'design'])
+  assert.deepEqual(recKnownSteps(workflow, []), ['specification', 'review'])
+  assert.equal(recInserted(workflow, 'design', profiles).profile, 'fe')
+  assert.deepEqual(recInserted(workflow, 'design', profiles).produces, ['fe:design.frozen'])
+  assert.equal(recInserted(workflow, 'ghost', profiles), null)
+  assert.equal(recInserted(workflow, 'other', profiles), null)
+})
+
+test('브리핑이 허용 status와 적는 명령을 낸다', () => {
+  const briefing = buildStepBriefing({
+    workflow: { id: 'change', steps: [{ id: 'unit-red', capability: 'test-execution', variant: 'unit' }] },
+    stepId: 'unit-red',
+    capabilities: new Map([
+      [
+        'test-execution',
+        { variants: { unit: { evidence: [{ kind: 'test.unit.result', required: true }, { kind: 'fe:x' }] } } },
+      ],
+    ]),
+    evidenceVocabulary: REC_VOCAB,
+  })
+  assert.deepEqual(briefing.evidence[0].statuses, ['passed', 'failed', 'errored'])
+  // 어휘에 없는 kind에는 값을 지어내지 않는다.
+  assert.equal(briefing.evidence[1].statuses, undefined)
+  const text = renderStepBriefing(briefing)
+  assert.match(text, /status: passed · failed · errored/)
+  assert.match(text, /npm run record -- change unit-red <kind> <status>/)
+})
+
+// 명령 전체를 임시 소비 저장소에 돌린다. 인자 처리와 파일 자리는 순수 함수 밖에 있다.
+test('record 명령이 소비 저장소의 증거 파일에 적고, 틀린 것은 적지 않는다', () => {
+  const repo = recFs.mkdtempSync(recPath.join(recOs.tmpdir(), 'harness-record-'))
+  try {
+    const profile = recPath.join(repo, '.agent-harness', 'profile.yaml')
+    recFs.mkdirSync(recPath.dirname(profile), { recursive: true })
+    recFs.writeFileSync(profile, 'schemaVersion: 1\nid: t\nkind: repository\nnamespace: t\n')
+    const cli = recUrl.fileURLToPath(new URL('../briefing/record-cli.mjs', import.meta.url))
+    const run = (...args) =>
+      recSpawn(process.execPath, [cli, ...args, '--profile', profile], { encoding: 'utf8' })
+    const file = recPath.join(repo, '.harness', 'runs', 'r1', 'evidence.yaml')
+
+    // 흐름이 없으면 이름을 받아야 한다.
+    assert.equal(run('change', 'unit-red', 'test.unit.result', 'failed', '--artifact', 'u.json').status, 2)
+    assert.equal(recFs.existsSync(file), false)
+
+    const ok = run('change', 'unit-red', 'test.unit.result', 'failed', '--artifact', 'u.json', '--run', 'r1')
+    assert.equal(ok.status, 0, ok.stderr)
+    assert.deepEqual(parseYaml(recFs.readFileSync(file, 'utf8')), [
+      { kind: 'test.unit.result', status: 'failed', step: 'unit-red', artifact: 'u.json', producedBy: 'test-execution#unit' },
+    ])
+
+    // 흐름이 하나면 --run 없이 거기에 적는다. --dry-run은 적지 않는다.
+    assert.equal(run('change', 'unit-red', 'test.unit.red-proof', 'confirmed', '--artifact', 'r.txt', '--dry-run').status, 0)
+    assert.equal(parseYaml(recFs.readFileSync(file, 'utf8')).length, 1)
+    assert.equal(run('change', 'unit-red', 'test.unit.red-proof', 'confirmed', '--artifact', 'r.txt').status, 0)
+    assert.equal(parseYaml(recFs.readFileSync(file, 'utf8')).length, 2)
+
+    // 틀린 것은 0이 아닌 코드로 끝나고 파일은 그대로다.
+    const before = recFs.readFileSync(file, 'utf8')
+    assert.equal(run('change', 'unit-red', 'test.unit.result', 'PASS', '--artifact', 'u.json').status, 1)
+    assert.equal(run('change', 'unit-red', 'test.unit.result', 'failed').status, 1)
+    assert.equal(run('change', 'unit-rd', 'test.unit.result', 'failed', '--artifact', 'u.json').status, 2)
+    assert.equal(run('change', 'unit-red', 'test.unit.result', 'failed', '--artifact', 'u.json', '--run', '../x').status, 2)
+    assert.equal(run('change', 'unit-red', 'test.unit.result', 'failed', '--summary').status, 2)
+    assert.equal(recFs.readFileSync(file, 'utf8'), before)
+    assert.equal(recFs.existsSync(recPath.join(repo, '.harness', 'x')), false)
+  } finally {
+    recFs.rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+// ---------------------------------------------------------------------------
+// 역할 없이 도는 단계 (ADR-0055)
+// ---------------------------------------------------------------------------
+
+const {
+  runSkills: exRunSkills,
+  executorName: exName,
+  collectExecutors: exCollect,
+  findReaderWriteTools: exReaderWrites,
+  withForkFrontmatter: exFork,
+} = await import('../generators/executors.mjs')
+const exFs = await import('node:fs')
+
+const EX_TIERS = {
+  reader: { tools: ['Read', 'Grep'], readonly: true, description: '읽기', file: 'r.md' },
+  writer: { tools: ['Read', 'Write'], readonly: false, description: '쓰기', file: 'w.md' },
+}
+const exProfile = (skills) => ({ id: 'fe', skills })
+
+test('run을 단 스킬만 따로 돈다', () => {
+  const profile = exProfile([{ id: 'a', path: 'a' }, { id: 'b', path: 'b', run: { tier: 'reader' } }])
+  assert.deepEqual(exRunSkills(profile).map((s) => s.id), ['b'])
+  assert.deepEqual(exRunSkills({}), [])
+})
+
+test('실행자 이름은 등급과 추가 도구에서 나온다', () => {
+  assert.equal(exName({ tier: 'reader' }), 'reader')
+  assert.equal(exName({ tier: 'reader', tools: ['mcp__playwright'] }), 'reader-playwright')
+  // 순서와 중복이 이름을 바꾸지 않는다.
+  assert.equal(
+    exName({ tier: 'writer', tools: ['mcp__supabase', 'mcp__playwright', 'mcp__supabase'] }),
+    'writer-playwright-supabase',
+  )
+  // 부른 쪽의 모델을 쓰는 등급은 이름에 들지 않는다.
+  assert.equal(exName({ tier: 'reader', modelTier: 'strong' }), 'reader')
+  assert.equal(exName({ tier: 'reader', modelTier: 'cheap' }), 'reader-cheap')
+})
+
+test('등급과 추가 도구가 같은 스킬은 실행자를 함께 쓴다', () => {
+  const { executors, steps, problems } = exCollect(
+    [
+      exProfile([
+        { id: 'audit', path: 'skills/audit', run: { tier: 'reader', tools: ['mcp__playwright'] } },
+        { id: 'inspect', path: 'skills/inspect', run: { tier: 'reader', tools: ['mcp__playwright'] } },
+        { id: 'fix', path: 'skills/fix', run: { tier: 'writer' } },
+        { id: 'plain', path: 'skills/plain' },
+      ]),
+    ],
+    EX_TIERS,
+  )
+  assert.deepEqual(problems, [])
+  assert.deepEqual(executors.map((e) => e.id), ['reader-playwright', 'writer'])
+  assert.deepEqual(executors[0].tools, ['Read', 'Grep', 'mcp__playwright'])
+  assert.equal(executors[0].readonly, true)
+  assert.deepEqual(executors[0].usedBy, ['audit', 'inspect'])
+  assert.equal(executors[1].readonly, false)
+  assert.deepEqual(
+    steps.map((s) => [s.skill, s.executor]),
+    [
+      ['audit', 'reader-playwright'],
+      ['inspect', 'reader-playwright'],
+      ['fix', 'writer'],
+    ],
+  )
+})
+
+test('없는 등급과 서버 정의가 다른 공유는 문제로 낸다', () => {
+  const server = (command) => [{ playwright: { command } }]
+  const { executors, problems } = exCollect(
+    [
+      exProfile([
+        { id: 'a', path: 'a', run: { tier: 'admin' } },
+        { id: 'b', path: 'b', run: { tier: 'reader', tools: ['mcp__playwright'], mcpServers: server('npx') } },
+        { id: 'c', path: 'c', run: { tier: 'reader', tools: ['mcp__playwright'], mcpServers: server('bunx') } },
+      ]),
+    ],
+    EX_TIERS,
+  )
+  assert.deepEqual(problems, [
+    { problem: 'unknown-tier', skill: 'a', detail: 'admin' },
+    { problem: 'server-mismatch', skill: 'c', detail: 'reader-playwright' },
+  ])
+  assert.equal(executors.length, 1)
+})
+
+test('키 순서만 다른 서버 정의는 같다고 본다', () => {
+  const run = (server) => ({ tier: 'reader', tools: ['mcp__playwright'], mcpServers: [{ playwright: server }] })
+  const { executors, problems } = exCollect(
+    [
+      exProfile([
+        { id: 'a', path: 'a', run: run({ type: 'stdio', command: 'npx' }) },
+        { id: 'b', path: 'b', run: run({ command: 'npx', type: 'stdio' }) },
+      ]),
+    ],
+    EX_TIERS,
+  )
+  assert.deepEqual(problems, [])
+  assert.deepEqual(executors[0].usedBy, ['a', 'b'])
+})
+
+test('이름 조각만 같고 도구가 다르면 함께 쓰지 않는다', () => {
+  const { executors, steps, problems } = exCollect(
+    [
+      exProfile([
+        { id: 'a', path: 'a', run: { tier: 'reader', tools: ['mcp__foo_bar'] } },
+        { id: 'b', path: 'b', run: { tier: 'reader', tools: ['mcp__foo-bar'] } },
+      ]),
+    ],
+    EX_TIERS,
+  )
+  assert.deepEqual(problems, [{ problem: 'name-collision', skill: 'b', detail: 'reader-foo-bar' }])
+  assert.deepEqual(executors[0].tools, ['Read', 'Grep', 'mcp__foo_bar'])
+  assert.deepEqual(executors[0].usedBy, ['a'])
+  assert.deepEqual(steps.map((s) => s.skill), ['a'])
+})
+
+test('읽기 전용 등급에 쓰기 도구를 더하면 짚는다', () => {
+  const profile = exProfile([
+    { id: 'audit', path: 'a', run: { tier: 'reader', tools: ['mcp__playwright', 'Edit'] } },
+    { id: 'fix', path: 'f', run: { tier: 'writer', tools: ['Edit'] } },
+  ])
+  assert.deepEqual(exReaderWrites(profile, EX_TIERS, writesFilesystem), [{ skill: 'audit', tool: 'Edit' }])
+})
+
+test('따로 도는 선언은 생성물의 머리에만 넣는다', () => {
+  const source = '---\nname: audit\ndescription: 점검한다\n---\n\n## 본문\n\n---\n본문 안의 구분선\n'
+  const { text } = exFork(source, 'reader-playwright')
+  assert.ok(
+    text.startsWith(
+      '---\nname: audit\ndescription: 점검한다\ncontext: fork\nagent: reader-playwright\nbackground: false\n---\n',
+    ),
+  )
+  // 본문은 그대로다.
+  assert.ok(text.endsWith('\n## 본문\n\n---\n본문 안의 구분선\n'))
+  assert.equal(parseYaml(text.split('---\n')[1]).agent, 'reader-playwright')
+})
+
+test('머리가 없거나 이미 적혀 있으면 고치지 않는다', () => {
+  assert.deepEqual(exFork('## 본문만\n', 'reader'), { error: 'no-frontmatter' })
+  assert.deepEqual(exFork('---\nname: a\nagent: other\n---\n본문\n', 'reader'), { error: 'already-declared' })
+  assert.deepEqual(exFork('---\nname: a\ncontext: fork\n---\n본문\n', 'reader'), { error: 'already-declared' })
+  // 본문에 같은 낱말이 있는 것은 상관없다.
+  assert.ok(exFork('---\nname: a\n---\nagent: 본문의 줄\n', 'reader').text)
+})
+
+test('머리의 줄바꿈은 원본을 따른다', () => {
+  const { text } = exFork('---\r\nname: a\r\n---\r\n본문\r\n', 'reader')
+  assert.equal(text, '---\r\nname: a\r\ncontext: fork\r\nagent: reader\r\nbackground: false\r\n---\r\n본문\r\n')
+  assert.deepEqual(exFork('---\r\nname: a\r\nagent: other\r\n---\r\n본문\r\n', 'reader'), {
+    error: 'already-declared',
+  })
+})
+
+test('run을 단 스킬의 id는 실행자 이름으로 풀린다', () => {
+  const capabilities = new Map([['review', { variants: {} }]])
+  const skills = [{ id: 'audit', run: { tier: 'reader' } }, { id: 'plain' }]
+  const runners = resolveRunners(capabilities, [{ id: 'design' }], skills)
+  assert.ok(runners.has('audit'))
+  assert.ok(runners.has('design'))
+  // run이 없는 스킬은 실행자가 아니다.
+  assert.equal(runners.has('plain'), false)
+  assert.deepEqual(
+    findUnresolvedRunners({ roster: [{ unit: '점검', runner: 'audit' }], routing: [{ symptom: 's', owner: 'plain' }] }, runners),
+    [{ field: 'routing', index: 0, name: 'plain', label: 's' }],
+  )
+})
+
+// 실제 프로파일과 생성물. 선언에서 역할이 빠졌고 생성물이 그것을 따로 돌리는지 본다.
+test('접근성 점검은 역할 없이 읽기 전용으로 따로 돈다', async () => {
+  const read = (path) => exFs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  // 하네스 자신의 생성물은 팩 목록 전체를 담는다. 브라우저 도구는 웹 팩이 더한다 (ADR-0051).
+  const packs = await import('./profile-packs.mjs')
+  const catalog = parseYaml(read('packs/packs.yaml'))
+  const raw = (await import('./pack-catalog.mjs')).baseProfile(catalog)
+  const profile = packs.applyPacks(raw, catalog, 'all')
+  // 접근성 점검은 화면 팩에 있다 (ADR-0058). 브라우저 도구 없이 적혀 있다.
+  assert.equal(exName(catalog.packs.ui.skills.find((s) => s.id === 'accessibility-audit').run), 'reader')
+  assert.equal((profile.agents ?? []).some((agent) => agent.id.startsWith('accessibility')), false)
+  const skill = profile.skills.find((s) => s.id === 'accessibility-audit')
+  assert.equal(skill.run.tier, 'reader')
+  const inserts = profile.workflowExtensions.flatMap((e) => e.insert)
+  assert.equal(inserts.find((i) => i.id === 'accessibility').runner, 'accessibility-audit')
+
+  const tiers = JSON.parse(read('tooling/generators/executors.json')).tiers
+  assert.deepEqual(exReaderWrites(profile, tiers, writesFilesystem), [])
+  const { executors, problems } = exCollect([profile], tiers)
+  assert.deepEqual(problems, [])
+  const executor = executors.find((e) => e.usedBy.includes('accessibility-audit'))
+  assert.equal(executor.tools.some(writesFilesystem), false)
+  assert.equal(executor.id, 'reader-playwright')
+  // 웹이 아닌 실행 환경을 고른 저장소에서는 브라우저 도구 없이 돈다.
+  const lynx = exCollect([packs.applyPacks(raw, catalog, ['lynx'])], tiers)
+  assert.equal(lynx.steps.find((s) => s.skill === 'accessibility-audit').executor, 'reader')
+  // 아무것도 고르지 않으면 점검 자체가 없다.
+  assert.deepEqual(exCollect([packs.applyPacks(raw, catalog, [])], tiers).steps, [])
+
+  // 원본은 플랫폼을 모른다. 생성물만 실행자를 적는다.
+  assert.doesNotMatch(read('packs/skills/accessibility-audit/SKILL.md'), /^context:/m)
+  const mirrored = read('.claude/skills/accessibility-audit/SKILL.md')
+  assert.match(mirrored, /^context: fork$/m)
+  assert.match(mirrored, new RegExp(`^agent: ${executor.id}$`, 'm'))
+  assert.equal(exFs.existsSync(new URL(`../../.claude/agents/${executor.id}.md`, import.meta.url)), true)
+  assert.equal(exFs.existsSync(new URL('../../.claude/agents/accessibility.md', import.meta.url)), false)
+  assert.match(read('.codex/agents/accessibility-audit.toml'), /sandbox_mode = "read-only"/)
+})
+
+// ---------------------------------------------------------------------------
+// moot이면 구현과 재실행을 함께 넘어간다 (ADR-0056)
+// ---------------------------------------------------------------------------
+
+const { findMootWithoutPassThrough: mootPassThrough } = await import('./workflow-red-proof.mjs')
+const MOOT_VOCAB = {
+  'test.integration.red-proof': { statuses: ['confirmed', 'rejected', 'moot'] },
+  'test.ui.red-proof': { statuses: ['confirmed', 'rejected'] },
+}
+const mootSteps = (greenBranches, layer = 'integration') => [
+  {
+    id: `${layer}-implementation`,
+    gate: 'require-red-evidence',
+    expectAnyOf: [
+      { conditions: [{ evidence: `test.${layer}.red-proof`, status: 'confirmed' }] },
+      { conditions: [{ evidence: `test.${layer}.red-proof`, status: 'moot' }] },
+    ],
+  },
+  { id: `${layer}-green`, dependsOn: [`${layer}-implementation`], expectAnyOf: greenBranches },
+]
+
+test('구현은 moot으로 넘어가는데 재실행에 분기가 없으면 검출한다', () => {
+  const steps = mootSteps([{ conditions: [{ evidence: 'changed-files', status: 'recorded' }] }])
+  assert.deepEqual(mootPassThrough(steps, MOOT_VOCAB), [
+    { step: 'integration-green', dependsOn: 'integration-implementation', evidence: 'test.integration.red-proof' },
+  ])
+})
+
+test('재실행에도 moot 분기가 있으면 통과한다', () => {
+  const steps = mootSteps([
+    { conditions: [{ evidence: 'changed-files', status: 'recorded' }] },
+    { conditions: [{ evidence: 'test.integration.red-proof', status: 'moot' }] },
+  ])
+  assert.deepEqual(mootPassThrough(steps, MOOT_VOCAB), [])
+})
+
+test('moot이 없는 계층과 red 문지기가 없는 단계는 대상이 아니다', () => {
+  // 어휘가 moot을 허용하지 않는 계층.
+  assert.deepEqual(
+    mootPassThrough(mootSteps([{ conditions: [{ evidence: 'changed-files', status: 'recorded' }] }], 'ui'), MOOT_VOCAB),
+    [],
+  )
+  // 앞 단계가 구현이 아니면 넘어가는 단계가 아니다.
+  const steps = mootSteps([{ conditions: [{ evidence: 'changed-files', status: 'recorded' }] }])
+  delete steps[0].gate
+  assert.deepEqual(mootPassThrough(steps, MOOT_VOCAB), [])
+  assert.deepEqual(mootPassThrough(undefined, MOOT_VOCAB), [])
+})
+
+// 실제 워크플로. 넘어간 계층의 결과를 다음 계층이 red 단계에서 받는지 본다.
+test('두 흐름 모두 moot이면 구현과 green을 넘어가고 결과는 red 단계에서 받는다', async () => {
+  const fs = await import('node:fs')
+  const vocabulary = JSON.parse(
+    fs.readFileSync(new URL('../../packages/manifest-contracts/vocabulary.json', import.meta.url), 'utf8'),
+  ).evidence
+  for (const [name, next] of [
+    ['change', 'e2e-design'],
+    ['bugfix', 'e2e-reproduction'],
+  ]) {
+    const { steps } = parseYaml(fs.readFileSync(new URL(`../../workflows/${name}.yaml`, import.meta.url), 'utf8'))
+    assert.deepEqual(mootPassThrough(steps, vocabulary), [], name)
+    for (const layer of ['integration', 'e2e']) {
+      const green = steps.find((step) => step.id === `${layer}-green`)
+      assert.ok(
+        green.expectAnyOf.some((group) =>
+          group.conditions.some((c) => c.evidence === `test.${layer}.red-proof` && c.status === 'moot'),
+        ),
+        `${name}:${layer}-green`,
+      )
+    }
+    const entry = steps.find((step) => step.id === next)
+    assert.ok(
+      entry.expectAnyOf.some(
+        (group) =>
+          group.conditions.some((c) => c.evidence === 'test.integration.red-proof' && c.status === 'moot') &&
+          group.conditions.some(
+            (c) => c.evidence === 'test.integration.result' && c.status === 'passed' && c.from === 'integration-red',
+          ),
+      ),
+      `${name}:${next}`,
+    )
+  }
+})
+// ---------------------------------------------------------------- 팩 목록 (ADR-0051)
+// 프로파일 하나에 웹 · React Native · Lynx가 함께 있었고 Lynx 저장소의 역할에 웹 브라우저
+// 도구가 붙었다. 실행 환경에 묶인 것은 팩 목록에 있고 저장소가 고른 것만 더해져야 한다.
+{
+  const { applyPacks, findPackProblems, chosenPacks, describePackProblem, detectPacks, packIds, expandPacks } = await import('./profile-packs.mjs')
+  const { readPackCatalog, repositoryDependencies, baseProfile } = await import('./pack-catalog.mjs')
+  const { packsBlock, packsNotChosen, skeleton } = await import('../setup/init.mjs')
+  const { readFileSync, mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+
+  const 도메인 = {
+    id: 'frontend',
+    kind: 'domain',
+    namespace: 'frontend',
+    agents: [{ id: 'design', tools: ['Read'] }, { id: 'state', tools: ['Read'] }],
+    skills: [{ id: 'common', path: 'skills/common' }],
+    bindings: [{ capability: 'specification', skills: ['frontend:common'] }],
+  }
+  const 목록 = {
+    schemaVersion: 1,
+    packs: {
+      web: {
+        title: '웹',
+        detect: { dependencies: ['react-dom', 'next'] },
+        skills: [{ id: 'web-pack', path: 'skills/web-pack' }],
+        bindings: [{ capability: 'implementation', skills: ['frontend:web-pack'], tools: ['mcp__browser'] }],
+        agents: [{ id: 'design', tools: ['mcp__browser'], mcpServers: [{ browser: {} }] }],
+        testing: { layers: { unit: { libraries: ['vitest'] }, e2e: { libraries: ['browser-runner'] } } },
+      },
+      lynx: {
+        title: 'Lynx',
+        detect: { dependencies: ['@lynx-js/react'] },
+        skills: [{ id: 'lynx-pack', path: 'skills/lynx-pack' }],
+        bindings: [{ capability: 'implementation', skills: ['frontend:lynx-pack'] }],
+        testing: { layers: { unit: { libraries: ['vitest'] }, ui: { libraries: ['vitest', 'lynx-testing'] } } },
+      },
+    },
+  }
+
+  test('고른 팩의 스킬 · 바인딩 · 역할 도구 · 테스트 계층만 받는다', () => {
+    const lynx = applyPacks(도메인, 목록, ['lynx'])
+    assert.deepEqual(lynx.skills.map((s) => s.id), ['common', 'lynx-pack'])
+    assert.deepEqual(lynx.bindings.flatMap((b) => b.skills), ['frontend:common', 'frontend:lynx-pack'])
+    assert.deepEqual(lynx.agents.find((a) => a.id === 'design').tools, ['Read'])
+    assert.deepEqual(Object.keys(lynx.testing.layers), ['unit', 'ui'])
+
+    const web = applyPacks(도메인, 목록, ['web'])
+    const design = web.agents.find((a) => a.id === 'design')
+    assert.deepEqual(design.tools, ['Read', 'mcp__browser'])
+    assert.deepEqual(design.mcpServers, [{ browser: {} }])
+    assert.deepEqual(web.testing.layers.e2e.libraries, ['browser-runner'])
+  })
+
+  // 프로파일은 팩을 주입하지 않는다. 고르지 않았으면 실행 환경에 묶인 것이 하나도 없다.
+  test('팩을 안 고르면 프로파일 그대로다', () => {
+    assert.equal(applyPacks(도메인, 목록, []), 도메인)
+    assert.equal(applyPacks(도메인, null, ['lynx']), 도메인)
+    const 저장소 = { id: 'r', kind: 'repository', packs: ['lynx'] }
+    assert.equal(applyPacks(저장소, 목록, ['lynx']), 저장소)
+  })
+
+  // 앱은 Lynx이고 랜딩은 웹인 저장소. 하나만 고르게 하면 맞는 답이 없다.
+  test('팩 둘을 고르면 둘 다 받고, 둘이 함께 적은 계층은 제안하지 않는다', () => {
+    const both = applyPacks(도메인, 목록, ['lynx', 'web'])
+    assert.deepEqual(both.skills.map((s) => s.id), ['common', 'lynx-pack', 'web-pack'])
+    assert.deepEqual(both.agents.find((a) => a.id === 'design').tools, ['Read', 'mcp__browser'])
+    // unit은 둘 다 적었다 — 러너를 합칠 수 없으므로 저장소가 정한다.
+    assert.deepEqual(Object.keys(both.testing.layers).sort(), ['e2e', 'ui'])
+  })
+
+  test("'all'은 목록 전체를 더하고 테스트 계층은 더하지 않는다", () => {
+    const all = applyPacks(도메인, 목록, 'all')
+    assert.deepEqual(all.skills.map((s) => s.id), ['common', 'web-pack', 'lynx-pack'])
+    assert.equal(all.testing, undefined)
+  })
+
+  // 안 적은 것과 하나도 안 쓰는 것은 다르다.
+  test('저장소가 고른 팩을 읽는다', () => {
+    assert.deepEqual(chosenPacks([도메인, { kind: 'repository', packs: ['lynx', 'web', 'lynx'] }]), ['lynx', 'web'])
+    assert.deepEqual(chosenPacks([{ kind: 'repository', packs: [] }]), [])
+    assert.equal(chosenPacks([{ kind: 'repository' }]), null)
+    assert.equal(chosenPacks([{ kind: 'domain', packs: ['web'] }]), null)
+  })
+
+  // 틀린 이름이 조용히 지나가면 그 팩의 규칙이 빠진 생성물이 정상처럼 나온다.
+  test('목록에 없는 팩 · 없는 역할 · 겹치는 스킬을 짚는다', () => {
+    const catalogs = [{ profile: 도메인, catalog: 목록 }]
+    assert.deepEqual(findPackProblems({ catalogs, profiles: [{ kind: 'repository', packs: ['lynx'] }] }), [])
+    const unknown = findPackProblems({ catalogs, profiles: [{ kind: 'repository', packs: ['flutter'] }] })
+    assert.deepEqual(unknown, [{ problem: 'unknown-pack', pack: 'flutter', known: ['web', 'lynx'] }])
+    assert.match(describePackProblem(unknown[0]), /web · lynx/)
+
+    const 틀린목록 = { packs: { web: { title: '웹', agents: [{ id: 'ghost' }], skills: [{ id: 'common', path: 'x' }] } } }
+    assert.deepEqual(findPackProblems({ catalogs: [{ profile: 도메인, catalog: 틀린목록 }] }), [
+      { problem: 'unknown-agent', pack: 'web', profile: 'frontend', agent: 'ghost' },
+      { problem: 'duplicate-skill', pack: 'web', skill: 'common', other: '프로파일' },
+    ])
+  })
+
+  // 팩 안에서만 보면 프로파일의 공통 계층과 겹치는 것이 지나간다.
+  test('팩의 계층은 프로파일의 공통 계층과 합친 모양으로 본다', async () => {
+    const { findPackLayerProblems } = await import('./profile-packs.mjs')
+    assert.deepEqual(findPackLayerProblems(도메인, 목록), [])
+
+    const 공통계층 = { ...도메인, testing: { layers: { ui: { libraries: ['rtl'] } } } }
+    const 겹침 = { packs: { web: { title: '웹', testing: { layers: { unit: { libraries: ['rtl'] } } } } } }
+    assert.deepEqual(findPackLayerProblems(공통계층, 겹침), [
+      { pack: 'web', layer: 'unit', problem: 'same-signature', other: 'ui', reason: 'no-file-patterns' },
+    ])
+    // 팩이 그 계층을 다른 도구로 대체했으면 겹치지 않는다.
+    const 대체 = { packs: { web: { title: '웹', testing: { layers: { ui: { libraries: ['lynx-testing'] }, unit: { libraries: ['rtl'] } } } } } }
+    assert.deepEqual(findPackLayerProblems(공통계층, 대체), [])
+
+    const 모순 = { packs: { web: { title: '웹', testing: { layers: { e2e: { libraries: ['runner'], manual: { doc: 'x' } } } } } } }
+    assert.deepEqual(findPackLayerProblems(도메인, 모순), [{ pack: 'web', layer: 'e2e', problem: 'both-runner-and-manual' }])
+    assert.match(describePackProblem({ pack: 'web', layer: 'e2e', problem: 'both-runner-and-manual' }), /manual/)
+  })
+
+  // 브리핑은 검증을 거치지 않은 선언도 읽는다.
+  test('깨진 항목이 섞인 선언에서 죽지 않는다', () => {
+    const 깨진프로파일 = { ...도메인, agents: [null, { tools: [] }, { id: 'design', tools: ['Read'] }], skills: [null] }
+    const 깨진목록 = { packs: { broken: null, web: { title: '웹', agents: [null, { id: 'design', tools: ['x'] }], skills: [null, { id: 's', path: 'p' }], bindings: [null] } } }
+    const applied = applyPacks(깨진프로파일, 깨진목록, 'all')
+    assert.deepEqual(applied.agents[2].tools, ['Read', 'x'])
+    assert.deepEqual(applied.bindings.length, 1)
+    assert.deepEqual(findPackProblems({ catalogs: [{ profile: 깨진프로파일, catalog: 깨진목록 }] }), [])
+    assert.deepEqual(detectPacks([깨진목록], ['next']), [])
+  })
+
+  // 초기 설정. 제안은 의존성에서 오고, 찾았으면 적어 준다.
+  test('의존성으로 팩을 제안한다', () => {
+    assert.deepEqual(detectPacks([목록], ['@lynx-js/react', 'next', 'vitest']), [
+      { id: 'web', because: ['next'] },
+      { id: 'lynx', because: ['@lynx-js/react'] },
+    ])
+    assert.deepEqual(detectPacks([목록], ['express']), [])
+    assert.deepEqual(packIds(목록), ['web', 'lynx'])
+  })
+
+  test('뼈대는 찾은 팩을 적고, 못 찾으면 빈 목록과 있는 팩을 남긴다', () => {
+    const found = packsBlock({ detected: [{ id: 'lynx', because: ['@lynx-js/react'] }], available: ['web', 'lynx'] })
+    assert.deepEqual(parseYaml(found), { packs: ['lynx'] })
+    const none = packsBlock({ detected: [], available: ['web', 'lynx'] })
+    assert.deepEqual(parseYaml(none), { packs: [] })
+    assert.match(none, /web · lynx/)
+
+    const doc = parseYaml(skeleton({ id: 'c', namespace: 'c', commandKeys: [], conventionKeys: [], detected: [{ id: 'web', because: ['next'] }], available: ['web'] }))
+    assert.deepEqual(doc.packs, ['web'])
+  })
+
+  test('이미 있는 프로파일에는 의존성에 있는데 안 적은 팩만 알린다', () => {
+    const detected = [{ id: 'web', because: ['next'] }, { id: 'lynx', because: ['@lynx-js/react'] }]
+    assert.deepEqual(packsNotChosen({ packs: ['lynx'] }, detected).map((d) => d.id), ['web'])
+    assert.deepEqual(packsNotChosen({}, detected).length, 2)
+  })
+
+  test('저장소의 package.json들을 얕게 훑어 의존성을 모은다', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'packs-'))
+    mkdirSync(join(repo, 'apps', 'mobile'), { recursive: true })
+    mkdirSync(join(repo, 'node_modules', 'ghost'), { recursive: true })
+    writeFileSync(join(repo, 'package.json'), JSON.stringify({ devDependencies: { vitest: '1' } }))
+    writeFileSync(join(repo, 'apps', 'mobile', 'package.json'), JSON.stringify({ dependencies: { '@lynx-js/react': '1' } }))
+    writeFileSync(join(repo, 'node_modules', 'ghost', 'package.json'), JSON.stringify({ dependencies: { next: '1' } }))
+    assert.deepEqual([...repositoryDependencies(repo)].sort(), ['@lynx-js/react', 'vitest'])
+  })
+
+  test('팩은 따로 도는 스킬에도 도구를 더한다', () => {
+    const profile = {
+      id: 'fe',
+      kind: 'domain',
+      skills: [{ id: 'audit', path: 'a', run: { tier: 'reader' } }, { id: 'plain', path: 'p' }],
+    }
+    const server = [{ playwright: { type: 'stdio', command: 'npx' } }]
+    const catalog = { packs: { web: { agents: [{ id: 'audit', tools: ['mcp__playwright'], mcpServers: server }] } } }
+    const applied = applyPacks(profile, catalog, ['web'])
+    assert.deepEqual(applied.skills[0].run, { tier: 'reader', tools: ['mcp__playwright'], mcpServers: server })
+    assert.deepEqual(applied.skills[1], { id: 'plain', path: 'p' })
+    // 원본은 그대로다.
+    assert.deepEqual(profile.skills[0].run, { tier: 'reader' })
+    assert.deepEqual(applyPacks(profile, catalog, []).skills[0].run, { tier: 'reader' })
+    assert.deepEqual(findPackProblems({ catalogs: [{ profile, catalog }] }), [])
+    // run이 없는 스킬은 도구를 받지 못한다.
+    const wrong = { packs: { web: { agents: [{ id: 'plain', tools: ['mcp__playwright'] }] } } }
+    assert.deepEqual(
+      findPackProblems({ catalogs: [{ profile, catalog: wrong }] }).map((p) => p.problem),
+      ['unknown-agent'],
+    )
+  })
+
+  // ------------------------------------------------ 팩이 프로파일의 내용을 담는다 (ADR-0058)
+  const base = { id: 'fe', kind: 'domain', roster: [{ unit: '계약', runner: 'specification' }], knowledge: { a: './a.md' } }
+  const layered = {
+    packs: {
+      ui: {
+        skills: [{ id: 'audit', path: 's/audit', run: { tier: 'reader' } }],
+        roster: [{ unit: '점검', runner: 'audit' }],
+        routing: [{ symptom: '포커스', owner: 'implementation' }],
+        workflowExtensions: [{ workflow: '*', insert: [{ id: 'a11y', runner: 'audit' }] }],
+        knowledge: { design: './DESIGN.md' },
+      },
+      web: { requires: ['ui'], agents: [{ id: 'audit', tools: ['mcp__playwright'] }] },
+      lynx: { requires: ['ui'] },
+      solo: { routing: [{ symptom: '상수', owner: 'specification' }] },
+    },
+  }
+
+  test('팩이 기대는 팩은 적지 않아도 함께 오고 먼저 놓인다', () => {
+    assert.deepEqual(expandPacks(layered, ['web']), ['ui', 'web'])
+    assert.deepEqual(expandPacks(layered, ['web', 'lynx', 'ui']), ['ui', 'web', 'lynx'])
+    assert.deepEqual(expandPacks(layered, ['solo', 'ghost']), ['solo'])
+    assert.deepEqual(expandPacks(layered, []), [])
+    // 순환에서 멈춘다. 알리는 일은 findPackProblems가 한다.
+    const loop = { packs: { a: { requires: ['b'] }, b: { requires: ['a'] } } }
+    assert.deepEqual(expandPacks(loop, ['a']).sort(), ['a', 'b'])
+  })
+
+  test('팩의 배정표 · 연결표 · 끼워 넣는 단계 · 지식 문서가 프로파일에 더해진다', () => {
+    const applied = applyPacks(base, layered, ['web'])
+    assert.deepEqual(applied.roster.map((r) => r.runner), ['specification', 'audit'])
+    assert.deepEqual(applied.routing, [{ symptom: '포커스', owner: 'implementation' }])
+    assert.deepEqual(applied.workflowExtensions[0].insert[0].runner, 'audit')
+    assert.deepEqual(applied.knowledge, { a: './a.md', design: './DESIGN.md' })
+    // 뒤에 오는 팩이 앞 팩의 스킬에 도구를 더한다.
+    assert.deepEqual(applied.skills[0].run.tools, ['mcp__playwright'])
+    assert.equal(applyPacks(base, layered, ['lynx']).skills[0].run.tools, undefined)
+    // 고르지 않으면 아무것도 오지 않는다. 원본도 그대로다.
+    const bare = applyPacks(base, layered, ['solo'])
+    assert.equal(bare.workflowExtensions, undefined)
+    assert.deepEqual(bare.skills, [])
+    assert.deepEqual(bare.knowledge, { a: './a.md' })
+    assert.equal(base.routing, undefined)
+    assert.deepEqual(layered.packs.ui.skills[0].run, { tier: 'reader' })
+  })
+
+  test('모양이 틀린 팩 선언에서 죽거나 섞이지 않는다', () => {
+    const odd = {
+      packs: {
+        a: { requires: 'ui', knowledge: 'DESIGN.md', skills: 'audit', roster: 'x' },
+        ui: layered.packs.ui,
+      },
+    }
+    // 문자열 requires를 글자 단위로 따라가지 않는다.
+    assert.deepEqual(expandPacks(odd, ['a']), ['a'])
+    const applied = applyPacks(base, odd, ['a'])
+    assert.deepEqual(applied.knowledge, { a: './a.md' })
+    assert.deepEqual(applied.roster, base.roster)
+    assert.deepEqual(findPackProblems({ catalogs: [{ profile: base, catalog: odd }] }), [])
+  })
+
+  test('없는 팩에 기대거나 돌아오는 requires를 짚는다', () => {
+    assert.deepEqual(findPackProblems({ catalogs: [{ profile: base, catalog: layered }] }), [])
+    const broken = {
+      packs: {
+        a: { requires: ['b', 'ghost'] },
+        b: { requires: ['a'] },
+        // 기대지 않는 팩의 스킬에는 도구를 더할 수 없다.
+        c: { agents: [{ id: 'audit', tools: ['mcp__playwright'] }] },
+        ui: layered.packs.ui,
+      },
+    }
+    assert.deepEqual(
+      findPackProblems({ catalogs: [{ profile: base, catalog: broken }] }).map((p) => [p.problem, p.pack]),
+      [
+        ['unknown-requirement', 'a'],
+        ['requirement-cycle', 'a'],
+        ['requirement-cycle', 'b'],
+        ['unknown-agent', 'c'],
+      ],
+    )
+  })
+
+  // 실제 선언. 프로파일에는 실행 환경에 묶인 것이 없고, 브라우저 도구는 웹 팩에만 있다.
+  test('팩 목록의 base는 어느 저장소에나 붙는 넷만 받고, 프로파일 파일의 kind는 repository 하나다', async () => {
+    const { default: Ajv } = await import('ajv/dist/2020.js')
+    const ajv = new Ajv({ allErrors: true, strict: false })
+    const contract = (name) =>
+      JSON.parse(readFileSync(fileURLToPath(new URL(`../../packages/manifest-contracts/${name}`, import.meta.url)), 'utf8'))
+    const profileSchema = contract('profile.schema.json')
+    const validateProfile = ajv.compile(profileSchema)
+    const validatePacks = ajv.compile(contract('packs.schema.json'))
+    const ok = { schemaVersion: 1, namespace: 'x', packs: { web: { title: '웹' } } }
+    assert.equal(validatePacks(ok), true)
+    assert.equal(validatePacks({ ...ok, base: { roster: [], routing: [], knowledge: {}, git: {} } }), true)
+    // 스킬 · 바인딩 · 끼워 넣는 단계가 base로 다시 올라오지 못한다 (ADR-0059 결정 2).
+    for (const key of ['skills', 'bindings', 'workflowExtensions', 'testing', 'agents']) {
+      assert.equal(validatePacks({ ...ok, base: { [key]: [] } }), false, key)
+    }
+    // 네임스페이스가 없으면 스킬 참조와 확장 토큰의 접두사를 정할 수 없다.
+    assert.equal(validatePacks({ schemaVersion: 1, packs: ok.packs }), false)
+    const profile = { schemaVersion: 1, id: 'x', kind: 'repository', namespace: 'x' }
+    assert.equal(validateProfile(profile), true)
+    assert.equal(validateProfile({ ...profile, kind: 'domain' }), false)
+  })
+  test('base가 없거나 모양이 틀려도 죽지 않고, 네임스페이스가 없으면 문서를 내지 않는다', () => {
+    assert.equal(baseProfile(null), null)
+    assert.equal(baseProfile({ packs: {} }), null)
+    assert.deepEqual(Object.keys(baseProfile({ namespace: 'x', base: [] })).sort(), ['id', 'kind', 'namespace', 'schemaVersion', 'title'])
+    const doc = baseProfile({ namespace: 'x', base: { roster: [{ unit: 'a', runner: 'b' }] } })
+    assert.equal(doc.id, 'x')
+    assert.deepEqual(doc.roster, [{ unit: 'a', runner: 'b' }])
+  })
+  test('프론트엔드 프로파일은 팩을 주입하지 않고 브라우저 자동화 도구는 웹 팩에만 있다', () => {
+    // 도메인 프로파일 파일은 없다. 팩을 고르지 않아도 놓이는 것은 목록의 base다 (ADR-0059).
+    const root = fileURLToPath(new URL('../../', import.meta.url))
+    assert.equal(exFs.existsSync(join(root, 'profiles')), false)
+    const catalog = readPackCatalog(root)
+    const profile = baseProfile(catalog)
+    assert.deepEqual(Object.keys(catalog.base).sort(), ['git', 'knowledge', 'roster', 'routing'])
+    assert.equal(profile.kind, 'domain')
+    assert.equal(profile.namespace, catalog.namespace)
+    const text = (value) => JSON.stringify(value ?? null)
+
+    assert.ok(!text(profile).includes('playwright'), '프로파일')
+    assert.equal(profile.testing, undefined, '프로파일은 러너를 기본값으로 두지 않는다')
+    // 프로파일에는 저장소가 고를 것이 없다 (ADR-0058).
+    for (const field of ['agents', 'skills', 'bindings', 'workflowExtensions']) {
+      assert.equal(profile[field], undefined, field)
+    }
+    assert.deepEqual(packIds(catalog), ['ui', 'project-design', 'supabase', 'posthog', 'web', 'react-native', 'lynx'])
+    const environments = ['web', 'react-native', 'lynx']
+    for (const [id, pack] of Object.entries(catalog.packs)) {
+      assert.equal(text(pack).includes('playwright'), id === 'web', id)
+      // 실행 환경과 서비스 팩은 의존성으로 제안된다. 나머지 둘은 저장소의 성격으로 고른다.
+      assert.equal(pack.detect?.dependencies?.length > 0, !['ui', 'project-design'].includes(id), id)
+      assert.deepEqual(pack.requires ?? [], environments.includes(id) ? ['ui'] : [], id)
+    }
+    // 팩은 모르는 계층을 적지 않는다.
+    assert.equal(applyPacks(profile, catalog, ['lynx']).testing.layers.e2e, undefined)
+    assert.deepEqual(findPackProblems({ catalogs: [{ profile, catalog }] }), [])
+  })
+}
+
+// ---------------------------------------------------------------------------
+// 사람이 부를 때만 도는 스킬 (ADR-0057)
+// ---------------------------------------------------------------------------
+
+const { findManualInserts: exManualInserts } = await import('../generators/executors.mjs')
+
+test('manual이면 모델이 스스로 고르지 못하게 머리에 적는다', () => {
+  const source = '---\nname: a\n---\n본문\n'
+  assert.match(exFork(source, 'writer', { manual: true }).text, /\nbackground: false\ndisable-model-invocation: true\n---\n/)
+  assert.doesNotMatch(exFork(source, 'writer').text, /disable-model-invocation/)
+  // 원본이 직접 적으면 run과 어긋날 수 있다.
+  assert.deepEqual(exFork('---\nname: a\ndisable-model-invocation: false\n---\n본문\n', 'writer'), {
+    error: 'already-declared',
+  })
+})
+
+test('manual 스킬을 흐름에 끼우면 짚는다', () => {
+  const profile = {
+    skills: [
+      { id: 'inspect', run: { tier: 'reader', manual: true } },
+      { id: 'audit', run: { tier: 'reader' } },
+    ],
+    workflowExtensions: [
+      { workflow: '*', insert: [{ id: 'a11y', runner: 'audit' }, { id: 'peek', runner: 'inspect' }] },
+    ],
+  }
+  assert.deepEqual(exManualInserts(profile), [{ skill: 'inspect', workflow: '*', insert: 'peek' }])
+  assert.deepEqual(exManualInserts({}), [])
+  // 깨진 선언에서 죽지 않는다. id 없는 스킬이 runner 없는 삽입과 짝지어지지도 않는다.
+  const broken = {
+    skills: [{ run: { tier: 'reader', manual: true } }],
+    workflowExtensions: [null, { workflow: '*', insert: [null, { id: 'x' }] }],
+  }
+  assert.deepEqual(exManualInserts(broken), [])
+})
+
+test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual 스킬이다', async () => {
+  const read = (path) => exFs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  // 넷은 팩에 있다 — design은 화면 팩, 셋은 프로젝트 설계 팩 (ADR-0058).
+  const catalog = parseYaml(read('packs/packs.yaml'))
+  const raw = (await import('./pack-catalog.mjs')).baseProfile(catalog)
+  assert.equal(raw.agents, undefined)
+  assert.deepEqual(catalog.packs['project-design'].skills.map((s) => s.id), [
+    'project-design-inspect',
+    'project-design-decide',
+    'project-design-scaffold',
+  ])
+  const profile = (await import('./profile-packs.mjs')).applyPacks(raw, catalog, 'all')
+  const tiers = { design: 'writer', 'project-design-inspect': 'reader', 'project-design-decide': 'writer', 'project-design-scaffold': 'writer' }
+  for (const [id, tier] of Object.entries(tiers)) {
+    const skill = profile.skills.find((s) => s.id === id)
+    assert.equal(skill.run.tier, tier, id)
+    assert.equal(skill.run.manual, true, id)
+    assert.match(read(`.claude/skills/${id}/SKILL.md`), /^disable-model-invocation: true$/m, id)
+    assert.doesNotMatch(read(`packs/skills/${id}/SKILL.md`), /^(context|disable-model-invocation):/m, id)
+    assert.equal(exFs.existsSync(new URL(`../../.claude/agents/${id}.md`, import.meta.url)), false, id)
+  }
+  assert.deepEqual(exManualInserts(profile), [])
+  // 조사는 쓰기 도구를 들지 않는다 (ADR-0010).
+  assert.match(read('.claude/skills/project-design-inspect/SKILL.md'), /^agent: reader$/m)
+  // 흐름에 끼는 접근성 점검은 manual이 아니다.
+  assert.notEqual(profile.skills.find((s) => s.id === 'accessibility-audit').run.manual, true)
+  // 역할이 사라졌으면 그 커맨드도 남지 않는다.
+  for (const name of ['design', 'project-inspect', 'project-decide', 'project-scaffold']) {
+    assert.equal(exFs.existsSync(new URL(`../../.claude/commands/${name}.md`, import.meta.url)), false, name)
+  }
+})
+
+// ---------------------------------------------------------------- 앞 계층이 해당 없을 때 들어오는 길 (ADR-0060)
+// 첫 실제 실행이 통합 설계 앞에서 섰다. 화면은 해당 없음이고 통합은 해당인 변경이었는데,
+// 통합 설계는 화면 결과만 기다렸다.
+{
+  const 결과 = (layer, from) => ({ conditions: [{ evidence: `test.${layer}.result`, status: 'passed', from }] })
+  const 해당없음 = (layer) => ({ conditions: [{ evidence: `test.${layer}.applicability`, status: 'not-applicable', from: 'specification' }] })
+
+  test('앞 계층의 결과만 기다리는 계층 단계를 짚는다', () => {
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([
+        { id: 'integration-design', expectAnyOf: [결과('ui', 'ui-green'), 해당없음('integration')] },
+      ]),
+      [{ step: 'integration-design', layer: 'integration', previous: 'ui' }],
+    )
+  })
+  test('앞 계층의 수동 검증 결과만 기다려도 짚는다', () => {
+    const 수동 = { conditions: [{ evidence: 'test.integration.manual-result', status: 'passed', from: 'integration-green' }] }
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([{ id: 'e2e-design', expectAnyOf: [수동, 해당없음('e2e')] }]),
+      [{ step: 'e2e-design', layer: 'e2e', previous: 'integration' }],
+    )
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([{ id: 'e2e-design', expectAnyOf: [수동, 해당없음('integration'), 해당없음('e2e')] }]),
+      [],
+    )
+  })
+  test('해당 없음과 그 계층의 결과를 함께 요구하는 묶음은 길로 치지 않는다', () => {
+    const 섞임 = { conditions: [...해당없음('ui').conditions, ...결과('ui', 'ui-green').conditions] }
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([
+        { id: 'integration-design', expectAnyOf: [결과('ui', 'ui-green'), 섞임, 해당없음('integration')] },
+      ]),
+      [{ step: 'integration-design', layer: 'integration', previous: 'ui' }],
+    )
+  })
+  test('expect에서 앞 계층의 결과를 기다리면 묶음에 해당 없음이 있어도 짚는다', () => {
+    const expect = 결과('ui', 'ui-green').conditions
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([
+        { id: 'integration-design', expect, expectAnyOf: [해당없음('integration')] },
+        { id: 'integration-red', expect, expectAnyOf: [해당없음('ui'), 해당없음('integration')] },
+      ]),
+      [
+        { step: 'integration-design', layer: 'integration', previous: 'ui' },
+        { step: 'integration-red', layer: 'integration', previous: 'ui' },
+      ],
+    )
+  })
+  test('앞 계층의 해당 없음 묶음이 있으면 통과한다', () => {
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([
+        { id: 'integration-design', expectAnyOf: [결과('ui', 'ui-green'), 해당없음('ui'), 해당없음('integration')] },
+      ]),
+      [],
+    )
+  })
+  test('unit 결과와 자기 계층의 결과는 대상이 아니다', () => {
+    // unit은 판정 대상이 아니라 결과가 항상 있다. 자기 계층의 결과는 들어오는 길이 아니다.
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([
+        { id: 'ui-scaffold', expectAnyOf: [결과('unit', 'unit-green'), 해당없음('ui')] },
+        { id: 'e2e-design', expectAnyOf: [결과('e2e', 'e2e-red'), 해당없음('e2e')] },
+        { id: 'review', expectAnyOf: [결과('ui', 'ui-green')] },
+      ]),
+      [],
+    )
+  })
+  test('모양이 틀린 선언에서 죽지 않는다', () => {
+    assert.deepEqual(findLayerEntriesBlockedByPreviousLayer(undefined), [])
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([null, { id: 'ui-red', expectAnyOf: 'x' }, { id: 'e2e-red', expectAnyOf: [null, { conditions: 'x' }] }]),
+      [],
+    )
+  })
+  test('세 흐름 모두 앞 계층이 해당 없어도 다음 계층에 들어간다', () => {
+    for (const name of ['change', 'bugfix', 'review']) {
+      const { steps } = parseYaml(exFs.readFileSync(new URL(`../../workflows/${name}.yaml`, import.meta.url), 'utf8'))
+      assert.deepEqual(findLayerEntriesBlockedByPreviousLayer(steps), [], name)
+    }
+  })
+}
+// ---------------------------------------------------------------- 끼운 단계 안내
+// 흐름 명령이 워크플로 파일에 없는 단계를 알린다. 그 단계는 팩이 끼운다 (ADR-0059).
+test('끼운 단계가 없으면 안내를 내지 않는다', () => {
+  for (const none of [[], undefined, null]) assert.equal(renderInsertionNotice(none, 'packs/packs.yaml'), '')
+})
+test('모양이 틀린 원소는 세지 않고 죽지 않는다', () => {
+  assert.equal(renderInsertionNotice([null, {}, { id: '' }, { id: 3 }], 'packs/packs.yaml'), '')
+  const text = renderInsertionNotice([null, { profile: 'frontend', id: 'accessibility' }, {}], 'packs/packs.yaml')
+  assert.ok(text.startsWith('**워크플로 파일에 없는 단계가 1개 더 있다.**'))
+  assert.doesNotMatch(text, /undefined/)
+})
+test('끼운 단계의 개수 · 팩 목록 경로 · id를 입력 순서대로 적는다', () => {
+  const text = renderInsertionNotice(
+    [{ profile: 'frontend', id: 'accessibility' }, { profile: 'frontend', id: 'visual' }],
+    'packs/packs.yaml',
+  )
+  assert.ok(text.startsWith('**워크플로 파일에 없는 단계가 2개 더 있다.**\n\n'))
+  assert.ok(text.includes('- `packs/packs.yaml`의 팩이 `workflowExtensions`로 끼운다 — `accessibility` · `visual`\n\n'))
+  assert.ok(text.endsWith('\n\n'))
+})
+test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도메인이라는 말을 쓰지 않는다', () => {
+  const text = renderInsertionNotice([{ profile: 'frontend', id: 'accessibility' }], 'packs/packs.yaml')
+  assert.match(text, /삽입 지점은 팩이 소유하므로 그 파일에서 읽는다/)
+  assert.match(text, /팩이 끼운 단계가 통째로 빠지고/)
+  assert.doesNotMatch(text, /프로파일|도메인/)
+})
+
+// ---------------------------------------------------------------- 끼운 단계의 안내
+// 첫 실제 실행에서 `npm run step -- change accessibility`가 "그런 단계가 없다"고 답했다.
+// 기록은 됐는데 안내가 없어 그 단계만 선언을 직접 열어 봐야 했다.
+{
+  const { insertedStep } = await import('../briefing/step.mjs')
+  const 흐름 = {
+    id: 'change',
+    steps: [
+      { id: 'build', capability: 'implementation' },
+      {
+        id: 'documentation',
+        capability: 'documentation',
+        gate: 'require-x',
+        dependsOn: ['build'],
+        expectAnyOf: [{ conditions: [{ evidence: 'documentation-impact', status: 'required', from: 'build' }] }],
+      },
+    ],
+  }
+  const 끼움 = (mode) => [{
+    id: 'frontend',
+    workflowExtensions: [{
+      workflow: '*',
+      insert: [{
+        id: 'accessibility',
+        runner: 'accessibility-audit',
+        mode,
+        anchorCapability: 'documentation',
+        produces: ['frontend:a11y.audited'],
+        evidence: [{ kind: 'review-findings', required: true, artifactRequired: true }],
+        completion: { requiresEvidence: ['review-findings'] },
+        note: '지적만 낸다.\n둘째 줄.',
+      }],
+    }],
+  }]
+  const 안내 = (mode, evidence) => buildStepBriefing({
+    workflow: 흐름,
+    stepId: 'accessibility',
+    capabilities: new Map(),
+    profiles: 끼움(mode),
+    gates: new Map(),
+    evidence,
+    evidenceVocabulary: { 'review-findings': { statuses: ['recorded'] } },
+  })
+
+  test('앞에 끼운 단계는 앵커 단계의 선행 · 게이트 · 전이 조건을 그대로 받는다', () => {
+    const b = 안내('before')
+    assert.deepEqual(b.inserted, { by: 'frontend', mode: 'before', anchor: 'documentation', runner: 'accessibility-audit', note: '지적만 낸다.\n둘째 줄.' })
+    assert.deepEqual(b.dependsOn, ['build'])
+    assert.deepEqual(b.gates.map((g) => g.name), ['require-x'])
+    assert.equal(b.expectAnyOf.length, 1)
+    assert.deepEqual(b.evidence, [{ kind: 'review-findings', required: true, artifactRequired: true, statuses: ['recorded'] }])
+    assert.deepEqual(b.completion, { requiresEvidence: ['review-findings'] })
+    assert.deepEqual(b.produces, ['frontend:a11y.audited'])
+    assert.equal(b.matches, null)
+  })
+  test('뒤에 끼운 단계는 앵커 단계가 끝나기를 기다릴 뿐이다', () => {
+    const b = 안내('after')
+    assert.deepEqual(b.dependsOn, ['documentation'])
+    assert.deepEqual(b.gates, [])
+    assert.deepEqual(b.expectAnyOf, [])
+  })
+  test('끼운 단계의 전이 조건도 증거와 대조한다', () => {
+    const b = 안내('before', [{ kind: 'documentation-impact', status: 'required', step: 'build' }])
+    assert.equal(b.anyOfMatches.length, 1)
+    assert.ok(b.anyOfMatches[0][0].found)
+  })
+  test('끼운 단계의 안내는 어디에 누가 끼웠는지와 적는 법을 보여 준다', () => {
+    const text = renderStepBriefing(안내('before'))
+    assert.match(text, /^단계 {2}accessibility {3}\(change · 팩이 끼운 단계 — documentation 앞\)/)
+    assert.match(text, /실행자 {2}accessibility-audit {3}\(팩 목록 frontend\)/)
+    assert.match(text, /지적만 낸다\./)
+    assert.doesNotMatch(text, /둘째 줄/)
+    assert.match(text, /먼저 있어야 하는 것 {2}\(documentation 단계와 같다\)/)
+    assert.match(text, /npm run record -- change accessibility <kind> <status>/)
+    assert.match(renderStepBriefing(안내('after')), /documentation 뒤\)/)
+    // 공백뿐인 메모는 줄을 만들지 않는다.
+    const blank = 안내('before')
+    blank.inserted.note = '   '
+    assert.match(renderStepBriefing(blank), /팩 목록 frontend\)\n\n먼저 있어야 하는 것/)
+  })
+  test('끼운 단계의 증거는 안 적으면 필수이고, 선택이라고 적은 것은 그대로다', () => {
+    const profiles = 끼움('before')
+    profiles[0].workflowExtensions[0].insert[0].evidence = [{ kind: 'a' }, { kind: 'b', required: false }, null]
+    const b = buildStepBriefing({ workflow: 흐름, stepId: 'accessibility', capabilities: new Map(), profiles })
+    assert.deepEqual(b.evidence, [{ kind: 'a', required: true }, { kind: 'b', required: false }])
+    const text = renderStepBriefing(b)
+    assert.match(text, /a {25}필수/)
+    assert.match(text, /b {25}선택/)
+  })
+  test('워크플로에도 팩에도 없는 단계는 안내가 없다', () => {
+    assert.equal(buildStepBriefing({ workflow: 흐름, stepId: 'nope', capabilities: new Map(), profiles: 끼움('before') }), null)
+    // 앵커가 이 흐름에 없으면 끼워지지 않는다.
+    const 판정만 = { id: 'review', steps: [{ id: 'unit', capability: 'test-execution' }] }
+    assert.equal(buildStepBriefing({ workflow: 판정만, stepId: 'accessibility', capabilities: new Map(), profiles: 끼움('before') }), null)
+  })
+  test('끼운 단계의 선언이 모양이 틀려도 죽지 않는다', () => {
+    const profiles = [{ id: 'x', workflowExtensions: [{ workflow: '*', insert: [{ id: 'a', anchorCapability: 'documentation', evidence: 'x', produces: 3, note: 7 }] }] }]
+    const found = insertedStep(흐름, 'a', profiles)
+    assert.deepEqual([found.evidence, found.produces, found.note, found.anchor.id], [[], [], undefined, 'documentation'])
+    assert.doesNotThrow(() => renderStepBriefing(buildStepBriefing({ workflow: 흐름, stepId: 'a', capabilities: new Map(), profiles })))
+  })
+}
+
+// ---------------------------------------------------------------- 계층은 도구나 파일로 갈린다 (ADR-0061)
+// 러너 하나로 모든 계층을 도는 저장소는 계층을 적을 수 없었다. 하네스 자신이 그랬고,
+// 첫 실제 실행에서 쓰지 않는 라이브러리 이름을 덧붙여 우회했다.
+{
+  const 계층 = (libraries, filePatterns) => ({ libraries, ...(filePatterns ? { filePatterns } : {}) })
+
+  test('라이브러리가 다르면 파일 패턴 없이도 갈린다', () => {
+    assert.deepEqual(findIndistinctLayers({ unit: 계층(['vitest']), e2e: 계층(['@playwright/test']) }), [])
+  })
+  test('라이브러리가 같아도 두 계층의 파일 패턴이 다르면 갈린다', () => {
+    assert.deepEqual(
+      findIndistinctLayers({
+        unit: 계층(['node:test'], ['test/unit/**']),
+        integration: 계층(['node:test'], ['test/integration/**']),
+        e2e: 계층(['node:test'], ['test/e2e/**']),
+      }),
+      [],
+    )
+  })
+  test('라이브러리가 같은데 한쪽이라도 파일 패턴이 없으면 짚는다', () => {
+    assert.deepEqual(
+      findIndistinctLayers({ unit: 계층(['node:test'], ['a/**']), integration: 계층(['node:test']) }),
+      [{ layer: 'integration', other: 'unit', reason: 'no-file-patterns' }],
+    )
+    assert.deepEqual(
+      findIndistinctLayers({ unit: 계층(['node:test'], []), integration: 계층(['node:test'], ['b/**']) }),
+      [{ layer: 'integration', other: 'unit', reason: 'no-file-patterns' }],
+    )
+  })
+  test('라이브러리가 같고 같은 패턴을 함께 적으면 짚는다', () => {
+    assert.deepEqual(
+      findIndistinctLayers({ unit: 계층(['node:test'], ['t/**', 'a/**']), integration: 계층(['node:test'], ['b/**', 't/**']) }),
+      [{ layer: 'integration', other: 'unit', reason: 'shared-file-pattern', pattern: 't/**' }],
+    )
+  })
+  test('셋째 계층은 앞의 둘 모두와 견준다', () => {
+    assert.deepEqual(
+      findIndistinctLayers({
+        unit: 계층(['node:test'], ['a/**']),
+        integration: 계층(['node:test'], ['b/**']),
+        e2e: 계층(['node:test'], ['b/**']),
+      }),
+      [{ layer: 'e2e', other: 'integration', reason: 'shared-file-pattern', pattern: 'b/**' }],
+    )
+  })
+  test('수동 계층과 모양이 틀린 선언은 대상이 아니고 죽지 않는다', () => {
+    assert.deepEqual(findIndistinctLayers({ integration: { manual: {} }, e2e: { manual: {} } }), [])
+    assert.deepEqual(findIndistinctLayers(undefined), [])
+    assert.deepEqual(findIndistinctLayers([]), [])
+    assert.deepEqual(findIndistinctLayers({ unit: null, ui: 'x', e2e: { libraries: ['a'], filePatterns: 'x' } }), [])
+  })
+  test('구분되지 않는 이유를 고칠 방법과 함께 말한다', () => {
+    assert.match(describeIndistinctLayers({ other: 'unit', reason: 'no-file-patterns' }), /unit와 같은 라이브러리 집합이다.*filePatterns를 적어/)
+    assert.match(describeIndistinctLayers({ other: 'unit', reason: 'shared-file-pattern', pattern: 't/**' }), /"t\/\*\*"도 같다/)
+  })
+}
+
+// ---------------------------------------------------------------- 하네스 자신의 프로파일 (ADR-0062)
+// 하네스가 자기 흐름을 이 저장소에서 돌린다. 첫 실제 실행은 임시 프로파일로 했다.
+{
+  const own = parseYaml(exFs.readFileSync(new URL(`../../${OWN_PROFILE}`, import.meta.url), 'utf8'))
+
+  test('하네스 자신의 명령은 자기 프로파일을 가리킨다', () => {
+    const script = 'npm run step -- <workflow> <step> [--profile <경로>] [--run <runId>]'
+    for (const harnessPath of [null, '.']) {
+      assert.equal(
+        toolScript({ name: 'step', script }, harnessPath),
+        'npm run step -- <workflow> <step> --profile .agent-harness/profile.yaml [--run <runId>]',
+      )
+    }
+    // 소비 저장소로 낼 때는 그 저장소의 프로파일이다.
+    assert.match(toolScript({ name: 'step', script }, '.agent-harness/harness'), /--profile '?\.\.\/\.\.\/\.agent-harness\/profile\.yaml/)
+  })
+  test('자기 프로파일의 명령이 가리키는 테스트 파일이 있다', () => {
+    for (const layer of ['unit', 'integration', 'e2e']) {
+      const command = own.commands[`test.${layer}`].command
+      // 마지막 인자가 아니라 테스트 파일을 찾는다. 뒤에 옵션이 붙어도 본다 (#149 리뷰).
+      const file = command.split(' ').find((arg) => arg.endsWith('.mjs'))
+      assert.ok(file, command)
+      assert.ok(exFs.existsSync(new URL(`../../${file}`, import.meta.url)), command)
+    }
+  })
+  test('자기 프로파일은 러너 하나를 파일로 가르고 화면 계층을 적지 않는다', () => {
+    assert.equal(own.kind, 'repository')
+    assert.deepEqual(own.packs, [])
+    assert.deepEqual(Object.keys(own.testing.layers), ['unit', 'integration', 'e2e'])
+    assert.deepEqual(findIndistinctLayers(own.testing.layers), [])
+    assert.equal(own.commands['test.ui'], undefined)
+  })
+}
 // ---------------------------------------------------------------- 역할의 반환 (ADR-0047)
 // 역할을 나눠 불러도 부른 쪽 컨텍스트는 줄지 않았다. 스무 개의 반환이 전부 쌓였고,
 // 역할 문서는 무엇을 넣지 않는지 말하지 않았다. 새 역할을 추가하면서 이 절을 빠뜨리면

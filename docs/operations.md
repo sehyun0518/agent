@@ -71,10 +71,10 @@
 | — | `project-design-inspect` → `decide` → `scaffold` | **사람이 명시적으로.** 프로젝트당 한 번 |
 | — | `commit` · `push` · `pr-create` | **사람이 명시적으로** |
 
-**이 표에 없는 단계가 있다.** 프로파일이 `workflowExtensions`로 도메인 단계를 끼운다.
-그 목록은 여기 적지 않는다 — 프로파일이 소유하고 프로파일마다 다르다. 생성된 커맨드
+**이 표에 없는 단계가 있다.** 팩이 `workflowExtensions`로 단계를 끼운다.
+그 목록은 여기 적지 않는다 — 팩이 소유하고 저장소가 고른 팩마다 다르다. 생성된 커맨드
 (`.claude/commands/<workflow>.md`)가 무엇이 몇 개 붙는지 알려주고, 어디에 붙는지는
-`profiles/<id>/profile.yaml`에서 읽는다. 워크플로 파일과 이 표만 따르면 도메인 단계가
+`packs/packs.yaml`에서 읽는다. 워크플로 파일과 이 표만 따르면 팩의 단계가
 통째로 빠지고, 아무것도 그것을 지적하지 않는다.
 
 0단계는 소비 저장소가 `commands.preflight`를 선언했을 때만 있다. 툴체인 같은 흐름 밖
@@ -156,13 +156,13 @@ integration·e2e를 생략하려면 **사유와 승인**이 있어야 한다.
 | 토큰 부재·대비 부족 | `design` |
 | 테스트가 돌지 않음·red rejected | `tester` |
 | 마크업·렌더 상태 | `implementation` |
-| 데이터 페칭·상태 로직 | `state-data` |
+| 데이터 페칭·상태 로직 | `implementation` |
 | 커버리지 누락 | `tester` |
 | 문서 누락·설명과 계약 불일치 | `documentation` |
 | 문서 영향 판정이 없음 | `spec` |
-| 키보드·포커스·ARIA | `implementation` (발견은 `accessibility`) |
+| 키보드·포커스·ARIA | `implementation` (발견은 `accessibility-audit`) |
 
-이 표의 단일 출처는 `profiles/frontend/profile.yaml`의 `routing`이다.
+이 표의 단일 출처는 `routing`이다 — 코어 줄은 `packs/packs.yaml`의 `base`에, 화면 · 프로젝트 설계 줄은 같은 파일의 `ui` · `project-design` 팩에 있다 (ADR-0058 · ADR-0059).
 
 **재시도는 1회까지.** 같은 브리프로 두 번 실패하면 브리프를 보강하거나 상위로 올린다.
 정책 거부(`policy-denied`)는 재시도 대상이 아니다 — 다시 해도 같은 이유로 거부된다.
@@ -192,6 +192,36 @@ integration·e2e를 생략하려면 **사유와 승인**이 있어야 한다.
 덧붙이고, 재시도해도 덮어쓰지 않는다 — 읽는 쪽이 마지막을 본다(ADR-0033). 레코드에
 `step`을 적어야 게이트가 어느 단계 것인지 가린다.
 
+「마지막」은 **같은 단계의 같은 kind 가운데** 마지막이다. 판정을 정정하려면 같은 단계에 새
+값으로 한 건을 덧붙인다 — 앞 기록은 남지만 전이 근거로는 쓰이지 않고, 단계 안내가 「나중
+기록이 바꿨다」고 알린다. 다른 단계의 기록은 서로를 바꾸지 않는다.
+
+**소비 저장소에서는 그 저장소의 루트다.** 프로파일이 `<저장소>/.agent-harness/profile.yaml`
+이면 증거는 `<저장소>/.harness/runs/{runId}/evidence.yaml`이다. 하네스 체크아웃 안이나
+저장소가 따로 만든 작업 폴더에 쓰면 브리핑이 찾지 못한다 (ADR-0035 후속 · ADR-0044).
+
+**레코드는 명령으로 적는다** (ADR-0052).
+
+```bash
+npm run record -- change unit-red test.unit.red-proof confirmed \
+  --summary "2건 실패 — 기대한 이유" --artifact .harness/runs/<runId>/unit-red.txt \
+  --profile <프로파일> --run <runId>
+```
+
+없는 단계, 어휘에 없는 `kind`, 그 `kind`에 허용되지 않는 `status`, 빠진 원본 경로는
+**적지 않고** 이유를 말한다. 허용되는 값은 그 단계의 브리핑(`npm run step`)에 나온다.
+`--dry-run`을 주면 무엇이 덧붙는지만 보여 준다. 판정하지 않는다 — 증거가 옳은지는
+여전히 게이트와 사람이 본다.
+
+**손으로 적었으면 직후에 모양을 확인한다.**
+
+```bash
+npm run step -- change unit-green --profile <프로파일> --run <runId> --strict
+```
+
+대조될 수 없는 레코드가 있으면 무엇이 틀렸는지 말하고 0이 아닌 코드로 끝난다
+(§1.4.3).
+
 **격리 안에서 쓰지 않는다.** 격리된 역할(`isolation: worktree`)은 산출을 반환하고,
 증거는 **그것을 부른 쪽이 주 체크아웃에** 남긴다. 격리 안에 쓰면 worktree 정리와 함께
 사라진다 — 실제로 증거 파일 하나가 그렇게 소실됐다 (ADR-0018).
@@ -200,7 +230,8 @@ integration·e2e를 생략하려면 **사유와 승인**이 있어야 한다.
 소실은 커밋 여부와 무관했다. **대가는 증거가 한 머신에 갇히는 것이다** — 다른 기기·CI·
 다른 실행자는 못 본다.
 
-이 규칙을 강제하는 것은 없다. 어디에 쓰느냐는 실행 시점의 일이라 선언 검사가 닿지 않는다.
+어디에 쓰느냐를 강제하는 것은 없다. 실행 시점의 일이라 선언 검사가 닿지 않는다. 명령으로
+적으면 자리는 맞는다 — 브리핑이 읽는 그 파일에 적는다.
 
 ### 1.4.2.1 흐름 하나에 세션 하나
 
@@ -239,6 +270,11 @@ npm run step -- <workflow> <step> [--profile <경로>] [--run <runId>]     # 또
 capability·프로파일·게이트를 **호출 시점에** 읽으므로 내용이 낡지 않는다(ADR-0032).
 어휘는 읽지 않는다 — 토큰 이름만 나오고 뜻은 `docs/vocabulary.md`에 있다.
 
+팩이 끼운 단계도 같은 명령으로 본다 (`npm run step -- change accessibility`). 끼운 단계는
+자기 전이 조건을 선언하지 않으므로, 앞 · 함께 끼운 것은 앵커 단계의 선행 · 게이트 · 전이
+조건을 그대로 보여 주고 뒤에 끼운 것은 앵커 단계만 기다린다. 그 단계의 기록에는 실행자
+이름이 `producedBy`로 적힌다.
+
 `--profile`로 소비 저장소 프로파일을 주면 **돌릴 명령과 그 계층의 라이브러리·파일
 규약**이 함께 나온다(ADR-0035). 소비 프로파일은 하네스 ROOT 밖에 있어 걷어서는 못 찾는다.
 
@@ -246,8 +282,17 @@ capability·프로파일·게이트를 **호출 시점에** 읽으므로 내용�
 표시한다(ADR-0033). 흐름이 하나뿐이면 안 줘도 찾는다. **여럿이면 고르라고 하고 대조하지
 않는다** — "가장 최근"을 고르면 다른 흐름의 증거로 통과했다고 말하게 된다.
 
+**대조될 수 없는 레코드는 무엇이 틀렸는지 말한다**(ADR-0044). `kind` · `status` ·
+`step`이 없는 것, 단계를 `step`이 아니라 `from`에 적은 것, 워크플로에 없는 단계, 어휘에
+없는 `kind`, 그 `kind`에 허용되지 않는 `status`다. 프로파일이 넣은 네임스페이스
+`kind`(`ns:kind`)는 보지 않는다. `--strict`를 주면 이런 레코드가 있거나 증거 파일을 읽지
+못했을 때 0이 아닌 코드로 끝난다.
+
+*남겨야 하는 증거* 절에 `kind`마다 허용되는 `status`와 그 단계에서 부를 `npm run record`
+줄이 나온다(ADR-0052).
+
 **보여주기만 한다.** 단계를 부르지도 증거를 남기지도 않고, **판정하지도 않는다** —
-증거가 있는지는 보이지만 그것이 맞는지는 여전히 사람이 본다.
+증거가 있는지, 대조될 수 있는 모양인지는 보이지만 그것이 맞는지는 여전히 사람이 본다.
 
 ### 1.4.4 두 흐름을 동시에 돌리지 않는다
 
@@ -340,9 +385,9 @@ capability·프로파일·게이트를 **호출 시점에** 읽으므로 내용�
 | 역할이 하는 일 | `capabilities/<id>/agents/*.md` | `npm run check` |
 | 도구·모델·권한 | `capabilities/<id>/capability.yaml` | `npm run check` |
 | 선행조건·산출물·증거 | 같은 파일 | `npm run check` |
-| 도메인 지식 (토큰·규칙) | `profiles/<id>/` | `npm run check` |
-| 삽입 단계의 증거·생략 조건 | `profiles/<id>/profile.yaml`의 `workflowExtensions[].insert[]` | `npm run check` |
-| 실행자 이름·단계 구성 | `profiles/<id>/profile.yaml` | `npm run check` |
+| 저장소마다 다른 지식 (토큰·규칙) | `packs/` | `npm run check` |
+| 삽입 단계의 증거·생략 조건 | `packs/packs.yaml`의 팩 `workflowExtensions[].insert[]` | `npm run check` |
+| 실행자 이름·단계 구성 | `packs/packs.yaml`의 `base` · 팩 `roster` | `npm run check` |
 | 작업 순서 | `workflows/*.yaml` | `npm run check` |
 | 금지 규칙 | `policies/` | `npm run check` |
 | 검증기 규칙 | `tooling/validators/` + `policy-enforcement.mjs` 레지스트리 | `npm run check` |
@@ -350,7 +395,7 @@ capability·프로파일·게이트를 **호출 시점에** 읽으므로 내용�
 | 새 토큰 | `docs/vocabulary.md` **+** `vocabulary.json` | `npm run check` |
 | 승인의 명령 패턴 | `tooling/generators/permissions.json` | `npm run generate` |
 | 플랫폼 모델 이름 | `tooling/generators/platforms.json` | `npm run generate` |
-| 벤더링 팩을 새로 받음 | `profiles/<id>/skills/<pack>/` | `npm run vendor:record` **+** 그 diff를 리뷰 |
+| 벤더링 팩을 새로 받음 | `packs/skills/<pack>/` | `npm run vendor:record` **+** 그 diff를 리뷰 |
 
 **새 검증기 규칙은 순수 함수로 쓴다.** `validate.mjs`에 인라인으로 쓰면
 `contracts.test.mjs`가 닿지 못해 **그 통제의 회귀가 없다** — 통제는 있는데 그것이 나중에
@@ -370,9 +415,9 @@ capability·프로파일·게이트를 **호출 시점에** 읽으므로 내용�
 | 답 | 위치 |
 |---|---|
 | 예 | `capabilities/` |
-| 아니오 | `profiles/frontend/` |
+| 아니오 | `packs/` |
 
-React 규칙 → 아니오 → 프로파일. 테스트 실행 → 예 → Capability.
+React 규칙 → 아니오 → 팩. 테스트 실행 → 예 → Capability.
 디자인 토큰 → 아니오 → 프로파일. 계약 고정 → 예 → Capability.
 
 판단이 애매하면 **프로파일에 넣는다.** 나중에 Capability로 올리는 건 쉽고,
@@ -406,6 +451,7 @@ mkdir -p capabilities/<id>/{agents,hooks,tests}
 - `readonly` 역할이 쓰기 도구를 드는 것, 정책이 지정한 검증기가 실재하지 않는 것
 - 코어 증거가 `artifactRequired` 없이 선언되는 것 (경로 없는 증거는 세션과 함께 사라진다)
 - `moot`을 허용하는 계층에서 그 분기를 지우는 것 (ADR-0012가 연 경로가 조용히 닫힌다)
+- 구현은 `moot`으로 넘어가는데 그 뒤 green 단계에는 분기가 없는 것 (넘어간 단계의 기록을 기다리게 된다, ADR-0056)
 - 스캐폴드 단계를 지우거나 red 게이트 뒤로 미는 것 (ADR-0011이 푼 교착이 되살아난다)
 - 어휘가 연 수동 검증 경로를 선언이 안 내놓는 것, `manual` 계층에 러너 명령이 함께 있는 것
 - 선행 토큰의 생산자가 흐름 안에도 `assumes`에도 없는 것 (되돌려도 갈 곳이 없다)
@@ -510,7 +556,7 @@ git status             # 미러가 손으로 고쳐지지 않았는지
 - `policies/README.md`의 ⏳ 항목이 아직도 강제되지 않는가 → ADR-0002 조건 재검토
 - `docs/vocabulary.md`에 아무도 안 쓰는 토큰이 쌓이지 않았는가
 - 에이전트 `description`이 길어지지 않았는가 (세션마다 로드되는 유일한 부분)
-- `profiles/`가 하나뿐인가 → 하나면 "도메인 무관"은 아직 검증되지 않은 주장이다
+- 팩 목록의 `base`가 늘지 않았는가 → 어느 저장소에나 붙는 것만 있어야 한다 (ADR-0059)
 
 ---
 
@@ -629,6 +675,6 @@ gh release create v<버전> --title "v<버전> — <같은 한 줄>" --notes "<�
 | 커밋 후 자동으로 푸시 | 되돌리기 어려운 작업을 의도하지 않은 시점에 실행 |
 | 어휘 파일을 한쪽만 고침 | 사람이 읽는 것과 기계가 읽는 것이 갈라짐 |
 | 벤더링 파일에 lint --fix를 돌림 | 상류 변경과 우리 수정이 구분되지 않음. 실제로 났다 |
-| 워크플로 파일만 읽고 진행함 | 프로파일이 끼운 도메인 단계가 조용히 빠짐 |
+| 워크플로 파일만 읽고 진행함 | 팩이 끼운 단계가 조용히 빠짐 |
 | 수동으로 확인하고 생략으로 기록함 | 검증한 것과 안 한 것이 같은 토큰이 되고 승인만 남발됨 |
 | 계약이 모호한데 추측으로 진행함 | 이후 계층이 검증 안 된 가정 위에 서고, 판정 때는 되돌리기에 비쌈 |

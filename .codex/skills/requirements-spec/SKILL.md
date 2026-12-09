@@ -49,7 +49,7 @@ description: >
 > 받게 된다 (ADR-0021).
 >
 > **지표까지만 묻는다.** 이벤트 이름·속성·타입은 계약이라 `specification`이 고정한다
-> (`profiles/frontend/knowledge/OBSERVABILITY.md`). 여기서 스키마까지 요구하면
+> (`packs/knowledge/OBSERVABILITY.md`). 여기서 스키마까지 요구하면
 > 요구사항이 계약 일을 앞당긴다.
 
 > **`DESIGN.md`가 비어 있으면 경고하고 통과한다.** 기본값 "표준 따름"이 가리킬 표준이
