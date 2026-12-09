@@ -77,7 +77,7 @@ capabilities/                 작업 레이어의 단일 출처입니다.
   <id>/agents/                역할의 실행 지침을 보관합니다.
   <id>/hooks/ tests/ evals/   산출 검사와 평가 자료를 보관합니다.
 
-workflows/                    change, bugfix, review 순서를 정의합니다.
+workflows/                    change, change-light, bugfix, review 순서를 정의합니다.
   gates/                      레이어 사이의 이관 조건을 검사합니다.
 
 .agent-harness/profile.yaml   하네스가 자기 흐름을 돌릴 때 쓰는 프로파일입니다.
@@ -180,7 +180,7 @@ npm run check
 
 | 커맨드 | 무엇 | 어디서 유도하나 |
 |---|---|---|
-| `/change` `/bugfix` `/review` | 흐름 전체 | `workflows/*.yaml` |
+| `/change` `/change-light` `/bugfix` `/review` | 흐름 전체 | `workflows/*.yaml` |
 | `/git-*` | Git 작업 하나씩 | `chaining.autoTriggerable: false`인 변형 |
 | `/project-design-*` `/design` | 프로젝트 상수 · 디자인 표준 | 사람이 부를 때만 도는 스킬(`run.manual`). 커맨드가 아니라 스킬 자체가 진입점입니다 |
 
@@ -282,5 +282,6 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0055](docs/adr/0055-step-without-role.md) | 단계를 역할 없이 돌립니다. 스킬이 따로 돌고, 실행자는 등급에서 생성됩니다. |
 | [ADR-0056](docs/adr/0056-moot-skips-noop-steps.md) | 첫 실행부터 통과한 계층은 빈 구현과 재실행을 넘어갑니다. |
 | [ADR-0051](docs/adr/0051-pack-catalog.md) | 실행 환경별 규칙 팩 · 도구 · 테스트 계층을 프로파일에서 빼 팩 목록에 둡니다. 저장소가 고른 팩만 주입되고 초기 설정이 의존성을 보고 제안합니다. |
+| [ADR-0045](docs/adr/0045-light-change-workflow.md) | 작은 변경용 흐름을 둡니다. unit · ui만 돌고, 쓸 수 있는지는 계약 고정이 판정합니다. |
 
 구조 이관 내역은 [docs/migration/inventory.md](docs/migration/inventory.md)에서 확인할 수 있습니다.

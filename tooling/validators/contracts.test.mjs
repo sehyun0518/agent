@@ -5289,3 +5289,65 @@ test('계약 고정 단계가 승인 기록을 남길 수 있다고 선언하고
   const gate = parseGateHeader(readFileSync(new URL('../../workflows/gates/require-test-evidence.md', import.meta.url), 'utf8'))
   assert.ok(gate.consumes.includes('approval-record'))
 })
+
+// ---------------------------------------------------------------- 작은 변경용 흐름 (ADR-0045)
+// change-light는 change의 축소판이지 예외가 아니다. 가볍게 만들다가 red나 스캐폴드가
+// 빠지면 그것이 흐름 밖에서 고치던 것과 같아진다.
+{
+  const { readFileSync } = await import('node:fs')
+  const load = (name) =>
+    parseYaml(readFileSync(new URL(`../../workflows/${name}.yaml`, import.meta.url), 'utf8'))
+  const light = load('change-light')
+  const full = load('change')
+  const lightStep = (id) => light.steps.find((s) => s.id === id)
+  const isGit = (s) => s.capability === 'git-operations'
+
+  test('change-light의 unit · ui 단계는 change와 선언이 같다', () => {
+    const layered = light.steps.filter(
+      (s) => !isGit(s) && !['specification', 'documentation', 'final-verification', 'review'].includes(s.id),
+    )
+    assert.equal(layered.length, 10)
+    for (const step of layered) {
+      assert.deepEqual(step, full.steps.find((s) => s.id === step.id), `${step.id}가 change와 다르다`)
+    }
+  })
+
+  test('change-light에는 요구사항 · integration · e2e 단계가 없다', () => {
+    const ids = light.steps.map((s) => s.id)
+    assert.equal(ids.includes('requirements'), false)
+    assert.deepEqual(
+      light.steps.filter((s) => ['integration', 'e2e'].includes(s.variant)),
+      [],
+    )
+    assert.deepEqual(light.assumes, ['requirements.spec', 'requirements.completed'])
+    assert.equal(lightStep('specification').trigger, 'manual')
+  })
+
+  // 자격 조건이다. 이것이 빠지면 통합 경계를 건드리는 변경이 이 흐름으로 판정까지 간다.
+  test('change-light의 review는 integration · e2e의 해당 없음 판정과 그 승인을 요구한다', () => {
+    const conditions = lightStep('review').expect
+    const has = (evidence, status, from) =>
+      conditions.some((c) => c.evidence === evidence && c.status === status && c.from === from)
+    for (const layer of ['integration', 'e2e']) {
+      assert.ok(has(`test.${layer}.applicability`, 'not-applicable', 'specification'), `${layer} 해당 없음을 보지 않는다`)
+    }
+    assert.ok(has('test.unit.result', 'passed', 'unit-green'))
+    // 두 계층을 언제나 건너뛰는 흐름이다. 승인이 전이 조건에 있어야 판정 전에 드러난다 (ADR-0066).
+    assert.ok(has('approval-record', 'granted', 'specification'))
+    // 조건이 하나라도 빠져도 되는 갈래가 없어야 한다.
+    assert.equal(lightStep('review').expectAnyOf, undefined)
+  })
+
+  // 최종 검증과 판정 증거는 change와 같다 (ADR-0043). 가벼운 흐름이라고 빼지 않는다.
+  test('change-light도 최종 검증을 거쳐 판정하고, 통과 판정이 있어야 PR 단계로 간다', () => {
+    for (const id of ['final-verification', 'pr-create', 'pr-update']) {
+      assert.deepEqual(lightStep(id), full.steps.find((s) => s.id === id), `${id}가 change와 다르다`)
+    }
+    assert.deepEqual(lightStep('review').dependsOn, ['final-verification'])
+    assert.ok(
+      lightStep('review').expect.some(
+        (c) => c.evidence === 'test.final.result' && c.status === 'passed' && c.from === 'final-verification',
+      ),
+    )
+  })
+}
