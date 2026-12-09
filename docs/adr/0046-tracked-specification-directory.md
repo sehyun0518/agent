@@ -38,7 +38,7 @@ specification:
   directory: docs/specs
 ```
 
-없으면 `docs/specs`다. 저장소 프로파일이 도메인 프로파일보다 먼저다.
+없으면 `docs/specs`다. 저장소 프로파일이 팩 목록보다 먼저다.
 
 검증기는 이 값이 다음에 해당하면 거부한다.
 
