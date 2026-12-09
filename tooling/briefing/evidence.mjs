@@ -54,12 +54,20 @@ const lastMatch = (records, expectation) => {
   return { found: null, superseded }
 }
 
+function actualOf(list, expectation) {
+  const same = list.filter((r) => r?.kind === expectation.evidence && typeof r?.status === 'string')
+  if (!same.length) return {}
+  const fromStep = expectation.from ? same.filter((r) => r.step === expectation.from) : same
+  const last = (fromStep.length ? fromStep : same).at(-1)
+  return { actual: { status: last.status, ...(typeof last.step === 'string' ? { step: last.step } : {}) } }
+}
+
 /**
  * `expect` 하나하나에 대해 증거가 있는지.
  *
  * @param {Array<object>} records `evidence.yaml`이 담은 레코드
  * @param {Array<{evidence: string, status: string, from?: string}>} expectations
- * @returns {Array<{expectation: object, found: object|null, sameKind: boolean, superseded: object|null}>}
+ * @returns {Array<{expectation: object, found: object|null, sameKind: boolean, superseded: object|null, actual?: {status: string, step?: string}}>}
  */
 export function matchExpectations(records, expectations) {
   const list = Array.isArray(records) ? records : []
@@ -69,6 +77,9 @@ export function matchExpectations(records, expectations) {
     // 같은 kind가 다른 status나 다른 단계로 있으면 "아예 없다"와 다르다.
     // 무엇을 봐야 하는지가 달라지므로 갈라서 말한다.
     sameKind: list.some((r) => r?.kind === expectation.evidence),
+    // 그 kind로 마지막에 적힌 것. 「failed로 기록돼 있다」와 「아직 없다」는 할 일이 다르다
+    // (ADR-0069). 조건이 단계를 가리키면 그 단계의 기록을 먼저 본다.
+    ...actualOf(list, expectation),
   }))
 }
 
