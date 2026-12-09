@@ -5089,3 +5089,12 @@ test('상표명이 없으면 통과한다', () => {
   assert.deepEqual(findVendorNames([{ path: 'a.mjs', text: '리뷰 봇이 말했다' }]), [])
   assert.deepEqual(findVendorNames(undefined), [])
 })
+
+test('이름 하나가 다른 이름을 품어도 한 줄에 한 건이고 긴 이름으로 낸다', () => {
+  // 이름을 적지 않고 목록에서 고른다.
+  const longer = VENDOR_NAMES.find((name) => VENDOR_NAMES.some((other) => other !== name && name.includes(other)))
+  assert.ok(longer, '목록에 서로 품는 이름이 있어야 이 케이스가 뜻이 있다')
+  assert.deepEqual(findVendorNames([{ path: 'a.md', text: `x ${longer} y` }]), [{ path: 'a.md', name: longer, line: 1 }])
+  // 경로가 없는 항목에서 던지지 않는다.
+  assert.deepEqual(findVendorNames([{ text: longer }, null].filter(Boolean)), [])
+})
