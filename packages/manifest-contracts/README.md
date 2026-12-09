@@ -6,7 +6,7 @@ Capability · Profile · Workflow 선언의 **스키마 단일 출처**. 실행 
 | 파일 | 대상 |
 |---|---|
 | `capability.schema.json` | `capabilities/<id>/capability.yaml` |
-| `profile.schema.json` | `profiles/<id>/profile.yaml`, 소비 저장소의 `.agent-harness/profile.yaml` |
+| `profile.schema.json` | 소비 저장소의 `.agent-harness/profile.yaml`. `packs.schema.json`이 팩과 `base`의 모양을 여기서 빌린다 |
 | `workflow.schema.json` | `workflows/<id>.yaml` |
 | `vocabulary.json` | 코어 토큰 등록부 (`docs/vocabulary.md`의 기계 판독본) |
 | `orchestrator.schema.json` | `packages/orchestrator/orchestrator.yaml` |

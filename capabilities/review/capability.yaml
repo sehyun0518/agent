@@ -24,14 +24,20 @@ permissions:
   network: none
   destructive: false
 
+# 판정은 산문이 아니라 상태로 남긴다. 값이 passed · failed 둘뿐이어야 기계가 읽고,
+# 판정한 트리를 함께 적어야 그 뒤의 수정이 판정을 낡게 만든 것을 알 수 있다 (ADR-0043).
 evidence:
   - kind: review-findings
+    required: true
+    artifactRequired: true
+  - kind: review-verdict
     required: true
     artifactRequired: true
 
 completion:
   requiresEvidence:
     - review-findings
+    - review-verdict
 
 entrypoints:
   agents:

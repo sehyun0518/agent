@@ -10,11 +10,16 @@
 /**
  * @param {Map<string, any>|Iterable<[string, any]>} capabilities capability id → manifest
  * @param {Array<{id: string}>} agents 프로파일이 선언한 도메인 전용 역할
+ * @param {Array<{id: string, run?: object}>} skills 프로파일의 스킬. `run`을 단 것만 실행자다 (ADR-0055)
  * @returns {Set<string>} 실행자로 쓸 수 있는 이름 전체
  */
-export function resolveRunners(capabilities, agents = []) {
+export function resolveRunners(capabilities, agents = [], skills = []) {
   const entries = capabilities instanceof Map ? capabilities : new Map(capabilities)
-  const runners = new Set([...entries.keys(), ...agents.map((agent) => agent.id)])
+  const runners = new Set([
+    ...entries.keys(),
+    ...agents.map((agent) => agent.id),
+    ...skills.filter((skill) => skill?.run).map((skill) => skill.id),
+  ])
   for (const [id, capability] of entries) {
     for (const variant of Object.keys(capability?.variants ?? {})) runners.add(`${id}#${variant}`)
   }

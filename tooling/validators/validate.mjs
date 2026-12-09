@@ -11,21 +11,32 @@ import { fileURLToPath } from 'node:url'
 import Ajv from 'ajv/dist/2020.js' // 스키마가 draft 2020-12를 쓴다
 import addFormats from 'ajv-formats'
 import { parse as parseYaml } from 'yaml'
-import { librarySignature, findTestLayerConflicts } from './profile-testing.mjs'
+import { findIndistinctLayers, describeIndistinctLayers, findTestLayerConflicts } from './profile-testing.mjs'
+import { applyPacks, findPackProblems, findPackLayerProblems, describePackProblem, chosenPacks } from './profile-packs.mjs'
+import { readPackCatalog, packCatalogPath, baseProfile } from './pack-catalog.mjs'
+import { findSpecificationDirectoryProblem } from './profile-specification.mjs'
 import { createWorkflowGraph } from './workflow-graph.mjs'
 import { resolveRunners, findUnresolvedRunners, findDuplicateInserts } from './profile-roster.mjs'
 import { findDocumentationBypass } from './documentation-gate.mjs'
 import { findReadonlyWriteTools } from './agent-readonly.mjs'
 import { findEvidenceWithoutArtifact } from './evidence-artifact.mjs'
-import { findMissingMootBranches } from './workflow-red-proof.mjs'
+import { findMissingMootBranches, findMootWithoutPassThrough } from './workflow-red-proof.mjs'
 import { walk } from '../walk.mjs'
 import { findBrokenSectionRefs } from './doc-refs.mjs'
 import { findUnknownHookEvents, knownHookEvents, isHookDoc } from './hook-events.mjs'
 import { findLayerAdvice, renderLayerAdvice } from './layer-advice.mjs'
-import { findLayerStepsWithoutEscape, findUnproducedVerdicts } from './layer-applicability.mjs'
+import {
+  findLayerStepsWithoutEscape,
+  findLayerEntriesBlockedByPreviousLayer,
+  findUnproducedVerdicts,
+} from './layer-applicability.mjs'
 import { findMissingScaffolds } from './workflow-scaffold.mjs'
-import { findUnisolatedBackgroundAgents } from './background-isolation.mjs'
-import { toolRequirement } from './tools.mjs'
+import { findVendorNames } from './vendor-names.mjs'
+import { findUnknownGateEvidence } from './gate-evidence.mjs'
+import { parseGateHeader } from '../briefing/step.mjs'
+import { findUnisolatedBackgroundAgents, findIsolatedRolesFeedingLaterSteps } from './background-isolation.mjs'
+import { toolRequirement, writesFilesystem } from './tools.mjs'
+import { runSkills, findReaderWriteTools, findManualInserts } from '../generators/executors.mjs'
 import { findEscalationCycles, findDanglingEscalations } from './escalation.mjs'
 import {
   findMissingAggregationInputs,
@@ -117,6 +128,8 @@ addFormats(ajv)
 const schemas = {
   capability: ajv.compile(readJson(join(SCHEMA_DIR, 'capability.schema.json'))),
   profile: ajv.compile(readJson(join(SCHEMA_DIR, 'profile.schema.json'))),
+  // profile 스키마를 $ref로 가리킨다. 그 뒤에 컴파일해야 한다.
+  packs: ajv.compile(readJson(join(SCHEMA_DIR, 'packs.schema.json'))),
   workflow: ajv.compile(readJson(join(SCHEMA_DIR, 'workflow.schema.json'))),
   policy: ajv.compile(readJson(join(POLICY_SCHEMA_DIR, 'policy.schema.json'))),
   orchestrator: ajv.compile(readJson(join(SCHEMA_DIR, 'orchestrator.schema.json'))),
@@ -158,10 +171,23 @@ function consumerProfileArgs() {
   return paths
 }
 
+// 팩 목록은 하네스에 하나다. 도메인 프로파일 파일은 없다 — 전에 그것을 읽던 자리는
+// 목록의 `base`를 읽는다 (ADR-0059). 아래 검사들이 경로로 문서를 찾으므로 목록의 경로를
+// 그 문서의 경로로 쓴다.
+const CATALOG_PATH = packCatalogPath(ROOT)
+const CATALOG = existsSync(CATALOG_PATH) ? readPackCatalog(ROOT) : null
+/** 프로파일 문서. 목록의 경로면 `base`를, 아니면 그 파일을 읽는다. */
+const readProfile = (path) => (path === CATALOG_PATH ? baseProfile(CATALOG) : readYaml(path))
+/** 그 문서에 더해지는 팩 목록. 저장소 프로파일에는 없다. */
+const catalogFor = (path) => (path === CATALOG_PATH ? CATALOG : null)
+
 function collectProfilePaths() {
-  const paths = walk(join(ROOT, 'profiles'), (p) => basename(p) === 'profile.yaml')
+  const paths = baseProfile(CATALOG) ? [CATALOG_PATH] : []
   const consumer = join(ROOT, 'examples', 'consumer-repo', '.agent-harness', 'profile.yaml')
   if (existsSync(consumer)) paths.push(consumer)
+  // 하네스가 자기 흐름을 돌릴 때 쓰는 프로파일 (ADR-0062). 소비 저장소의 것과 같은 검사를 받는다.
+  const own = join(ROOT, '.agent-harness', 'profile.yaml')
+  if (existsSync(own)) paths.push(own)
   for (const path of consumerProfileArgs()) {
     if (!existsSync(path)) {
       console.error(`--profile ${path} 가 없다.`)
@@ -176,14 +202,23 @@ function collectProfilePaths() {
 
 const PROFILE_PATHS = collectProfilePaths()
 
-/** 도메인 제안을 고를 때 쓰는 후보. 어느 도메인인지는 정하지 않고 전부 보여준다. */
-const PROFILE_DOCS_ALL = PROFILE_PATHS.map((p) => readYaml(p)).filter(Boolean)
+const PACK_CATALOGS = PROFILE_PATHS.map((p) => ({ profile: readProfile(p), catalog: catalogFor(p) }))
+  .filter(({ profile, catalog }) => profile && catalog)
+
+/**
+ * 도메인 제안을 고를 때 쓰는 후보. 어느 도메인인지는 정하지 않고 전부 보여준다.
+ * 저장소가 고른 팩을 더한 모양이다 — 계층 규약은 팩에 있다 (ADR-0051).
+ */
+function domainsFor(consumer) {
+  const chosen = chosenPacks([consumer]) ?? []
+  return PROFILE_PATHS.map((p) => applyPacks(readProfile(p), catalogFor(p), chosen)).filter(Boolean)
+}
 
 /** 프로파일이 선언한 네임스페이스. 확장 토큰의 접두사는 여기 등록돼 있어야 한다. */
 function collectNamespaces() {
   const namespaces = new Set()
   for (const path of PROFILE_PATHS) {
-    const doc = readYaml(path)
+    const doc = readProfile(path)
     if (doc?.namespace) namespaces.add(doc.namespace)
   }
   return namespaces
@@ -426,9 +461,10 @@ function resolveSkill(ref) {
   if (ref.includes(':')) {
     const [namespace, name] = ref.split(':')
     for (const path of PROFILE_PATHS) {
-      const profile = readYaml(path)
+      const profile = readProfile(path)
       if (profile?.namespace !== namespace) continue
-      const entry = (profile.skills ?? []).find((s) => s.id === name)
+      // 팩의 스킬도 같은 네임스페이스로 가리킨다 (ADR-0051).
+      const entry = (applyPacks(profile, catalogFor(path), 'all').skills ?? []).find((s) => s.id === name)
       if (entry && existsSync(join(dirname(path), entry.path, 'SKILL.md'))) return true
     }
     return false
@@ -624,6 +660,15 @@ function checkWorkflowTokens(file, doc) {
     )
   }
 
+  // 앞 계층이 해당 없으면 그 결과가 없다. 그때 들어올 근거가 없으면 흐름이 막힌다 (ADR-0060).
+  for (const { step, previous } of findLayerEntriesBlockedByPreviousLayer(steps)) {
+    fail(
+      file,
+      `step:${step}: test.${previous}.result 를 기다리는데 test.${previous}.applicability = not-applicable 묶음이 없다. ` +
+        `${previous} 계층이 해당 없는 변경에서 이 단계에 들어올 근거가 없다. (ADR-0060)`,
+    )
+  }
+
   for (const missing of findUnproducedVerdicts(steps, CAPABILITIES)) {
     fail(file, `${missing}: 그 판정을 내는 단계가 흐름 안에 없다. (ADR-0038)`)
   }
@@ -652,6 +697,16 @@ function checkWorkflowTokens(file, doc) {
       file,
       `step:${step}: "${evidence}"가 moot을 허용하는데 그 분기가 없다. ` +
         `red가 관찰되지 않는 실행이 승인이 필요한 생략으로 몰린다. (ADR-0012)`,
+    )
+  }
+
+  // moot이면 구현과 재실행을 함께 넘어간다. 재실행 쪽 분기만 빠지면 넘어간 구현의
+  // 기록을 기다리게 된다 (ADR-0056).
+  for (const { step, dependsOn, evidence } of findMootWithoutPassThrough(steps, vocabulary.evidence)) {
+    fail(
+      file,
+      `step:${step}: "${dependsOn}"는 "${evidence}"가 moot이면 넘어가는데 이 단계에는 그 분기가 없다. ` +
+        `넘어간 단계의 기록을 기다리게 된다. (ADR-0056)`,
     )
   }
 
@@ -764,13 +819,35 @@ function loadWorkflows() {
 
 const WORKFLOWS = loadWorkflows()
 
+// 따로 도는 스킬의 실행자 등급. 생성기와 같은 표를 읽는다 (ADR-0055).
+const EXECUTOR_TIERS = JSON.parse(
+  readFileSync(join(ROOT, 'tooling', 'generators', 'executors.json'), 'utf8'),
+).tiers
+
 /**
  * 프로파일이 워크플로에 끼워 넣는 도메인 단계를 검사한다.
  * 순서의 단일 출처는 워크플로이고 프로파일은 삽입 지점만 선언한다 — 두 곳에서
  * 경쟁하는 순서 정의를 두지 않기 위해서다.
  */
 function checkWorkflowExtensions(file, doc) {
-  const runners = resolveRunners(CAPABILITIES, doc.agents ?? [])
+  const runners = resolveRunners(CAPABILITIES, doc.agents ?? [], doc.skills ?? [])
+
+  // 따로 도는 스킬은 역할 없이 단계를 돌린다 (ADR-0055). 역할에 걸던 검사를 여기에도 건다.
+  const agentIds = new Set((doc.agents ?? []).map((agent) => agent.id))
+  for (const skill of runSkills(doc)) {
+    if (agentIds.has(skill.id) || CAPABILITIES.has(skill.id)) {
+      fail(file, `skills/${skill.id}: run을 단 스킬의 id가 역할이나 capability와 겹친다. 실행자 이름이 둘을 가리킨다.`)
+    }
+    for (const tool of skill.run.tools ?? []) {
+      if (!toolRequirement(tool)) fail(file, `skills/${skill.id}: run.tools의 "${tool}"은 권한을 알 수 없는 도구다.`)
+    }
+  }
+  for (const { skill, workflow, insert } of findManualInserts(doc)) {
+    fail(file, `workflowExtensions[${workflow}].insert/${insert}: "${skill}"는 사람이 부를 때만 도는 스킬(run.manual)이다. 흐름에 끼울 수 없다 (ADR-0057).`)
+  }
+  for (const { skill, tool } of findReaderWriteTools(doc, EXECUTOR_TIERS, writesFilesystem)) {
+    fail(file, `skills/${skill}: reader 등급에 쓰기 도구 "${tool}"을 더했다. 읽기 전용이 깨진다 (ADR-0007).`)
+  }
 
   // roster는 오케스트레이터가 실행자 이름을 아는 유일한 통로이고, routing은 판정 결과가
   // 되돌아갈 소유자를 정한다. 둘 중 하나라도 실재하지 않는 이름을 담으면 그 경로는
@@ -877,7 +954,15 @@ function checkWorkflowExtensions(file, doc) {
 /**
  * 프로파일 권한은 좁힐 수만 있다. 넓히면 저장소 설정으로 정책을 우회할 수 있게 된다.
  */
-function checkProfilePermissions(file, doc) {
+function checkProfilePermissions(file, raw) {
+  // 저장소가 적은 팩은 목록에 있어야 한다 (ADR-0051).
+  for (const problem of findPackProblems({ catalogs: PACK_CATALOGS, profiles: [raw] })) {
+    if (problem.problem === 'unknown-pack') fail(file, describePackProblem(problem))
+  }
+  // 나머지 검사는 목록의 팩을 전부 더한 모양에 건다 — 어느 팩의 바인딩도 권한 상한과
+  // 주입 축 검사를 빠져나가지 못한다. 팩의 테스트 계층은 팩마다 따로 본다.
+  const doc = applyPacks(raw, catalogFor(file), 'all')
+
   checkWorkflowExtensions(file, doc)
 
   const testLayers = doc.testing?.layers ?? {}
@@ -887,24 +972,15 @@ function checkProfilePermissions(file, doc) {
       if (!testLayers[layer]) fail(file, `testing.layers.${layer}: domain 기본값이 없다.`)
     }
   }
-  const signatures = new Map()
-  for (const [layer, config] of Object.entries(testLayers)) {
-    // manual 계층에는 라이브러리가 없다. 서명 대조에서 빼지 않으면 manual 계층 둘이
-    // 서로 "같은 라이브러리 집합"으로 걸린다 — 둘 다 비어 있기 때문이다.
-    if (!config.manual) {
-      const signature = librarySignature(config)
-      if (signatures.has(signature)) {
-        fail(file, `testing.layers.${layer}: ${signatures.get(signature)}와 같은 라이브러리 집합이다. 계층을 도구로 구분할 수 없다.`)
-      }
-      signatures.set(signature, layer)
-    }
-
+  // 계층은 도구나 파일로 갈려야 한다 (ADR-0061).
+  for (const problem of findIndistinctLayers(testLayers)) {
+    fail(file, `testing.layers.${problem.layer}: ${describeIndistinctLayers(problem)}`)
   }
 
   // 명령은 있는데 계층 규약이 없으면 테스트를 쓰는 단계가 무엇을 쓸지 모른다.
   // 막지 않는다 — 저장소가 고르는 자리이고, 하네스가 라이브러리를 아는 순간
   // 도메인 무관이 무너진다 (ADR-0037).
-  for (const line of renderLayerAdvice(findLayerAdvice(doc, PROFILE_DOCS_ALL))) {
+  for (const line of renderLayerAdvice(findLayerAdvice(doc, domainsFor(raw)))) {
     advise(file, line)
   }
 
@@ -943,17 +1019,45 @@ function checkProfilePermissions(file, doc) {
     )
   }
 
+  // 계약을 두는 곳이 커밋되지 않는 자리면 정본이 한 기기에 갇힌다 (ADR-0046).
+  const specificationProblem = findSpecificationDirectoryProblem(doc.specification?.directory)
+  if (specificationProblem) {
+    const why = {
+      absolute: '저장소 루트 기준 상대 경로여야 한다.',
+      'escapes-repository': '저장소 밖을 가리킨다.',
+      'untracked-root': '커밋되지 않는 자리다. 계약은 정본이라 저장소가 추적하는 경로에 둔다.',
+    }[specificationProblem]
+    fail(file, `specification.directory "${doc.specification.directory}": ${why} (ADR-0046)`)
+  }
+
   // 러너와 수동 절차는 택일이다 (ADR-0013). 판정은 profile-testing.mjs가 한다.
   const TEST_LAYER_MESSAGE = {
     'both-runner-and-manual': (l) => `testing.layers.${l}: libraries와 manual이 함께 있다. 러너가 있으면 그것을 쓴다.`,
     'manual-with-command': (l) => `testing.layers.${l}: manual인데 commands.test.${l}가 있다. 러너가 있으면 그것을 쓴다.`,
     'missing-command': (l) => `testing.layers.${l}: repository override에는 commands.test.${l} 또는 manual이 필요하다.`,
+    'human-check-with-manual': (l) =>
+      `testing.layers.${l}: manual과 humanCheck가 함께 있다. 계층 전체가 수동이면 manual만 둔다 (ADR-0041).`,
+    'human-check-without-runner': (l) =>
+      `testing.layers.${l}: humanCheck인데 commands.test.${l}가 없다. 러너가 없으면 잔여분이 아니라 manual이다 (ADR-0041).`,
+    'human-check-unsupported-layer': (l) =>
+      `testing.layers.${l}: humanCheck를 둘 수 없는 계층이다. 어휘에 test.${l}.human-check가 없다 (ADR-0041).`,
+    'human-check-without-libraries': (l) =>
+      `testing.layers.${l}: humanCheck인데 libraries가 없다. 러너가 없으면 잔여분이 아니라 manual이다 (ADR-0041).`,
   }
-  for (const { layer, problem } of findTestLayerConflicts(testLayers, doc.commands, doc.kind)) {
+  for (const { layer, problem } of findTestLayerConflicts(testLayers, doc.commands, doc.kind, vocabulary.evidence)) {
     fail(file, TEST_LAYER_MESSAGE[problem](layer))
   }
 
   checkAgentPermissions(file, doc.agents, doc.permissions ?? { filesystem: 'write', network: 'allowlist' }, 'profile')
+  // 따로 도는 스킬도 도구를 든다 — 등급의 기본 도구에 스킬이 더한 것. 역할과 같은 한도를 건다 (ADR-0055).
+  checkAgentPermissions(
+    file,
+    runSkills(doc)
+      .filter((skill) => EXECUTOR_TIERS[skill.run.tier])
+      .map((skill) => ({ id: skill.id, tools: [...EXECUTOR_TIERS[skill.run.tier].tools, ...(skill.run.tools ?? [])] })),
+    doc.permissions ?? { filesystem: 'write', network: 'allowlist' },
+    'profile 따로 도는 스킬의',
+  )
   checkReadonlyAgents(file, doc.agents, 'profile')
 
   for (const binding of doc.bindings ?? []) {
@@ -999,6 +1103,26 @@ function checkProfilePermissions(file, doc) {
       variant?.permissions ?? capability.permissions,
       'binding',
     )
+  }
+}
+
+// ---------------------------------------------------------------- 팩 목록 (ADR-0051)
+
+function checkPackCatalog(file, catalog) {
+  const profile = baseProfile(catalog)
+  // `base`는 전에 고른 팩이 받던 검사를 그대로 받는다 — 팩을 전부 더한 모양으로.
+  checkProfilePermissions(file, profile)
+  for (const problem of findPackProblems({ catalogs: [{ profile, catalog }] })) {
+    fail(file, describePackProblem(problem))
+  }
+  // 팩 하나만 고른 저장소가 받는 계층을 본다 — 프로파일의 공통 계층과 합친 모양이다.
+  for (const problem of findPackLayerProblems(profile, catalog)) fail(file, describePackProblem(problem))
+  for (const [pack, config] of Object.entries(catalog.packs ?? {})) {
+    for (const skill of config.skills ?? []) {
+      if (!existsSync(join(dirname(file), skill.path, 'SKILL.md'))) {
+        fail(file, `packs.${pack}.skills "${skill.id}": ${skill.path}/SKILL.md가 없다.`)
+      }
+    }
   }
 }
 
@@ -1048,7 +1172,8 @@ const POLICY_PATHS = walk(join(ROOT, 'policies'), (p) => p.endsWith('.yaml'))
 const targets = [
   ...walk(join(ROOT, 'capabilities'), (p) => basename(p) === 'capability.yaml')
     .map((p) => [p, 'capability', checkCapabilityTokens]),
-  ...PROFILE_PATHS.map((p) => [p, 'profile', checkProfilePermissions]),
+  ...PROFILE_PATHS.filter((p) => p !== CATALOG_PATH).map((p) => [p, 'profile', checkProfilePermissions]),
+  ...(existsSync(CATALOG_PATH) ? [[CATALOG_PATH, 'packs', checkPackCatalog]] : []),
   ...walk(join(ROOT, 'workflows'), (p) => p.endsWith('.yaml'))
     .map((p) => [p, 'workflow', checkWorkflowTokens]),
   ...POLICY_PATHS.map((p) => [p, 'policy', checkPolicyEnforcement]),
@@ -1137,7 +1262,7 @@ for (const { command, script } of findMissingToolScripts(
 
 // 프로파일이 없는 이벤트를 매핑하면 차원 하나를 통째로 잃고, 그 사실이 어디서도 안 보인다.
 const PROFILE_DOCS = new Map(
-  PROFILE_PATHS.map((path) => [relative(ROOT, path), readYaml(path)]).filter(([, doc]) => doc),
+  PROFILE_PATHS.map((path) => [relative(ROOT, path), readProfile(path)]).filter(([, doc]) => doc),
 )
 //
 // 코어 목록이 비면 모든 매핑이 틀린 것이 되어 오탐이 쏟아진다. 목록이 있을 때만
@@ -1189,6 +1314,40 @@ for (const { capability, agent } of findUnisolatedBackgroundAgents(CAPABILITIES)
     join(ROOT, 'capabilities', capability, 'capability.yaml'),
     `역할 '${agent}'이 background: true인데 isolation이 없다. 쓰기 도구를 가진 역할이 ` +
       `부른 쪽과 같은 작업 트리에서 동시에 돈다 — isolation: worktree를 선언하라. (ADR-0028)`,
+  )
+}
+
+// 리뷰 봇의 상표명은 저장소에 남기지 않는다. 하네스는 특정 벤더의 것이 아니고,
+// 이름은 낡는다 — 열여섯 곳에 들어와 있었다 (#108).
+const NAME_SOURCES = [
+  ...walk(join(ROOT, 'docs'), (p) => p.endsWith('.md')),
+  ...walk(join(ROOT, 'tooling'), (p) => p.endsWith('.mjs')),
+  join(ROOT, 'README.md'),
+].filter(existsSync)
+for (const { path, name, line } of findVendorNames(
+  NAME_SOURCES.map((p) => ({ path: relative(ROOT, p), text: readFileSync(p, 'utf8') })),
+)) {
+  fail(join(ROOT, path), `${line}행에 '${name}'이 있다. 리뷰 봇의 상표명을 적지 않는다 — 붙는 봇은 저장소마다 다르다.`)
+}
+
+// 게이트가 본다고 적은 증거는 어휘에 있는 증거여야 한다. 단계 안내가 그 이름을 그대로 보여 준다.
+const GATE_HEADERS = walk(join(ROOT, 'workflows', 'gates'), (p) => p.endsWith('.md')).map((p) => [
+  relative(join(ROOT, 'workflows', 'gates'), p).replace(/\.md$/, ''),
+  parseGateHeader(readFileSync(p, 'utf8')),
+])
+for (const { gate, name } of findUnknownGateEvidence(GATE_HEADERS, vocabulary.evidence)) {
+  fail(
+    join(ROOT, 'workflows', 'gates', `${gate}.md`),
+    `소비 증거 '${name}'은 어휘에 없는 증거다. 산출물 토큰이 아니라 단계가 남기는 증거의 이름을 적는다.`,
+  )
+}
+
+// 격리된 역할의 산출은 다음 단계에 닿지 않는다. 흐름에는 커밋이 붙지 않는다.
+for (const { workflow, step, agent, next } of findIsolatedRolesFeedingLaterSteps(WORKFLOWS, CAPABILITIES)) {
+  fail(
+    join(ROOT, 'workflows', `${workflow}.yaml`),
+    `단계 '${step}'의 역할 '${agent}'이 격리돼 도는데 '${next}'가 그 단계에 기댄다. ` +
+      `격리 폴더에 쓴 것은 주 작업 폴더에 없어 다음 단계가 읽지 못한다 — 역할의 isolation을 뺀다. (ADR-0063)`,
   )
 }
 

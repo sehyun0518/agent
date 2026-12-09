@@ -7,8 +7,8 @@ Codex 전용 진입점은 `.codex/AGENTS.md`다. 그 문서는 **생성물**이�
 | 영역 | 위치 |
 |---|---|
 | 작업 계약 | `capabilities/<id>/capability.yaml` |
-| 역할 본문 | `capabilities/<id>/agents/` · `profiles/<id>/agents/` |
-| 도메인 바인딩 | `profiles/<id>/profile.yaml` |
+| 역할 본문 | `capabilities/<id>/agents/` |
+| 팩 목록 · 스킬 | `packs/packs.yaml` · `packs/skills/` |
 | 조정자 | `packages/orchestrator/` |
 | 워크플로 | `workflows/` |
 | 정책 | `policies/` |

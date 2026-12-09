@@ -1,0 +1,47 @@
+# 하네스가 자기 흐름(`/change` · `/bugfix` · `/review`)을 이 저장소에서 돌릴 때 쓰는
+# 프로파일이다 (ADR-0062). 소비 저장소의 `.agent-harness/profile.yaml`과 같은 계약이다.
+#
+# 생성물과는 무관하다. 하네스 자신의 `.claude/` · `.codex/`는 팩을 전부 담는다 — 모든
+# 팩의 생성 결과를 CI가 보기 위해서다. 여기의 `packs`는 흐름을 돌릴 때만 쓰인다.
+schemaVersion: 1
+id: agent-harness
+kind: repository
+namespace: harness
+title: 에이전트 하네스 자신
+
+commands:
+  test.unit:
+    command: node --test tooling/validators/contracts.test.mjs
+    description: 순수 함수 계약 테스트. 검증기 · 생성기 · 브리핑의 판정 함수를 본다.
+  test.integration:
+    command: node --test tooling/validators/generation-failure.test.mjs
+    description: 생성기를 임시 저장소에 실제로 돌린다.
+  test.e2e:
+    command: node --test tooling/validators/mirror.e2e.test.mjs
+    description: 커밋된 생성물을 읽는다 — 이 저장소에서 흐름 명령을 여는 사람이 보는 것.
+  # `test.ui`는 없다 — 화면이 없어 그 계층은 계약 고정 단계가 해당 없음으로 판정한다.
+  # 전체 검사는 `npm run check`다. 코어가 찾는 키가 아니라 여기 적지 않는다.
+
+# 화면이 없다. 화면 팩이 끼우는 접근성 점검 단계는 이 저장소의 흐름에 붙지 않는다.
+packs: []
+
+testing:
+  layers:
+    # 러너가 하나라 계층을 파일로 가른다 (ADR-0061).
+    unit:
+      libraries: ["node:test"]
+      filePatterns: ["tooling/validators/contracts.test.mjs"]
+    integration:
+      libraries: ["node:test"]
+      filePatterns: ["tooling/validators/generation-failure.test.mjs"]
+    e2e:
+      libraries: ["node:test"]
+      filePatterns: ["tooling/validators/*.e2e.test.mjs"]
+
+permissions:
+  network: none
+  destructive: false
+
+git:
+  commitConvention: conventional
+  automaticAttribution: forbidden

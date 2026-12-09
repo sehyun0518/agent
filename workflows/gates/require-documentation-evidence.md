@@ -3,8 +3,10 @@
 - 소유: **하네스**. 레이어가 아니다.
 - 연결: 워크플로 step의 `gate: [..., require-documentation-evidence]`
 - blocking: 예.
-- 소비 증거: `documentation-impact` · `documentation.changeset` ·
-  (판정이 `not-applicable`이면 사유는 그 판정 안에 있다)
+- 소비 증거: `documentation-impact` · `changed-files`
+
+`changed-files`는 문서화 단계가 남긴 것이고, 그 원본이 `documentation.changeset` 산출물이다.
+판정이 `not-applicable`이면 사유는 그 판정 안에 있다.
 
 ## 검사
 
@@ -14,7 +16,7 @@
 | `documentation-impact` | 통과 조건 |
 |---|---|
 | 없음 | 차단. 계약 고정 단계로 되돌린다 |
-| `required` | `documentation.changeset`이 있고, 판정이 지목한 문서가 실제로 그 안에 있다 |
+| `required` | 문서화 단계의 `changed-files`가 있고, 판정이 지목한 문서가 실제로 그 안에 있다 |
 | `not-applicable` | 그 판정이 구체적 사유를 담고 있음. 별도 증거를 요구하지 않는다 |
 
 `required` 판정이 문서 A·B를 지목했는데 changeset에 A만 있으면 차단이다. 부분 갱신을

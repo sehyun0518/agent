@@ -31,6 +31,9 @@
     "test.e2e.completed": {
       "producedBy": "test-execution#e2e"
     },
+    "test.final.completed": {
+      "producedBy": "test-execution#final"
+    },
     "test-design.unit.completed": {
       "producedBy": "test-design#unit"
     },
@@ -149,6 +152,12 @@
         "failed"
       ]
     },
+    "inference-confirmation": {
+      "statuses": [
+        "none",
+        "confirmed"
+      ]
+    },
     "changed-files": {
       "statuses": [
         "recorded"
@@ -205,6 +214,13 @@
         "failed"
       ]
     },
+    "test.e2e.human-check": {
+      "statuses": [
+        "passed",
+        "failed",
+        "pending"
+      ]
+    },
     "test.unit.red-proof": {
       "statuses": [
         "confirmed",
@@ -253,6 +269,19 @@
       "statuses": [
         "required",
         "not-applicable"
+      ]
+    },
+    "test.final.result": {
+      "statuses": [
+        "passed",
+        "failed",
+        "errored"
+      ]
+    },
+    "review-verdict": {
+      "statuses": [
+        "passed",
+        "failed"
       ]
     },
     "review-findings": {

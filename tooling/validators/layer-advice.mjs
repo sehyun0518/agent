@@ -1,9 +1,9 @@
-// 소비 저장소가 테스트 계층을 어떻게 쓰는지 안 적었을 때 도메인 프로파일의 것을
+// 소비 저장소가 테스트 계층을 어떻게 쓰는지 안 적었을 때 팩 목록의 것을
 // 알려준다.
 //
 // **막지 않는다.** 저장소가 자기 도구를 고르는 자리이고, 하네스가 `vitest`를 아는
 // 순간 도메인 무관이라는 주장이 무너진다 (`AGENT.md`). 그래서 하네스가 아니라
-// **도메인 프로파일이 출처**다 — 하네스는 "frontend는 이렇게 쓴다"를 옮길 뿐이다.
+// **고른 팩이 출처**다 — 하네스는 "frontend는 이렇게 쓴다"를 옮길 뿐이다.
 //
 // 실제 저장소가 이 상태였다. blog가 명령 넷(`test.unit`·`test.ui`·…)을 선언하고
 // `testing.layers`는 하나도 안 적었다. **아무도 아무 말을 안 했다.**
@@ -75,7 +75,7 @@ export function renderLayerAdvice(advice) {
   const lines = []
   for (const { layer, suggestions = [] } of advice ?? []) {
     if (suggestions.length === 0) {
-      lines.push(`testing.layers.${layer}가 없다. 도메인 프로파일에도 그 계층이 없어 제안할 것이 없다.`)
+      lines.push(`testing.layers.${layer}가 없다. 팩 목록에도 그 계층이 없어 제안할 것이 없다.`)
       continue
     }
     for (const s of suggestions) {

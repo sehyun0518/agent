@@ -15,19 +15,17 @@
 cat workflows/change.yaml     # 대본. 자동으로 돌지 않는다
 ```
 
-프론트엔드 프로파일이 켜져 있으면 여기에 세 단계가 더 끼어든다.
+저장소가 화면 팩(`ui`, 실행 환경 팩을 고르면 함께 온다)을 골랐으면 여기에 한 단계가 더 끼어든다.
 
 | 끼는 것 | 어디에 |
 |---|---|
-| `design` | `specification`과 **병렬** |
-| `state-data` | `implementation`과 **병렬** |
 | `accessibility` | `documentation` **앞** |
 
-이건 `profiles/frontend/profile.yaml`의 `workflowExtensions`가 정한다.
+이건 `packs/packs.yaml`의 `ui` 팩이 `workflowExtensions`로 정한다.
 
-**끼우지 않는 역할도 있다.** `project-design-inspect`·`decide`·`scaffold`는 삽입 선언이
-없어서 어느 흐름에도 안 들어간다. 그것이 곧 수동 전용이라는 뜻이다 — 기능 요청이
-프로젝트 골격을 다시 정하게 두지 않는다(ADR-0010).
+**끼우지 않는 것도 있다.** `design`과 `project-design-inspect`·`decide`·`scaffold`는 사람이
+부를 때만 도는 스킬이다(`run.manual`). 흐름에 끼울 수 없고 모델이 스스로 고르지도
+않는다 — 기능 요청이 프로젝트 골격을 다시 정하게 두지 않는다 (ADR-0010 · ADR-0057).
 
 ---
 
@@ -71,7 +69,7 @@ summary: "필수 슬롯 7/7, 수용 기준 3개, 미확인 추론 0"
 ## 2. specification — 스펙을 계약으로
 
 ```text
-호출: spec   (프로파일이 켜져 있으면 design과 동시에)
+호출: spec
 ```
 
 여기서 나오는 건 **파일**이다. 대화 속 설명은 계약이 아니다 — 하류는 격리된 컨텍스트에서
@@ -148,6 +146,10 @@ test-design#unit → unit red → implementation#logic → unit green
 → test-design#e2e → e2e red → implementation#e2e → e2e green
 ```
 
+integration · e2e는 테스트가 **첫 실행부터 전부 통과**할 수 있다. 앞 계층이 그 협력을 이미
+만들었기 때문이다. 그때는 `moot`로 남기고 그 계층의 구현과 green을 넘어간다 — 만들 것이
+없고, 다시 돌려도 같은 실행이다 (ADR-0056).
+
 unit은 DOM을 import하지 않고 진도 계산·잠금 판정·데이터 변환 같은 순수 함수만
 검증한다. UI는 검증된 함수와 실제 컴포넌트를 결합한다. integration은 여러 실제 모듈의
 경계를, e2e는 브라우저 사용자 여정을 검증한다.
@@ -179,7 +181,7 @@ summary: "컴포넌트는 정상 렌더됐고 원상 복구 단언이 실패함"
 구현자가 소비하는 세 가지 — 어느 것도 새로 정의하지 않는다:
 
 1. 고정된 계약 (2번 산출)
-2. 디자인 토큰 (프로파일의 `design`이 낸 것)
+2. 디자인 토큰 (저장소의 디자인 표준. 계약의 시각 확인 절이 무엇을 쓰는지 가리킨다)
 3. 데이터 접근 인터페이스 (시그니처. 실제 훅이 아니다)
 
 **테스트를 쓰지 않고 돌리기만 한다.** 이미 있는 테스트를 초록으로 만드는 것이 목표다.
@@ -254,18 +256,23 @@ step: specification
 
 ---
 
-## 6. accessibility — 프로파일이 끼워 넣은 단계
+## 6. accessibility — 팩이 끼운 단계
 
 ```text
-호출: accessibility   (프론트엔드 프로파일이 documentation 앞에 삽입)
+호출: accessibility   (화면 팩이 documentation 앞에 삽입)
+실행: accessibility-audit 스킬 — 따로 돈다. 읽기 전용 실행자가 돌린다
 ```
+
+이 단계에는 **역할이 없다.** 프로파일은 스킬에 "따로 돈다 · 읽기 전용 · 이 도구"만 적고,
+실행자 파일은 생성기가 낸다. 스킬은 부른 쪽의 대화를 보지 못하므로 흐름의 기록을
+입력으로 받는다 (ADR-0055).
 
 자동 검사 너머를 본다 — 키보드 조작, 포커스 관리, 스크린리더 시맨틱, 명도 대비,
 모션 환경설정.
 
-이 역할은 **코드를 고치지 않는다.** 지적만 낸다. 지적마다 파일·위치·근거 WCAG 기준과
+이 단계는 **코드를 고치지 않는다.** 지적만 낸다. 지적마다 파일·위치·근거 WCAG 기준과
 함께 **어떻게 고칠지**를 적고, `routing`이 정한 소유자를 표시한다. 대비 문제의 뿌리가
-토큰이면 `design`, 마크업이면 `implementation`이다.
+토큰이면 `design`(사람이 부른다), 마크업이면 `implementation`이다.
 
 고치지 않는 이유는 이 단계가 모든 계층 green 뒤에 있기 때문이다. 여기서 코드를 고치면
 그 수정을 검증할 단계가 뒤에 없고, 판정 레이어는 고치기 전 증거를 본다(ADR-0007).
@@ -348,7 +355,7 @@ summary: "내부 헬퍼 시그니처만 변경. 외부에서 관찰되는 계약
 
 지적마다 **파일·라인·위반한 규칙**을 적는다. 모호한 피드백은 라우팅이 불가능하다.
 
-소유자 이름은 `profiles/frontend/profile.yaml`의 `routing`이 정한다.
+소유자 이름은 `routing`이 정한다 — 코어 줄은 `packs/packs.yaml`의 `base`에, 나머지는 고른 팩에 있다.
 
 ---
 
@@ -394,7 +401,7 @@ commit ─╳→ push ─╳→ pr-create
 | 토큰 부재·대비 부족 | `design` |
 | 테스트가 안 돌음·red `rejected` | `tester` |
 | 마크업·렌더 상태 | `implementation` |
-| 데이터 페칭·상태 로직 | `state-data` |
+| 데이터 페칭·상태 로직 | `implementation` |
 | 커버리지 누락 | `tester` |
 | 문서 누락·설명과 계약 불일치 | `documentation` |
 | 문서 영향 판정이 없음 | `spec` |

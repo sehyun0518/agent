@@ -50,3 +50,44 @@ export function findMissingMootBranches(steps, evidence) {
   }
   return missing
 }
+
+/**
+ * moot으로 넘어가는 단계에 기대면서, 자기는 moot으로 넘어갈 분기가 없는 step.
+ *
+ * 첫 실행부터 전부 통과하면 만들 것이 없고, 바뀐 코드가 없으니 다시 돌려도 같은
+ * 실행이다. 그래서 구현 단계와 그 뒤의 재실행 단계를 함께 넘어간다 (ADR-0056).
+ * 재실행 단계의 분기만 지우면 그 단계가 구현 단계의 `changed-files`를 기다리게 되고,
+ * 넘어간 구현 단계는 그것을 남기지 않는다 — 흐름이 멈추거나 빈 기록을 꾸며 내게 된다.
+ *
+ * @param {Array} steps 워크플로의 steps
+ * @param {Record<string, {statuses: string[]}>} evidence vocabulary.json의 evidence 맵
+ * @returns {Array<{step: string, dependsOn: string, evidence: string}>}
+ */
+export function findMootWithoutPassThrough(steps, evidence) {
+  const mootKinds = (step) =>
+    new Set(
+      (step.expectAnyOf ?? [])
+        .flatMap((group) => group.conditions ?? [])
+        .filter(
+          (c) =>
+            RED_PROOF.test(c.evidence ?? '') &&
+            c.status === 'moot' &&
+            (evidence?.[c.evidence]?.statuses ?? []).includes('moot'),
+        )
+        .map((c) => c.evidence),
+    )
+  const byId = new Map((steps ?? []).map((step) => [step.id, step]))
+  const missing = []
+  for (const step of steps ?? []) {
+    const own = mootKinds(step)
+    for (const dep of step.dependsOn ?? []) {
+      const upstream = byId.get(dep)
+      // 구현 단계만 본다. red-proof를 받아 넘어가는 것은 그 단계다.
+      if (!upstream?.gate || ![].concat(upstream.gate).includes('require-red-evidence')) continue
+      for (const kind of mootKinds(upstream)) {
+        if (!own.has(kind)) missing.push({ step: step.id, dependsOn: dep, evidence: kind })
+      }
+    }
+  }
+  return missing
+}
