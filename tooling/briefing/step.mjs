@@ -104,6 +104,39 @@ export function passThroughOf(step, anyOfMatches) {
   return reason ? { reason, layer } : null
 }
 
+/** 해당 없음 판정에 사람의 승인 기록이 붙어야 하는 계층 (게이트 require-test-evidence · ADR-0004). */
+export const APPROVAL_LAYERS = ['integration', 'e2e']
+
+/**
+ * 해당 없음으로 넘어가는 계층에 승인이 필요한가, 있는가 (ADR-0066).
+ *
+ * @returns {null | 'granted' | 'missing'}
+ */
+export function approvalOf(passThrough, evidence) {
+  if (passThrough?.reason !== 'not-applicable' || !APPROVAL_LAYERS.includes(passThrough.layer)) return null
+  let last = null
+  for (const record of Array.isArray(evidence) ? evidence : []) {
+    if (record?.kind === 'approval-record') last = record.status
+  }
+  return last === 'granted' ? 'granted' : 'missing'
+}
+
+/**
+ * 이 단계가 남기는 증거를 전이 조건으로 보는 뒤 단계들. kind → 단계 id 목록.
+ */
+function neededByOf(steps, stepId) {
+  const found = {}
+  for (const later of steps ?? []) {
+    const conditions = [...(later?.expect ?? []), ...(later?.expectAnyOf ?? []).flatMap((g) => g?.conditions ?? [])]
+    for (const condition of conditions) {
+      if (condition?.from !== stepId || typeof condition.evidence !== 'string') continue
+      const list = (found[condition.evidence] ??= [])
+      if (typeof later.id === 'string' && !list.includes(later.id)) list.push(later.id)
+    }
+  }
+  return found
+}
+
 /**
  * 계층의 명령을 전부 다시 돌리는 변형이면 그 목록 (ADR-0064).
  *
@@ -234,6 +267,8 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     ? (step.expectAnyOf ?? []).map((g) => matchExpectations(evidence, g?.conditions))
     : null
 
+  const passThrough = passThroughOf(step, anyOfMatches)
+
   return {
     workflow: workflow.id,
     step: step.id,
@@ -266,7 +301,9 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     // 증거를 안 넘기면 대조하지 않는다. 흐름을 안 고르고 부르는 것이 기본 사용이다.
     matches: evidence ? matchExpectations(evidence, step.expect) : null,
     anyOfMatches,
-    passThrough: passThroughOf(step, anyOfMatches),
+    passThrough,
+    approval: approvalOf(passThrough, evidence),
+    neededBy: neededByOf(steps, step.id),
     requires: variant?.requires ?? capability?.requires ?? [],
     // 허용 status를 함께 낸다. kind만 보이면 값은 지어내게 된다 — 판정 하나에 표기가
     // 열두 가지로 적혔다 (ADR-0052).
@@ -432,6 +469,16 @@ export function renderStepBriefing(b) {
         : `${b.passThrough.layer} 계층의 테스트가 처음부터 통과했다 — 고칠 것이 없다 (ADR-0056)`
     out.push('', '넘어간다 — 이 단계는 하지 않는다')
     out.push(bullet([why, '역할을 부르지 않고 증거도 남기지 않는다. 다음 단계로 간다.']))
+    // 이 요구가 게이트 본문에만 있어서 판정 단계에 가서야 드러났다 (ADR-0066).
+    if (b.approval === 'granted') out.push(bullet(['✓ 사람의 승인 기록이 있다 (approval-record = granted)']))
+    if (b.approval === 'missing') {
+      out.push(
+        bullet([
+          '⚠ 사람의 승인 기록이 없다 — 이 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다',
+          `  적는 법  npm run record -- ${b.workflow} specification approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>`,
+        ]),
+      )
+    }
   }
 
   if (b.specification?.problem) {
@@ -482,7 +529,7 @@ export function renderStepBriefing(b) {
   }
 
   if (b.rerun) {
-    out.push('', '다시 돌릴 명령  (러너가 있는 계층 전부)')
+    out.push('', '다시 돌릴 명령  (계층별)')
     for (const layer of b.rerun) {
       const name = layer.layer.padEnd(12)
       if (layer.notApplicable) {
@@ -574,7 +621,13 @@ export function renderStepBriefing(b) {
     out.push('', '남겨야 하는 증거')
     for (const e of b.evidence) {
       if (!e?.kind) continue
-      const flags = [e.required ? '필수' : '선택', e.artifactRequired && 'artifact 필수']
+      // 선언은 「선택」인데 다음 단계의 전이 조건이 그것을 본다 — 실패 확인 증거가 그랬다.
+      const neededBy = b.neededBy?.[e.kind]
+      const flags = [
+        e.required ? '필수' : '선택',
+        e.artifactRequired && 'artifact 필수',
+        neededBy?.length && `${neededBy.join(' · ')} 단계가 본다`,
+      ]
         .filter(Boolean)
         .join(' · ')
       out.push(bullet([`${e.kind.padEnd(24)}  ${flags}`]))
@@ -588,7 +641,11 @@ export function renderStepBriefing(b) {
       out.push(bullet([`완료 조건  ${shown}`]))
     }
     // 손으로 적으면 필드 이름 하나가 달라도 대조가 조용히 0건이 된다. 적는 명령을 그대로 낸다.
-    out.push(bullet([`적는 법    npm run record -- ${b.workflow} ${b.step} <kind> <status> --summary "<한 줄>" [--artifact <경로>]`]))
+    // 원본이 전부 필수면 선택처럼 적지 않는다. 흐름과 프로파일을 고르는 인자도 함께 낸다 —
+    // 빼고 부르면 다른 흐름에 적거나 하네스 자신의 증거 자리에 적는다.
+    const kinds = b.evidence.filter((e) => e?.kind)
+    const artifact = kinds.length > 0 && kinds.every((e) => e.artifactRequired) ? '--artifact <경로>' : '[--artifact <경로>]'
+    out.push(bullet([`적는 법    npm run record -- ${b.workflow} ${b.step} <kind> <status> --summary "<한 줄>" ${artifact} [--profile <경로>] [--run <runId>]`]))
   }
 
   if (b.produces.length) {
@@ -606,7 +663,8 @@ export function renderStepBriefing(b) {
 
   out.push(
     '',
-    '자동 아님 — 단계 호출과 증거 기록은 사람이 한다 (ADR-0002). 기록은 npm run record로 적는다 (ADR-0052).',
+    // 「실행 automatic」 바로 아래에 「자동 아님」이 나와 역할이 헷갈렸다. 무엇이 자동이 아닌지 적는다.
+    '하네스가 단계를 스스로 부르지 않는다 — 단계 호출과 증거 기록은 사람 또는 메인 에이전트가 한다 (ADR-0002). 기록은 npm run record로 적는다 (ADR-0052).',
     '증거는 주 체크아웃에 쓴다 (ADR-0018 · operations.md §1.4.2).',
   )
   return out.join('\n')
