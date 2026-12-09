@@ -13,6 +13,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+/** 역할이 실행 중에 적는 메모리 자리. 트리에 넣지 않는다. */
+export const MEMORY_PATHS = ['.claude/agent-memory', '.claude/agent-memory-local']
+
 /** 어느 트리의 것인지 적어야 하는 증거. */
 export const TREE_KINDS = ['test.final.result', 'review-verdict']
 
@@ -32,7 +35,9 @@ export function workingTreeSha(root) {
     } catch {
       // 첫 커밋 전이다. 빈 인덱스에서 시작한다.
     }
-    git('add', '-A')
+    // 역할의 메모리는 제품 변경이 아니다. 판정 역할이 메모리에 적는 것만으로 "최종 검증 뒤에
+    // 무엇인가 바뀌었다"가 되면 안 된다. 추적되는 저장소에서도 뺀다.
+    git('add', '-A', '--', ':(top)', ...MEMORY_PATHS.map((path) => `:(top,exclude,glob)**/${path}/**`))
     const tree = git('write-tree')
     return /^[0-9a-f]{40,64}$/.test(tree) ? { tree } : { error: `트리 SHA가 아니다: ${tree}` }
   } catch (error) {

@@ -32,6 +32,8 @@ import {
 } from './layer-applicability.mjs'
 import { findMissingScaffolds } from './workflow-scaffold.mjs'
 import { findVendorNames } from './vendor-names.mjs'
+import { findUnknownGateEvidence } from './gate-evidence.mjs'
+import { parseGateHeader } from '../briefing/step.mjs'
 import { findUnisolatedBackgroundAgents, findIsolatedRolesFeedingLaterSteps } from './background-isolation.mjs'
 import { toolRequirement, writesFilesystem } from './tools.mjs'
 import { runSkills, findReaderWriteTools, findManualInserts } from '../generators/executors.mjs'
@@ -1326,6 +1328,18 @@ for (const { path, name, line } of findVendorNames(
   NAME_SOURCES.map((p) => ({ path: relative(ROOT, p), text: readFileSync(p, 'utf8') })),
 )) {
   fail(join(ROOT, path), `${line}행에 '${name}'이 있다. 리뷰 봇의 상표명을 적지 않는다 — 붙는 봇은 저장소마다 다르다.`)
+}
+
+// 게이트가 본다고 적은 증거는 어휘에 있는 증거여야 한다. 단계 안내가 그 이름을 그대로 보여 준다.
+const GATE_HEADERS = walk(join(ROOT, 'workflows', 'gates'), (p) => p.endsWith('.md')).map((p) => [
+  relative(join(ROOT, 'workflows', 'gates'), p).replace(/\.md$/, ''),
+  parseGateHeader(readFileSync(p, 'utf8')),
+])
+for (const { gate, name } of findUnknownGateEvidence(GATE_HEADERS, vocabulary.evidence)) {
+  fail(
+    join(ROOT, 'workflows', 'gates', `${gate}.md`),
+    `소비 증거 '${name}'은 어휘에 없는 증거다. 산출물 토큰이 아니라 단계가 남기는 증거의 이름을 적는다.`,
+  )
 }
 
 // 격리된 역할의 산출은 다음 단계에 닿지 않는다. 흐름에는 커밋이 붙지 않는다.

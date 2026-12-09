@@ -5098,3 +5098,88 @@ test('이름 하나가 다른 이름을 품어도 한 줄에 한 건이고 긴 �
   // 경로가 없는 항목에서 던지지 않는다.
   assert.deepEqual(findVendorNames([{ text: longer }, null].filter(Boolean)), [])
 })
+
+// ---------------------------------------------------------------- 완주가 짚은 나머지 셋
+// 역할마다 따로 돌린 완주에서 걸린 것들이다.
+const { findUnknownGateEvidence } = await import('./gate-evidence.mjs')
+const { MEMORY_PATHS } = await import('../briefing/tree.mjs')
+
+// `m` 플래그 아래 `$`가 첫 줄 끝에서 맞아, 판정 단계의 안내에 test.final.result가 빠졌다.
+test('게이트의 소비 증거를 여러 줄에 걸쳐 읽는다', () => {
+  const header = parseGateHeader('# g\n\n- blocking: 예.\n- 소비 증거: `a` · `b` ·\n  `c` ·\n  `d`\n\n본문의 `e`는 아니다.\n\n## 검사\n`f`\n')
+  assert.deepEqual(header.consumes, ['a', 'b', 'c', 'd'])
+  // 목록의 다음 항목에서 끊는다. 글의 끝에서도 끊는다.
+  assert.deepEqual(parseGateHeader('- 소비 증거: `a`\n- 다른 것: `b`\n').consumes, ['a'])
+  assert.deepEqual(parseGateHeader('- 소비 증거: `a` ·\n  `b`').consumes, ['a', 'b'])
+})
+
+test('게이트가 어휘에 없는 이름을 소비 증거로 적으면 검출한다', () => {
+  const vocabulary = { 'changed-files': {}, 'test.unit.red-proof': {}, 'test.ui.red-proof': {} }
+  const gates = [
+    ['ok', { consumes: ['changed-files', 'test.<layer>.red-proof'] }],
+    ['artifact', { consumes: ['documentation.changeset'] }],
+    ['layer', { consumes: ['test.<layer>.nothing'] }],
+    ['empty', {}],
+  ]
+  assert.deepEqual(findUnknownGateEvidence(gates, vocabulary), [
+    { gate: 'artifact', name: 'documentation.changeset' },
+    { gate: 'layer', name: 'test.<layer>.nothing' },
+  ])
+  assert.deepEqual(findUnknownGateEvidence(undefined, undefined), [])
+})
+
+test('실제 게이트의 소비 증거는 모두 어휘에 있다', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs')
+  const dir = new URL('../../workflows/gates/', import.meta.url)
+  const gates = readdirSync(dir)
+    .filter((name) => name.endsWith('.md'))
+    .map((name) => [name, parseGateHeader(readFileSync(new URL(name, dir), 'utf8'))])
+  const vocabulary = JSON.parse(readFileSync(new URL('../../packages/manifest-contracts/vocabulary.json', import.meta.url), 'utf8'))
+  assert.deepEqual(findUnknownGateEvidence(gates, vocabulary.evidence), [])
+  // 여러 줄 목록의 마지막 줄까지 읽혔는지 — 판정이 기대는 증거가 들어 있어야 한다.
+  const test = gates.find(([name]) => name === 'require-test-evidence.md')[1]
+  assert.ok(test.consumes.includes('test.final.result'))
+})
+
+// 판정 역할이 메모리에 적는 것만으로 "최종 검증 뒤에 무엇인가 바뀌었다"가 되면 안 된다.
+test('역할의 메모리 폴더는 트리에 넣지 않는다 — 추적되는 저장소에서도', () => {
+  const { repo, git } = treeRepo((dir, run) => {
+    for (const path of MEMORY_PATHS) {
+      recFs.mkdirSync(recPath.join(dir, path, 'review'), { recursive: true })
+      recFs.writeFileSync(recPath.join(dir, path, 'review', 'MEMORY.md'), 'v1\n')
+    }
+    run('add', '-A')
+    run('commit', '-q', '-m', 'memory')
+  })
+  try {
+    const before = workingTreeSha(repo)
+    assert.equal(before.tree, git('rev-parse', 'HEAD^{tree}').stdout.trim())
+    for (const path of MEMORY_PATHS) {
+      recFs.writeFileSync(recPath.join(repo, path, 'review', 'MEMORY.md'), 'v2\n')
+      recFs.writeFileSync(recPath.join(repo, path, 'review', 'new.md'), 'n\n')
+    }
+    assert.equal(workingTreeSha(repo).tree, before.tree)
+    // 안쪽 폴더의 메모리도 같다 (모노레포).
+    recFs.mkdirSync(recPath.join(repo, 'apps', 'web', MEMORY_PATHS[0]), { recursive: true })
+    recFs.writeFileSync(recPath.join(repo, 'apps', 'web', MEMORY_PATHS[0], 'x.md'), 'x\n')
+    assert.equal(workingTreeSha(repo).tree, before.tree)
+    // 다른 파일은 여전히 잡는다.
+    recFs.writeFileSync(recPath.join(repo, 'a.txt'), 'changed\n')
+    assert.notEqual(workingTreeSha(repo).tree, before.tree)
+  } finally {
+    recFs.rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('도구 없는 역할의 단계는 원본 파일을 누가 쓰는지 안내가 말한다', () => {
+  const caps = (tools) => new Map([['requirements', {
+    evidence: [{ kind: 'completeness-check', required: true, artifactRequired: true }],
+    entrypoints: { agents: [{ id: 'discussion', ...(tools ? { tools } : {}) }] },
+  }]])
+  const wf = { id: 'change', steps: [{ id: 'requirements', capability: 'requirements' }] }
+  const brief = (tools) => renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'requirements', capabilities: caps(tools) }))
+  assert.match(brief([]), /도구가 없다 — 글로 반환한다\. 증거 원본 파일은 부른 쪽이/)
+  // 도구가 있거나 선언하지 않았으면 말하지 않는다.
+  assert.doesNotMatch(brief(['Read', 'Write']), /도구가 없다/)
+  assert.doesNotMatch(brief(undefined), /도구가 없다/)
+})
