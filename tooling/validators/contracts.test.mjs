@@ -4179,3 +4179,106 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
   assert.match(text, /팩이 끼운 단계가 통째로 빠지고/)
   assert.doesNotMatch(text, /프로파일|도메인/)
 })
+
+// ---------------------------------------------------------------- 끼운 단계의 안내
+// 첫 실제 실행에서 `npm run step -- change accessibility`가 "그런 단계가 없다"고 답했다.
+// 기록은 됐는데 안내가 없어 그 단계만 선언을 직접 열어 봐야 했다.
+{
+  const { insertedStep } = await import('../briefing/step.mjs')
+  const 흐름 = {
+    id: 'change',
+    steps: [
+      { id: 'build', capability: 'implementation' },
+      {
+        id: 'documentation',
+        capability: 'documentation',
+        gate: 'require-x',
+        dependsOn: ['build'],
+        expectAnyOf: [{ conditions: [{ evidence: 'documentation-impact', status: 'required', from: 'build' }] }],
+      },
+    ],
+  }
+  const 끼움 = (mode) => [{
+    id: 'frontend',
+    workflowExtensions: [{
+      workflow: '*',
+      insert: [{
+        id: 'accessibility',
+        runner: 'accessibility-audit',
+        mode,
+        anchorCapability: 'documentation',
+        produces: ['frontend:a11y.audited'],
+        evidence: [{ kind: 'review-findings', required: true, artifactRequired: true }],
+        completion: { requiresEvidence: ['review-findings'] },
+        note: '지적만 낸다.\n둘째 줄.',
+      }],
+    }],
+  }]
+  const 안내 = (mode, evidence) => buildStepBriefing({
+    workflow: 흐름,
+    stepId: 'accessibility',
+    capabilities: new Map(),
+    profiles: 끼움(mode),
+    gates: new Map(),
+    evidence,
+    evidenceVocabulary: { 'review-findings': { statuses: ['recorded'] } },
+  })
+
+  test('앞에 끼운 단계는 앵커 단계의 선행 · 게이트 · 전이 조건을 그대로 받는다', () => {
+    const b = 안내('before')
+    assert.deepEqual(b.inserted, { by: 'frontend', mode: 'before', anchor: 'documentation', runner: 'accessibility-audit', note: '지적만 낸다.\n둘째 줄.' })
+    assert.deepEqual(b.dependsOn, ['build'])
+    assert.deepEqual(b.gates.map((g) => g.name), ['require-x'])
+    assert.equal(b.expectAnyOf.length, 1)
+    assert.deepEqual(b.evidence, [{ kind: 'review-findings', required: true, artifactRequired: true, statuses: ['recorded'] }])
+    assert.deepEqual(b.completion, { requiresEvidence: ['review-findings'] })
+    assert.deepEqual(b.produces, ['frontend:a11y.audited'])
+    assert.equal(b.matches, null)
+  })
+  test('뒤에 끼운 단계는 앵커 단계가 끝나기를 기다릴 뿐이다', () => {
+    const b = 안내('after')
+    assert.deepEqual(b.dependsOn, ['documentation'])
+    assert.deepEqual(b.gates, [])
+    assert.deepEqual(b.expectAnyOf, [])
+  })
+  test('끼운 단계의 전이 조건도 증거와 대조한다', () => {
+    const b = 안내('before', [{ kind: 'documentation-impact', status: 'required', step: 'build' }])
+    assert.equal(b.anyOfMatches.length, 1)
+    assert.ok(b.anyOfMatches[0][0].found)
+  })
+  test('끼운 단계의 안내는 어디에 누가 끼웠는지와 적는 법을 보여 준다', () => {
+    const text = renderStepBriefing(안내('before'))
+    assert.match(text, /^단계 {2}accessibility {3}\(change · 팩이 끼운 단계 — documentation 앞\)/)
+    assert.match(text, /실행자 {2}accessibility-audit {3}\(팩 목록 frontend\)/)
+    assert.match(text, /지적만 낸다\./)
+    assert.doesNotMatch(text, /둘째 줄/)
+    assert.match(text, /먼저 있어야 하는 것 {2}\(documentation 단계와 같다\)/)
+    assert.match(text, /npm run record -- change accessibility <kind> <status>/)
+    assert.match(renderStepBriefing(안내('after')), /documentation 뒤\)/)
+    // 공백뿐인 메모는 줄을 만들지 않는다.
+    const blank = 안내('before')
+    blank.inserted.note = '   '
+    assert.match(renderStepBriefing(blank), /팩 목록 frontend\)\n\n먼저 있어야 하는 것/)
+  })
+  test('끼운 단계의 증거는 안 적으면 필수이고, 선택이라고 적은 것은 그대로다', () => {
+    const profiles = 끼움('before')
+    profiles[0].workflowExtensions[0].insert[0].evidence = [{ kind: 'a' }, { kind: 'b', required: false }, null]
+    const b = buildStepBriefing({ workflow: 흐름, stepId: 'accessibility', capabilities: new Map(), profiles })
+    assert.deepEqual(b.evidence, [{ kind: 'a', required: true }, { kind: 'b', required: false }])
+    const text = renderStepBriefing(b)
+    assert.match(text, /a {25}필수/)
+    assert.match(text, /b {25}선택/)
+  })
+  test('워크플로에도 팩에도 없는 단계는 안내가 없다', () => {
+    assert.equal(buildStepBriefing({ workflow: 흐름, stepId: 'nope', capabilities: new Map(), profiles: 끼움('before') }), null)
+    // 앵커가 이 흐름에 없으면 끼워지지 않는다.
+    const 판정만 = { id: 'review', steps: [{ id: 'unit', capability: 'test-execution' }] }
+    assert.equal(buildStepBriefing({ workflow: 판정만, stepId: 'accessibility', capabilities: new Map(), profiles: 끼움('before') }), null)
+  })
+  test('끼운 단계의 선언이 모양이 틀려도 죽지 않는다', () => {
+    const profiles = [{ id: 'x', workflowExtensions: [{ workflow: '*', insert: [{ id: 'a', anchorCapability: 'documentation', evidence: 'x', produces: 3, note: 7 }] }] }]
+    const found = insertedStep(흐름, 'a', profiles)
+    assert.deepEqual([found.evidence, found.produces, found.note, found.anchor.id], [[], [], undefined, 'documentation'])
+    assert.doesNotThrow(() => renderStepBriefing(buildStepBriefing({ workflow: 흐름, stepId: 'a', capabilities: new Map(), profiles })))
+  })
+}

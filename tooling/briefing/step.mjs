@@ -128,7 +128,9 @@ function testLayerFor(variantId, profiles) {
 export function buildStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence, evidenceVocabulary }) {
   const steps = workflow?.steps ?? []
   const index = steps.findIndex((s) => s?.id === stepId)
-  if (index === -1) return null
+  // 워크플로 파일에 없으면 팩이 끼운 단계일 수 있다. 기록은 되는데 안내가 안 나오면
+  // 그 단계만 선언을 직접 열어 봐야 한다 — 첫 실제 실행에서 그랬다.
+  if (index === -1) return insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evidenceVocabulary })
 
   const step = steps[index]
   const capability = capabilities?.get(step.capability)
@@ -180,6 +182,55 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   }
 }
 
+/**
+ * 팩이 끼운 단계의 브리핑. 그런 단계가 없으면 null.
+ *
+ * 끼운 단계는 자기 전이 조건을 선언하지 않는다. `before` · `parallel-with`는 앵커 단계와
+ * 같은 자리에서 시작하므로 **앵커의 선행 단계 · 게이트 · 전이 조건을 그대로 받는다.**
+ * `after`는 앵커 단계가 끝난 뒤에 돈다.
+ */
+function insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evidenceVocabulary }) {
+  const inserted = insertedStep(workflow, stepId, profiles)
+  if (!inserted) return null
+  const anchor = inserted.anchor
+  const sharesEntry = inserted.mode !== 'after'
+  const expects = sharesEntry ? (anchor.expect ?? []) : []
+  const expectAnyOf = sharesEntry ? (anchor.expectAnyOf ?? []) : []
+  return {
+    workflow: workflow.id,
+    step: inserted.id,
+    position: null,
+    inserted: { by: inserted.profile, mode: inserted.mode ?? null, anchor: anchor.id, runner: inserted.runner ?? null, note: inserted.note ?? null },
+    capability: null,
+    variant: null,
+    title: null,
+    agents: [],
+    trigger: null,
+    command: null,
+    testLayer: null,
+    dependsOn: sharesEntry ? (anchor.dependsOn ?? []) : [anchor.id],
+    gates: (sharesEntry ? gateNames(anchor.gate) : []).map((name) => ({ name, ...parseGateHeader(gates?.get(name)) })),
+    expects,
+    expectAnyOf,
+    matches: evidence ? matchExpectations(evidence, expects) : null,
+    anyOfMatches: evidence ? expectAnyOf.map((g) => matchExpectations(evidence, g?.conditions)) : null,
+    requires: [],
+    // 계약의 기본값은 필수다. 읽을 때 기본값을 채우지 않으므로 여기서 채운다 — 안 적은 것이
+    // 「선택」으로 보이면 완료 조건과 어긋난다 (#146 리뷰).
+    evidence: inserted.evidence
+      .filter((e) => e !== null && typeof e === 'object')
+      .map((e) => ({
+        ...e,
+        required: e.required ?? true,
+        ...(e.kind && evidenceVocabulary?.[e.kind]?.statuses ? { statuses: evidenceVocabulary[e.kind].statuses } : {}),
+      })),
+    completion: inserted.completion,
+    produces: inserted.produces,
+    skippable: false,
+    insertions: [],
+  }
+}
+
 /** 워크플로에 있는 단계 id. 오타를 냈을 때 무엇이 있는지 보여주려고 쓴다. */
 export function stepIds(workflow) {
   return (workflow?.steps ?? []).map((s) => s?.id).filter(Boolean)
@@ -208,7 +259,7 @@ export function knownStepIds(workflow, profiles) {
 /**
  * 끼워 넣은 단계 하나의 선언. 워크플로의 단계가 아니면 여기서 찾는다.
  *
- * @returns {{id: string, evidence: object[], produces: string[], runner?: string, profile: string}|null}
+ * @returns {{id: string, evidence: object[], produces: string[], runner?: string, profile: string, mode?: string, anchor: object, completion: object|null, note?: string}|null}
  */
 export function insertedStep(workflow, stepId, profiles) {
   for (const profile of profiles ?? []) {
@@ -216,13 +267,18 @@ export function insertedStep(workflow, stepId, profiles) {
       if (!extensionApplies(extension, workflow?.id)) continue
       for (const insert of extension?.insert ?? []) {
         if (insert?.id !== stepId) continue
-        if (!(workflow?.steps ?? []).some((step) => anchoredAt(step, insert))) continue
+        const anchor = (workflow?.steps ?? []).find((step) => anchoredAt(step, insert))
+        if (!anchor) continue
         return {
           id: insert.id,
-          evidence: insert.evidence ?? [],
-          produces: insert.produces ?? [],
+          evidence: Array.isArray(insert.evidence) ? insert.evidence : [],
+          produces: Array.isArray(insert.produces) ? insert.produces : [],
           runner: insert.runner,
           profile: profile.id,
+          mode: insert.mode,
+          anchor,
+          completion: insert.completion ?? null,
+          note: typeof insert.note === 'string' ? insert.note : undefined,
         }
       }
     }
@@ -245,7 +301,16 @@ export function renderStepBriefing(b) {
   if (!b) return ''
   const out = []
 
-  out.push(`단계  ${b.step}   (${b.workflow} ${b.position.index}/${b.position.total})`)
+  if (b.inserted) {
+    const where = { before: '앞', after: '뒤', 'parallel-with': '와 함께' }[b.inserted.mode] ?? b.inserted.mode ?? '?'
+    out.push(`단계  ${b.step}   (${b.workflow} · 팩이 끼운 단계 — ${b.inserted.anchor} ${where})`)
+    out.push(`실행자  ${b.inserted.runner ?? '?'}   (팩 목록 ${b.inserted.by})`)
+    // 공백뿐인 메모는 빈 줄로 찍힌다 (#146 리뷰).
+    const note = b.inserted.note?.trim().split('\n')[0]
+    if (note) out.push(bullet([note]))
+  } else {
+    out.push(`단계  ${b.step}   (${b.workflow} ${b.position.index}/${b.position.total})`)
+  }
   if (b.capability) {
     const what = b.variant ? `${b.capability} / ${b.variant}` : b.capability
     out.push(`역할  ${what}${b.title ? ` — ${b.title}` : ''}`)
@@ -284,7 +349,7 @@ export function renderStepBriefing(b) {
   }
 
   if (b.gates.length || b.expects.length || b.expectAnyOf.length || b.dependsOn.length) {
-    out.push('', '먼저 있어야 하는 것')
+    out.push('', b.inserted && b.inserted.mode !== 'after' ? `먼저 있어야 하는 것  (${b.inserted.anchor} 단계와 같다)` : '먼저 있어야 하는 것')
     if (b.dependsOn.length) out.push(bullet([`선행 단계  ${b.dependsOn.join(' · ')}`]))
     for (const gate of b.gates) {
       out.push(bullet([`gate  ${gate.name}${gate.blocking ? '  (blocking)' : ''}`]))

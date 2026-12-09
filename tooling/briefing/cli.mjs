@@ -101,8 +101,10 @@ const briefing = buildStepBriefing({
 
 if (!briefing) {
   console.error(`'${workflowId}'에 단계 '${stepId}'가 없다.\n`)
-  console.error(`단계 ${stepIds(workflow).length}개:`)
-  console.error(stepIds(workflow).map((id) => `  ${id}`).join('\n'))
+  // 팩이 끼운 단계도 이 흐름의 단계다. 없다고 답하면서 목록에서 빼면 있는 줄 모른다.
+  const known = knownStepIds(workflow, profiles)
+  console.error(`단계 ${known.length}개:`)
+  console.error(known.map((id) => `  ${id}`).join('\n'))
   process.exit(2)
 }
 

@@ -84,7 +84,10 @@ const inserted = step ? null : insertedStep(workflow, stepId, profiles)
 const declared = step ? (variant?.evidence ?? capability?.evidence ?? []) : (inserted?.evidence ?? [])
 // 끼워 넣은 단계는 자기 네임스페이스 토큰도 레코드로 남긴다. 알림에서는 그것도 선언으로 센다.
 const expected = [...declared, ...(inserted?.produces ?? []).map((kind) => ({ kind }))]
-const producer = step?.capability ? `${step.capability}${step.variant ? `#${step.variant}` : ''}` : undefined
+// 끼운 단계는 capability가 없다. 그 단계를 도는 실행자(따로 도는 스킬이나 역할)가 만든 것이다.
+const producer = step?.capability
+  ? `${step.capability}${step.variant ? `#${step.variant}` : ''}`
+  : (inserted?.runner ?? undefined)
 
 const record = buildRecord({
   kind,
