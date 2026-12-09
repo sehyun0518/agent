@@ -62,6 +62,14 @@ cases:
       status: failed
       summaryContains: 추론
 
+  # 전에는 이 경우가 통과였다. 비고는 읽히지 않았고 그 위에서 구현이 시작됐다 (ADR-0048).
+  - id: unconfirmed-inference-listed-in-notes
+    given: '[추론] 태그가 남아 있고 스펙 비고에 "미확인"이라고 적혀 있다.'
+    expect:
+      status: failed
+      summaryContains: 추론
+    why: 적어 두는 것은 확인이 아니다. 슬롯이 찬 것과 사용자가 정한 것은 다르다.
+
   - id: design-ref-default
     given: design_ref가 "DESIGN.md 표준 따름"이고 벗어남이 없다.
     expect:

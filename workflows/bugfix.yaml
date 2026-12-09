@@ -14,7 +14,15 @@ steps:
     capability: specification
     trigger: automatic
     dependsOn: [requirements]
-    expect: [{ evidence: completeness-check, status: passed, from: requirements }]
+    # 슬롯이 찼는가(completeness-check)와 묻지 않고 채운 값을 사용자가 확인했는가
+    # (inference-confirmation)를 둘 다 본다. 미확인을 뜻하는 값은 없다 (ADR-0048).
+    expectAnyOf:
+      - conditions:
+          - { evidence: completeness-check, status: passed, from: requirements }
+          - { evidence: inference-confirmation, status: none, from: requirements }
+      - conditions:
+          - { evidence: completeness-check, status: passed, from: requirements }
+          - { evidence: inference-confirmation, status: confirmed, from: requirements }
     produces: [specification.contract, specification.testids, specification.test-plan, specification.completed]
 
   # 스캐폴드가 재현 테스트보다 앞에 온다. change와 같은 자리, 같은 이유다 (ADR-0011).
