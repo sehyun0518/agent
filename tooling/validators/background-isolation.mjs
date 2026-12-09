@@ -60,7 +60,11 @@ export function findIsolatedRolesFeedingLaterSteps(workflows, capabilities) {
   for (const [id, workflow] of workflows ?? []) {
     const steps = (workflow?.steps ?? []).filter((s) => s && typeof s.id === 'string')
     for (const step of steps) {
-      const agents = capabilities?.get?.(step.capability)?.entrypoints?.agents ?? []
+      // 변형도 역할을 가질 수 있다 (스키마가 허용한다). 어느 쪽이 돌지 여기서 고르지 않고
+      // 둘 다 본다 — 하나라도 격리돼 있으면 그 단계의 산출이 닿지 않을 수 있다 (#150 리뷰).
+      const capability = capabilities?.get?.(step.capability)
+      const variant = typeof step.variant === 'string' ? capability?.variants?.[step.variant] : null
+      const agents = [...(capability?.entrypoints?.agents ?? []), ...(variant?.entrypoints?.agents ?? [])]
       const isolated = agents.find((a) => a && (a.isolation ?? 'none') !== 'none')
       if (!isolated) continue
       const next = steps.find((s) => Array.isArray(s.dependsOn) && s.dependsOn.includes(step.id))

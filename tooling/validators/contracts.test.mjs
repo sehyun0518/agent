@@ -4723,6 +4723,16 @@ test('격리된 역할의 단계에 다음 단계가 기대면 검출한다', ()
     const open = new Map([...caps, ['test-design', { entrypoints: { agents: [{ id: 'tester', isolation }] } }]])
     assert.deepEqual(findIsolatedRolesFeedingLaterSteps(flow(chained), open), [])
   }
+  // 변형이 따로 가진 역할도 본다.
+  const byVariant = new Map([
+    ...caps,
+    ['test-design', { variants: { unit: { entrypoints: { agents: [{ id: 'unit-tester', isolation: 'worktree' }] } } } }],
+  ])
+  assert.deepEqual(
+    findIsolatedRolesFeedingLaterSteps(flow([{ ...chained[0], variant: 'unit' }, chained[1]]), byVariant),
+    [{ workflow: 'change', step: 'unit-design', agent: 'unit-tester', next: 'unit-red' }],
+  )
+  assert.deepEqual(findIsolatedRolesFeedingLaterSteps(flow([{ ...chained[0], variant: 'ui' }, chained[1]]), byVariant), [])
   // 깨진 선언에서 던지지 않는다.
   assert.deepEqual(findIsolatedRolesFeedingLaterSteps(flow([null, { id: 3 }, { id: 'x' }]), caps), [])
   assert.deepEqual(findIsolatedRolesFeedingLaterSteps(undefined, undefined), [])
