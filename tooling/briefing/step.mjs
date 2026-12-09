@@ -136,7 +136,8 @@ export function blockedByJudgement(steps, evidence) {
   const records = Array.isArray(evidence) ? evidence : []
   const found = []
   for (const step of steps ?? []) {
-    for (const condition of Array.isArray(step?.expect) ? step.expect : []) {
+    if (!step) continue
+    for (const condition of Array.isArray(step.expect) ? step.expect : []) {
       if (typeof condition?.evidence !== 'string' || !/\.applicability$/.test(condition.evidence)) continue
       let actual = null
       for (const record of records) {
@@ -154,7 +155,9 @@ export function blockedByJudgement(steps, evidence) {
 /**
  * 이 단계가 남기는 증거를 전이 조건으로 보는 뒤 단계들. kind → 단계 id 목록.
  *
- * `hard`는 그 가운데 다른 길이 없는 조건(`expect`)으로 보는 단계다.
+ * `steps`는 보는 단계 전부, `hard`는 그 가운데 다른 길이 없는 조건(`expect`)으로 보는 단계다.
+ *
+ * @returns {Record<string, {steps: string[], hard: string[]}>}
  */
 function neededByOf(steps, stepId) {
   const found = {}
@@ -165,10 +168,10 @@ function neededByOf(steps, stepId) {
     const hard = new Set(list(later?.expect))
     for (const condition of conditions) {
       if (condition?.from !== stepId || typeof condition.evidence !== 'string') continue
-      const ids = (found[condition.evidence] ??= [])
-      if (typeof later.id !== 'string') continue
-      if (!ids.includes(later.id)) ids.push(later.id)
-      if (hard.has(condition)) (ids.hard ??= []).push(later.id)
+      if (typeof later?.id !== 'string') continue
+      const entry = (found[condition.evidence] ??= { steps: [], hard: [] })
+      if (!entry.steps.includes(later.id)) entry.steps.push(later.id)
+      if (hard.has(condition) && !entry.hard.includes(later.id)) entry.hard.push(later.id)
     }
   }
   return found
@@ -690,10 +693,10 @@ export function renderStepBriefing(b) {
         e.required ? '필수' : '선택',
         e.artifactRequired && 'artifact 필수',
         // 다른 길이 없는 조건으로 보면 선언이 「선택」이어도 그 단계는 이것 없이 열리지 않는다.
-        neededBy?.length &&
-          (!e.required && neededBy.hard?.length
+        neededBy?.steps?.length &&
+          (!e.required && neededBy.hard.length
             ? `${neededBy.hard.join(' · ')} 단계는 이것이 있어야 열린다`
-            : `${neededBy.join(' · ')} 단계가 본다`),
+            : `${neededBy.steps.join(' · ')} 단계가 본다`),
       ]
         .filter(Boolean)
         .join(' · ')

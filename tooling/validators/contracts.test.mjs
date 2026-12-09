@@ -5422,6 +5422,22 @@ test('실제 change-light에서 통합이 해당 있음이면 모든 단계의 �
   assert.deepEqual(buildStepBriefing({ workflow: full, stepId: 'logic', capabilities: new Map(), evidence }).blocked, [])
 })
 
+test('뒤 단계가 보는 증거는 보는 단계와 다른 길 없이 보는 단계를 따로 싣는다', () => {
+  const wf = {
+    id: 'w',
+    steps: [
+      { id: 'a' },
+      // 같은 조건을 두 번 적어도 단계는 한 번만 실린다.
+      { id: 'b', expect: [{ evidence: 'k', status: 'x', from: 'a' }, { evidence: 'k', status: 'y', from: 'a' }] },
+      { id: 'c', expectAnyOf: [{ conditions: [{ evidence: 'k', status: 'x', from: 'a' }] }] },
+    ],
+  }
+  const briefing = buildStepBriefing({ workflow: wf, stepId: 'a', capabilities: new Map() })
+  assert.deepEqual(briefing.neededBy, { k: { steps: ['b', 'c'], hard: ['b'] } })
+  // 직렬화해도 잃지 않는다.
+  assert.deepEqual(JSON.parse(JSON.stringify(briefing.neededBy)), briefing.neededBy)
+})
+
 test('흐름 밖에서 충족된 전제 토큰은 그렇다고 표시한다', () => {
   const caps = new Map([['specification', { requires: ['requirements.spec', 'other.token'] }]])
   const wf = { id: 'change-light', assumes: ['requirements.spec'], steps: [{ id: 'specification', capability: 'specification' }] }
