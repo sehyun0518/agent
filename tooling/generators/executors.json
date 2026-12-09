@@ -1,0 +1,19 @@
+{
+  "$comment": "따로 도는 스킬을 돌리는 실행자의 등급. 스킬은 등급을 고르고, 생성기가 등급과 추가 도구의 조합마다 실행자 하나를 낸다 (ADR-0055).",
+  "tiers": {
+    "reader": {
+      "title": "읽기 전용 실행자",
+      "description": "따로 도는 스킬을 읽기 도구만으로 수행합니다. 파일을 고치지 않고 결과만 반환합니다. 스킬이 지정해 부르며 직접 고르지 않습니다.",
+      "file": "packages/executors/reader.md",
+      "tools": ["Read", "Grep", "Glob", "Bash"],
+      "readonly": true
+    },
+    "writer": {
+      "title": "쓰기 실행자",
+      "description": "따로 도는 스킬을 수행하며 파일을 쓸 수 있습니다. 스킬이 정한 범위 안에서만 씁니다. 스킬이 지정해 부르며 직접 고르지 않습니다.",
+      "file": "packages/executors/writer.md",
+      "tools": ["Read", "Grep", "Glob", "Bash", "Write", "Edit"],
+      "readonly": false
+    }
+  }
+}

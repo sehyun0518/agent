@@ -53,7 +53,30 @@ export function yamlScalar(value) {
 }
 
 /** 최소 유효 프로파일. 스키마의 required 넷만 채우고 나머지는 주석으로 남긴다. */
-export function skeleton({ id, namespace, commandKeys, conventionKeys }) {
+/**
+ * 뼈대의 팩 절.
+ *
+ * 의존성에서 찾았으면 **적어 준다** — 주석으로만 남기면 아무도 안 풀고, 그러면 규칙 팩
+ * 없이 생성된다. 못 찾았으면 무엇이 있는지만 보여 주고 비워 둔다.
+ *
+ * @param {{detected?: Array<{id: string, because: string[]}>, available?: string[]}} input
+ */
+export function packsBlock({ detected, available }) {
+  const list = (available ?? []).length ? (available ?? []).join(' · ') : '없음'
+  if (!detected?.length) {
+    return `# 의존성에서 찾지 못했다. 있는 팩: ${list}\npacks: []`
+  }
+  const lines = detected.map(({ id, because }) => `  - ${id}   # ${because.join(' · ')}`)
+  return `# 의존성을 보고 골랐다. 틀렸으면 고친다. 있는 팩: ${list}\npacks:\n${lines.join('\n')}`
+}
+
+/** 프로파일이 안 적은 팩 가운데 의존성으로 보아 쓸 만한 것. */
+export function packsNotChosen(profile, detected) {
+  const chosen = new Set(Array.isArray(profile?.packs) ? profile.packs : [])
+  return (detected ?? []).filter(({ id }) => !chosen.has(id))
+}
+
+export function skeleton({ id, namespace, commandKeys, conventionKeys, detected, available }) {
   const keys = (commandKeys ?? []).map((k) => `  #   ${k}`).join('\n')
   const conventions = (conventionKeys ?? []).map((k) => `  #   ${k}`).join('\n')
   return `# ${id} 로컬 profile
@@ -77,8 +100,12 @@ ${keys}
 ${conventions}
 commands: {}
 
+# ---------------------------------------------------------------- 팩
+# 실행 환경별 규칙 팩 · 도구 · 테스트 계층. 여기 적은 것만 받는다 (ADR-0051).
+${packsBlock({ detected, available })}
+
 # ---------------------------------------------------------------- 테스트 계층
-# 안 적으면 도메인 프로파일이 쓰는 것을 제안받는다. 막지 않는다 (ADR-0037).
+# 안 적으면 고른 팩이 쓰는 것을 제안받는다. 막지 않는다 (ADR-0037).
 #
 # testing:
 #   layers:

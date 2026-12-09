@@ -11,7 +11,9 @@ import { parse as parseYaml } from 'yaml'
 import { walk } from '../walk.mjs'
 import { shellArg } from '../shell.mjs'
 import { declaredCommandKeys, CONVENTION_KEYS } from '../validators/command-keys.mjs'
-import { skeleton, slug, submoduleProblem, whatIsLeft } from './init.mjs'
+import { skeleton, slug, submoduleProblem, whatIsLeft, packsNotChosen } from './init.mjs'
+import { detectPacks, packIds } from '../validators/profile-packs.mjs'
+import { readPackCatalog, repositoryDependencies } from '../validators/pack-catalog.mjs'
 
 const HARNESS = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -39,6 +41,11 @@ for (const path of walk(join(HARNESS, 'capabilities'), (p) => basename(p) === 'c
 }
 const commandKeys = declaredCommandKeys(capabilities)
 
+// 팩 목록과 이 저장소의 의존성 (ADR-0051). 제안만 한다.
+const catalogs = [readPackCatalog(HARNESS)].filter(Boolean)
+const available = catalogs.flatMap(packIds)
+const detected = detectPacks(catalogs, repositoryDependencies(repo))
+
 const dir = join(repo, '.agent-harness')
 const profilePath = join(dir, 'profile.yaml')
 // id 와 namespace 가 같은 패턴을 요구한다. 한쪽만 정리하면 나머지가 검증에서 걸린다.
@@ -51,7 +58,7 @@ if (existsSync(profilePath)) {
   console.log(`프로파일  이미 있다 — 손대지 않는다`)
 } else {
   mkdirSync(dir, { recursive: true })
-  writeFileSync(profilePath, skeleton({ id: name, namespace: name, commandKeys, conventionKeys: CONVENTION_KEYS }))
+  writeFileSync(profilePath, skeleton({ id: name, namespace: name, commandKeys, conventionKeys: CONVENTION_KEYS, detected, available }))
   console.log(`프로파일  ${join('.agent-harness', 'profile.yaml')} 을 만들었다`)
 }
 
@@ -84,6 +91,17 @@ if (missing.length) {
   for (const key of missing) console.log(`  ${key}`)
   console.log('  이름이 다르면 양쪽 다 조용히 안 맞는다 (ADR-0026)')
 }
+// 이미 있는 프로파일은 손대지 않는다. 무엇을 적으면 되는지만 말한다.
+const notChosen = packsNotChosen(profile, detected)
+if (!Array.isArray(profile?.packs)) {
+  console.log('\n팩  프로파일에 packs가 없다 — 실행 환경별 규칙 팩 없이 생성된다 (ADR-0051)')
+  console.log(`  있는 팩: ${available.join(' · ') || '없음'}`)
+  if (detected.length) console.log(`  의존성으로 보면: packs: [${detected.map((d) => d.id).join(', ')}]`)
+} else if (notChosen.length) {
+  console.log('\n팩  의존성에는 있는데 프로파일에 없는 것')
+  for (const { id, because } of notChosen) console.log(`  ${id}   ${because.join(' · ')}`)
+}
+
 if (conventionsMissing.length) {
   console.log('\n규약 키 (선택)')
   for (const key of conventionsMissing) console.log(`  ${key}   흐름 시작 전 툴체인 확인 (ADR-0026)`)
@@ -91,7 +109,7 @@ if (conventionsMissing.length) {
 
 console.log('\n다음')
 console.log(`  node ${join('<하네스>', 'tooling', 'validators', 'validate.mjs')} --profile ${join('.agent-harness', 'profile.yaml')}`)
-console.log('  채우지 않은 계층 규약은 도메인 것을 제안받는다 (ADR-0037)')
+console.log('  채우지 않은 계층 규약은 고른 팩의 것을 제안받는다 (ADR-0037)')
 
 // 프로파일만 있으면 이 저장소에서 흐름을 시작할 수 없다 — 역할·스킬·커맨드가
 // 하네스 안에만 있기 때문이다. 실제로 `commands`가 0인 저장소를 봤다 (ADR-0040).

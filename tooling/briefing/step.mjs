@@ -83,7 +83,7 @@ function commandFor(variant, profiles) {
   for (const kind of ['repository', 'domain']) {
     for (const profile of profiles ?? []) {
       if (profile?.kind !== kind) continue
-      // 빈 객체는 봤다고 세지 않는다 — 도메인 프로파일이 `commands: {}`를 갖고 있다.
+      // 빈 객체는 봤다고 세지 않는다 — 팩 목록의 문서가 `commands: {}`를 가질 수 있다.
       if (Object.keys(profile?.commands ?? {}).length > 0) sawCommands = true
       const found = profile?.commands?.[key]
       if (found?.command) {
@@ -125,10 +125,12 @@ function testLayerFor(variantId, profiles) {
  *
  * @param {{workflow: object, stepId: string, capabilities: Map<string, object>, profiles?: object[], gates?: Map<string, string>}} input
  */
-export function buildStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence }) {
+export function buildStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence, evidenceVocabulary }) {
   const steps = workflow?.steps ?? []
   const index = steps.findIndex((s) => s?.id === stepId)
-  if (index === -1) return null
+  // 워크플로 파일에 없으면 팩이 끼운 단계일 수 있다. 기록은 되는데 안내가 안 나오면
+  // 그 단계만 선언을 직접 열어 봐야 한다 — 첫 실제 실행에서 그랬다.
+  if (index === -1) return insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evidenceVocabulary })
 
   const step = steps[index]
   const capability = capabilities?.get(step.capability)
@@ -166,7 +168,13 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
       ? (step.expectAnyOf ?? []).map((g) => matchExpectations(evidence, g?.conditions))
       : null,
     requires: variant?.requires ?? capability?.requires ?? [],
-    evidence: variant?.evidence ?? capability?.evidence ?? [],
+    // 허용 status를 함께 낸다. kind만 보이면 값은 지어내게 된다 — 판정 하나에 표기가
+    // 열두 가지로 적혔다 (ADR-0052).
+    evidence: (variant?.evidence ?? capability?.evidence ?? []).map((e) =>
+      e?.kind && evidenceVocabulary?.[e.kind]?.statuses
+        ? { ...e, statuses: evidenceVocabulary[e.kind].statuses }
+        : e,
+    ),
     completion: variant?.completion ?? capability?.completion ?? null,
     produces: step.produces ?? variant?.produces ?? [],
     skippable: !!step.skippable,
@@ -174,9 +182,108 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   }
 }
 
+/**
+ * 팩이 끼운 단계의 브리핑. 그런 단계가 없으면 null.
+ *
+ * 끼운 단계는 자기 전이 조건을 선언하지 않는다. `before` · `parallel-with`는 앵커 단계와
+ * 같은 자리에서 시작하므로 **앵커의 선행 단계 · 게이트 · 전이 조건을 그대로 받는다.**
+ * `after`는 앵커 단계가 끝난 뒤에 돈다.
+ */
+function insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evidenceVocabulary }) {
+  const inserted = insertedStep(workflow, stepId, profiles)
+  if (!inserted) return null
+  const anchor = inserted.anchor
+  const sharesEntry = inserted.mode !== 'after'
+  const expects = sharesEntry ? (anchor.expect ?? []) : []
+  const expectAnyOf = sharesEntry ? (anchor.expectAnyOf ?? []) : []
+  return {
+    workflow: workflow.id,
+    step: inserted.id,
+    position: null,
+    inserted: { by: inserted.profile, mode: inserted.mode ?? null, anchor: anchor.id, runner: inserted.runner ?? null, note: inserted.note ?? null },
+    capability: null,
+    variant: null,
+    title: null,
+    agents: [],
+    trigger: null,
+    command: null,
+    testLayer: null,
+    dependsOn: sharesEntry ? (anchor.dependsOn ?? []) : [anchor.id],
+    gates: (sharesEntry ? gateNames(anchor.gate) : []).map((name) => ({ name, ...parseGateHeader(gates?.get(name)) })),
+    expects,
+    expectAnyOf,
+    matches: evidence ? matchExpectations(evidence, expects) : null,
+    anyOfMatches: evidence ? expectAnyOf.map((g) => matchExpectations(evidence, g?.conditions)) : null,
+    requires: [],
+    // 계약의 기본값은 필수다. 읽을 때 기본값을 채우지 않으므로 여기서 채운다 — 안 적은 것이
+    // 「선택」으로 보이면 완료 조건과 어긋난다 (#146 리뷰).
+    evidence: inserted.evidence
+      .filter((e) => e !== null && typeof e === 'object')
+      .map((e) => ({
+        ...e,
+        required: e.required ?? true,
+        ...(e.kind && evidenceVocabulary?.[e.kind]?.statuses ? { statuses: evidenceVocabulary[e.kind].statuses } : {}),
+      })),
+    completion: inserted.completion,
+    produces: inserted.produces,
+    skippable: false,
+    insertions: [],
+  }
+}
+
 /** 워크플로에 있는 단계 id. 오타를 냈을 때 무엇이 있는지 보여주려고 쓴다. */
 export function stepIds(workflow) {
   return (workflow?.steps ?? []).map((s) => s?.id).filter(Boolean)
+}
+
+/**
+ * 이 흐름에서 레코드가 가리킬 수 있는 단계 — 워크플로의 단계와 프로파일이 끼워 넣은 단계.
+ *
+ * 끼워 넣은 단계도 증거를 남긴다. 워크플로 파일만 보면 그 레코드를 전부 "없는 단계"로
+ * 읽는다 (ADR-0052).
+ *
+ * @param {object} workflow
+ * @param {object[]} [profiles]
+ * @returns {string[]}
+ */
+export function knownStepIds(workflow, profiles) {
+  const ids = new Set(stepIds(workflow))
+  for (const step of workflow?.steps ?? []) {
+    for (const insertion of insertionsFor(workflow?.id, step, profiles)) {
+      if (insertion.id) ids.add(insertion.id)
+    }
+  }
+  return [...ids]
+}
+
+/**
+ * 끼워 넣은 단계 하나의 선언. 워크플로의 단계가 아니면 여기서 찾는다.
+ *
+ * @returns {{id: string, evidence: object[], produces: string[], runner?: string, profile: string, mode?: string, anchor: object, completion: object|null, note?: string}|null}
+ */
+export function insertedStep(workflow, stepId, profiles) {
+  for (const profile of profiles ?? []) {
+    for (const extension of profile?.workflowExtensions ?? []) {
+      if (!extensionApplies(extension, workflow?.id)) continue
+      for (const insert of extension?.insert ?? []) {
+        if (insert?.id !== stepId) continue
+        const anchor = (workflow?.steps ?? []).find((step) => anchoredAt(step, insert))
+        if (!anchor) continue
+        return {
+          id: insert.id,
+          evidence: Array.isArray(insert.evidence) ? insert.evidence : [],
+          produces: Array.isArray(insert.produces) ? insert.produces : [],
+          runner: insert.runner,
+          profile: profile.id,
+          mode: insert.mode,
+          anchor,
+          completion: insert.completion ?? null,
+          note: typeof insert.note === 'string' ? insert.note : undefined,
+        }
+      }
+    }
+  }
+  return null
 }
 
 const bullet = (lines) => lines.map((l) => `  ${l}`).join('\n')
@@ -194,7 +301,16 @@ export function renderStepBriefing(b) {
   if (!b) return ''
   const out = []
 
-  out.push(`단계  ${b.step}   (${b.workflow} ${b.position.index}/${b.position.total})`)
+  if (b.inserted) {
+    const where = { before: '앞', after: '뒤', 'parallel-with': '와 함께' }[b.inserted.mode] ?? b.inserted.mode ?? '?'
+    out.push(`단계  ${b.step}   (${b.workflow} · 팩이 끼운 단계 — ${b.inserted.anchor} ${where})`)
+    out.push(`실행자  ${b.inserted.runner ?? '?'}   (팩 목록 ${b.inserted.by})`)
+    // 공백뿐인 메모는 빈 줄로 찍힌다 (#146 리뷰).
+    const note = b.inserted.note?.trim().split('\n')[0]
+    if (note) out.push(bullet([note]))
+  } else {
+    out.push(`단계  ${b.step}   (${b.workflow} ${b.position.index}/${b.position.total})`)
+  }
   if (b.capability) {
     const what = b.variant ? `${b.capability} / ${b.variant}` : b.capability
     out.push(`역할  ${what}${b.title ? ` — ${b.title}` : ''}`)
@@ -233,7 +349,7 @@ export function renderStepBriefing(b) {
   }
 
   if (b.gates.length || b.expects.length || b.expectAnyOf.length || b.dependsOn.length) {
-    out.push('', '먼저 있어야 하는 것')
+    out.push('', b.inserted && b.inserted.mode !== 'after' ? `먼저 있어야 하는 것  (${b.inserted.anchor} 단계와 같다)` : '먼저 있어야 하는 것')
     if (b.dependsOn.length) out.push(bullet([`선행 단계  ${b.dependsOn.join(' · ')}`]))
     for (const gate of b.gates) {
       out.push(bullet([`gate  ${gate.name}${gate.blocking ? '  (blocking)' : ''}`]))
@@ -246,6 +362,7 @@ export function renderStepBriefing(b) {
       const match = b.matches?.[i]
       if (!match) continue
       if (match.found) out.push(bullet([`        ✓ 있다${match.found.summary ? ` — ${match.found.summary}` : ''}`]))
+      else if (match.superseded) out.push(bullet(['        ⚠ 있었는데 같은 단계의 나중 기록이 바꿨다']))
       else if (match.sameKind) out.push(bullet(['        ⚠ 그 kind는 있는데 status나 단계가 다르다']))
       else out.push(bullet(['        ⚠ 없다']))
     }
@@ -282,6 +399,7 @@ export function renderStepBriefing(b) {
         .filter(Boolean)
         .join(' · ')
       out.push(bullet([`${e.kind.padEnd(24)}  ${flags}`]))
+      if (e.statuses?.length) out.push(bullet([`${''.padEnd(24)}  status: ${e.statuses.join(' · ')}`]))
     }
     const required = b.completion?.requiresEvidence ?? []
     if (required.length) {
@@ -290,6 +408,8 @@ export function renderStepBriefing(b) {
         .join(' · ')
       out.push(bullet([`완료 조건  ${shown}`]))
     }
+    // 손으로 적으면 필드 이름 하나가 달라도 대조가 조용히 0건이 된다. 적는 명령을 그대로 낸다.
+    out.push(bullet([`적는 법    npm run record -- ${b.workflow} ${b.step} <kind> <status> --summary "<한 줄>" [--artifact <경로>]`]))
   }
 
   if (b.produces.length) {
@@ -307,7 +427,7 @@ export function renderStepBriefing(b) {
 
   out.push(
     '',
-    '자동 아님 — 단계 호출과 증거 기록은 사람이 한다 (ADR-0002).',
+    '자동 아님 — 단계 호출과 증거 기록은 사람이 한다 (ADR-0002). 기록은 npm run record로 적는다 (ADR-0052).',
     '증거는 격리 밖 주 체크아웃에 쓴다 (ADR-0018 · operations.md §1.4.2).',
   )
   return out.join('\n')
