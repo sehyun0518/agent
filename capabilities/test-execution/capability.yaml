@@ -112,6 +112,12 @@ variants:
       - kind: test.e2e.manual-result
         required: false
         artifactRequired: true
+      # 러너가 있는 저장소에서 러너가 판정하지 못하는 잔여분(화면 낭독 청취·실기기 결제 등)을
+      # 사람이 확인한 결과. 이 계층의 완료 조건이 아니고 전이를 막지 않는다 — `pending`으로
+      # 남으면 판정 레이어가 후속 항목으로 싣는다 (ADR-0041).
+      - kind: test.e2e.human-check
+        required: false
+        artifactRequired: true
     completion:
       # 러너 결과이거나 수동 검증 결과이거나. 둘 중 하나면 이 계층은 검증된 것이다.
       requiresEvidence:

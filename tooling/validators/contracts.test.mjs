@@ -1025,6 +1025,44 @@ test('domain 프로파일에는 명령을 요구하지 않는다', () => {
   assert.deepEqual(found, [])
 })
 
+// 러너가 있는 계층이 러너가 판정하지 못하는 잔여분만 사람에게 남긴다 (ADR-0041).
+test('러너 명령과 humanCheck는 함께 둘 수 있다', () => {
+  const found = findTestLayerConflicts(
+    { e2e: { humanCheck: { procedure: 'docs/e2e/*.md', reason: 'x' } } },
+    { 'test.e2e': { command: 'pnpm test:e2e' } },
+    'repository',
+  )
+  assert.deepEqual(found, [])
+})
+
+// 러너가 없으면 잔여분이 아니라 계층 전체가 수동이다. 그것은 manual이 말한다.
+test('humanCheck인데 러너 명령이 없으면 검출한다', () => {
+  const found = findTestLayerConflicts(
+    { e2e: { humanCheck: { procedure: 'docs/e2e/*.md', reason: 'x' } } },
+    {},
+    'repository',
+  )
+  assert.deepEqual(found, [
+    { layer: 'e2e', problem: 'human-check-without-runner' },
+    { layer: 'e2e', problem: 'missing-command' },
+  ])
+})
+
+// domain 프로파일은 명령을 소유하지 않으므로 러너의 유무를 libraries로 본다.
+test('domain 프로파일에서 humanCheck인데 libraries가 없으면 검출한다', () => {
+  const humanCheck = { procedure: 'docs/e2e/*.md', reason: 'x' }
+  const 없음 = findTestLayerConflicts({ e2e: { humanCheck } }, {}, 'domain')
+  const 있음 = findTestLayerConflicts({ e2e: { libraries: ['runner'], humanCheck } }, {}, 'domain')
+  assert.deepEqual(없음, [{ layer: 'e2e', problem: 'human-check-without-libraries' }])
+  assert.deepEqual(있음, [])
+})
+
+test('manual과 humanCheck가 함께 있으면 검출한다', () => {
+  const layer = { procedure: 'docs/e2e/*.md', reason: 'x' }
+  const found = findTestLayerConflicts({ e2e: { manual: layer, humanCheck: layer } }, {}, 'repository')
+  assert.deepEqual(found, [{ layer: 'e2e', problem: 'human-check-with-manual' }])
+})
+
 test('빈 입력은 대상이 아니다', () => {
   assert.deepEqual(findTestLayerConflicts(undefined, undefined, 'repository'), [])
 })
@@ -2211,6 +2249,73 @@ test('탐색이 중첩된 선언도 찾는다', () => {
   )
   assert.ok(found.length >= 8, `capability.yaml을 ${found.length}개만 찾았다`)
   assert.ok(found.every((p) => p.endsWith('capability.yaml')))
+})
+
+// 한 저장소가 대상마다 다른 러너 명령을 쓴다. 명령 하나만 받으면 한 대상의 통과가
+// 계층 전체의 통과로 읽힌다 (ADR-0042).
+test('대상별 명령을 전부 낸다', () => {
+  const wf = { id: 'w', steps: [{ id: 's', capability: 'te', variant: 'e2e' }] }
+  const caps = new Map([['te', { variants: { e2e: { commandKey: 'test.e2e' } } }]])
+  const profiles = [
+    {
+      id: 'app',
+      kind: 'repository',
+      commands: {
+        'test.e2e': {
+          targets: {
+            ios: { command: 'pnpm test:e2e', description: 'iOS 호스트' },
+            android: { command: 'pnpm test:e2e:android', cwd: 'apps/android' },
+          },
+        },
+      },
+    },
+  ]
+  const b = buildStepBriefing({ workflow: wf, stepId: 's', capabilities: caps, profiles })
+  assert.equal(b.command.command, null)
+  assert.deepEqual(
+    b.command.targets.map((t) => t.name),
+    ['ios', 'android'],
+  )
+  const text = renderStepBriefing(b)
+  assert.match(text, /ios\s+pnpm test:e2e/)
+  assert.match(text, /android\s+pnpm test:e2e:android.*cwd: apps\/android/)
+  assert.doesNotMatch(text, /채워지지 않았다/)
+})
+
+// 고치는 중의 프로파일을 읽는 도구다. 덜 채운 대상 하나가 브리핑 전체를 막으면 안 된다.
+test('덜 채운 대상이 있어도 브리핑이 터지지 않는다', () => {
+  const wf = { id: 'w', steps: [{ id: 's', capability: 'te', variant: 'e2e' }] }
+  const caps = new Map([['te', { variants: { e2e: { commandKey: 'test.e2e' } } }]])
+  const profiles = [
+    {
+      id: 'app',
+      kind: 'repository',
+      commands: { 'test.e2e': { command: 'pnpm test:e2e', targets: { ios: null, android: { command: 'x' } } } },
+    },
+  ]
+  const text = renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 's', capabilities: caps, profiles }))
+  assert.match(text, /pnpm test:e2e/)
+  assert.match(text, /ios\s+— 명령이 채워지지 않았다/)
+  assert.match(text, /android\s+x/)
+})
+
+// 어휘에 test.<layer>.human-check가 있는 계층만 humanCheck를 둘 수 있다.
+test('human-check 증거가 없는 계층의 humanCheck를 검출한다', () => {
+  const humanCheck = { procedure: 'docs/e2e/*.md', reason: 'x' }
+  const 어휘맵 = { 'test.e2e.human-check': {} }
+  const commands = { 'test.integration': { command: 'a' }, 'test.e2e': { command: 'b' } }
+  const found = findTestLayerConflicts({ integration: { humanCheck }, e2e: { humanCheck } }, commands, 'repository', 어휘맵)
+  assert.deepEqual(found, [{ layer: 'integration', problem: 'human-check-unsupported-layer' }])
+})
+
+// 대상만 선언해도 그 계층에는 러너가 있다.
+test('대상별 명령만 있어도 러너 명령이 있는 것으로 본다', () => {
+  const found = findTestLayerConflicts(
+    { e2e: { humanCheck: { procedure: 'docs/e2e/*.md', reason: 'x' } } },
+    { 'test.e2e': { targets: { ios: { command: 'pnpm test:e2e' } } } },
+    'repository',
+  )
+  assert.deepEqual(found, [])
 })
 
 test('탐색이 없는 디렉터리에 터지지 않는다', () => {
