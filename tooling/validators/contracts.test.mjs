@@ -4418,6 +4418,31 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
     assert.equal(own.commands['test.ui'], undefined)
   })
 }
+// ---------------------------------------------------------------- 역할의 반환 (ADR-0047)
+// 역할을 나눠 불러도 부른 쪽 컨텍스트는 줄지 않았다. 스무 개의 반환이 전부 쌓였고,
+// 역할 문서는 무엇을 넣지 않는지 말하지 않았다. 새 역할을 추가하면서 이 절을 빠뜨리면
+// 그 역할의 반환만 다시 길어진다.
+test('모든 역할 문서에 반환 규칙이 있다', async () => {
+  const { readFileSync, readdirSync, existsSync } = await import('node:fs')
+  const root = new URL('../../capabilities/', import.meta.url)
+  // 사용자와 대화하는 역할이고 반환하는 스펙 문서가 산출 전체다 (ADR-0047 결정 2).
+  const exempt = new Set(['requirements/agents/discussion.md'])
+  const missing = []
+  let seen = 0
+  for (const capability of readdirSync(root)) {
+    const dir = new URL(`${capability}/agents/`, root)
+    if (!existsSync(dir)) continue
+    for (const name of readdirSync(dir).filter((n) => n.endsWith('.md'))) {
+      const key = `${capability}/agents/${name}`
+      if (exempt.has(key)) continue
+      seen += 1
+      const text = readFileSync(new URL(name, dir), 'utf8')
+      if (!/^## 반환 — .*\(ADR-0047\)\r?$/m.test(text) || !text.includes('넣지 않는 것:')) missing.push(key)
+    }
+  }
+  assert.ok(seen >= 7, `역할 문서를 ${seen}개만 찾았다`)
+  assert.deepEqual(missing, [])
+})
 // ---------------------------------------------------------------- 추론 확인 (ADR-0048)
 // 완결성 검사는 89번 통과하고 한 번도 실패하지 않았다. 미확인 추론을 비고에 적으면
 // 통과하는 절이 있었다. 그 절이 돌아오거나, 미확인을 뜻하는 값이 생기면 문이 다시 열린다.
