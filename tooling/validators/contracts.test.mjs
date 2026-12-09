@@ -5761,7 +5761,10 @@ test('끼운 단계의 id가 흐름의 단계 id와 겹쳐도 Git 단계는 번�
         { id: 'requirements' },
         {
           id: 'specification',
-          expect: [{ evidence: 'single', status: 'passed', from: 'requirements' }],
+          expect: [
+            { evidence: 'single', status: 'passed', from: 'requirements' },
+            { evidence: 'double', status: 'passed', from: 'requirements' },
+          ],
           expectAnyOf: [
             { conditions: [{ evidence: 'completeness-check', status: 'passed', from: 'requirements' }, { evidence: 'inference-confirmation', status: 'none', from: 'requirements' }] },
           ],
@@ -5771,6 +5774,7 @@ test('끼운 단계의 id가 흐름의 단계 id와 겹쳐도 Git 단계는 번�
     const evidence = [
       { kind: 'completeness-check', status: 'failed', step: 'requirements' },
       { kind: 'single', status: 'passed', step: 'elsewhere' },
+      { kind: 'double', status: 'failed', step: 'elsewhere' },
     ]
     const text = renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'specification', capabilities: new Map(), evidence }))
     assert.match(text, /completeness-check — failed 로 기록돼 있다 \(requirements\) — passed 여야 성립한다/)
@@ -5778,6 +5782,8 @@ test('끼운 단계의 id가 흐름의 단계 id와 겹쳐도 Git 단계는 번�
     assert.doesNotMatch(text, /inference-confirmation — /)
     // 값은 맞는데 단계가 다른 경우.
     assert.match(text, /⚠ passed 로 기록돼 있지만 단계가 다르다 \(elsewhere\)/)
+    // 값도 단계도 다르면 둘 다 말한다.
+    assert.match(text, /⚠ failed 로 기록돼 있고 단계도 다르다 \(elsewhere\) — requirements 단계의 passed 여야 성립한다/)
   })
 
   test('쓰는 도구가 없는 역할에는 읽기 전용이라고 말한다', () => {

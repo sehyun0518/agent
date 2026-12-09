@@ -575,6 +575,11 @@ function mismatchOf(match) {
   const actual = match?.actual
   if (!actual) return '그 kind는 있는데 status나 단계가 다르다'
   const wanted = match.expectation ?? {}
+  const elsewhere = !!wanted.from && !!actual.step && actual.step !== wanted.from
+  // 둘 다 다르면 둘 다 말한다. 값만 말하면 엉뚱한 단계에서 값만 고치게 된다 (#160 리뷰).
+  if (actual.status !== wanted.status && elsewhere) {
+    return `${actual.status} 로 기록돼 있고 단계도 다르다 (${actual.step}) — ${wanted.from} 단계의 ${wanted.status} 여야 성립한다`
+  }
   if (actual.status !== wanted.status) {
     return `${actual.status} 로 기록돼 있다${actual.step ? ` (${actual.step})` : ''} — ${wanted.status} 여야 성립한다`
   }
