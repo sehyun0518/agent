@@ -197,6 +197,29 @@ function rerunFor(capability, variant, profiles, evidence) {
   return layers
 }
 
+// 파일을 쓰는 도구. 하나도 없으면 그 역할은 증거 원본을 스스로 남기지 못한다.
+const WRITE_TOOLS = ['Write', 'Edit', 'NotebookEdit']
+
+// 요구사항을 채우는 역할. 도구가 없어 프로파일을 읽지 못하므로 안내가 대신 말한다.
+const REQUIREMENTS_CAPABILITY = 'requirements'
+
+/**
+ * 프로파일이 명령을 선언했는데 화면 계층 명령(`test.ui`)이 없다 — 화면 없는 저장소다.
+ *
+ * 명령을 하나도 선언하지 않은 프로파일로는 말하지 않는다. 「아직 안 채웠다」와 「화면이
+ * 없다」를 가를 수 없다.
+ */
+export function hasNoUiLayer(profiles) {
+  let sawCommands = false
+  for (const profile of Array.isArray(profiles) ? profiles : []) {
+    const commands = profile?.commands
+    if (!commands || typeof commands !== 'object' || Object.keys(commands).length === 0) continue
+    sawCommands = true
+    if (commands['test.ui'] != null) return false
+  }
+  return sawCommands
+}
+
 function commandFor(variant, profiles) {
   const key = variant?.commandKey
   if (!key) return null
@@ -323,11 +346,18 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
       isolation: a.isolation ?? 'none',
       // 도구를 하나도 주지 않은 역할. 파일을 쓰지 못한다.
       ...(Array.isArray(a.tools) && a.tools.length === 0 ? { toolless: true } : {}),
+      // 도구는 있는데 쓰는 도구가 없는 역할. 판정 역할이 그렇다 — 읽기 전용인데 증거 원본을
+      // 남기라는 안내만 받았다 (ADR-0069).
+      ...(Array.isArray(a.tools) && a.tools.length > 0 && !a.tools.some((t) => WRITE_TOOLS.includes(t))
+        ? { readOnly: true }
+        : {}),
     })),
     trigger: step.trigger ?? null,
     // 명령을 돌리는 것이 일인 단계인데 명령이 안 나왔다. capability에서 키를 찾고
     // 소비 프로파일에서 명령을 찾느라 파일 둘을 더 열어야 했다 (ADR-0035).
     command: commandFor(variant, profiles),
+    // 요구사항 단계에 넘길 프로파일의 사실 (ADR-0069).
+    ...(step.capability === REQUIREMENTS_CAPABILITY && hasNoUiLayer(profiles) ? { noUiLayer: true } : {}),
     rerun: rerunFor(capability, variant, profiles, evidence),
     // 테스트를 쓰는 단계는 라이브러리와 파일 규약이 있어야 한다. 그것도 프로파일에 있다.
     testLayer: testLayerFor(step.variant, profiles),
@@ -540,6 +570,22 @@ const bullet = (lines) => lines.map((l) => `  ${l}`).join('\n')
  * @param {ReturnType<typeof buildStepBriefing>} b
  * @returns {string}
  */
+// 조건이 보는 kind가 다른 값이나 다른 단계로 적혀 있을 때 그 값을 말한다 (ADR-0069).
+function mismatchOf(match) {
+  const actual = match?.actual
+  if (!actual) return '그 kind는 있는데 status나 단계가 다르다'
+  const wanted = match.expectation ?? {}
+  const elsewhere = !!wanted.from && !!actual.step && actual.step !== wanted.from
+  // 둘 다 다르면 둘 다 말한다. 값만 말하면 엉뚱한 단계에서 값만 고치게 된다 (#160 리뷰).
+  if (actual.status !== wanted.status && elsewhere) {
+    return `${actual.status} 로 기록돼 있고 단계도 다르다 (${actual.step}) — ${wanted.from} 단계의 ${wanted.status} 여야 성립한다`
+  }
+  if (actual.status !== wanted.status) {
+    return `${actual.status} 로 기록돼 있다${actual.step ? ` (${actual.step})` : ''} — ${wanted.status} 여야 성립한다`
+  }
+  return `${actual.status} 로 기록돼 있지만 단계가 다르다${actual.step ? ` (${actual.step})` : ''}`
+}
+
 export function renderStepBriefing(b) {
   if (!b) return ''
   const out = []
@@ -567,11 +613,22 @@ export function renderStepBriefing(b) {
       if (agent.toolless && b.evidence.some((e) => e?.artifactRequired)) {
         out.push('             도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다')
       }
+      if (agent.readOnly && b.evidence.some((e) => e?.artifactRequired)) {
+        out.push('             읽기 전용이다 — 파일을 쓰지 않는다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다')
+      }
     }
   }
   if (b.trigger) out.push(`실행  ${b.trigger}${b.skippable ? ' · 생략 가능 (사유를 증거로)' : ''}`)
 
+  if (b.noUiLayer) {
+    out.push('', '프로파일이 말하는 것  (역할에게 그대로 넘긴다)')
+    out.push(bullet(['화면 계층 명령(test.ui)이 없다 — 화면 없는 저장소다']))
+    out.push(bullet(['target 슬롯은 「화면 없음」으로 채운다. 프로파일이 선언한 사실이라 추론으로 세지 않는다 (ADR-0069)']))
+  }
+
   // 판정이 이 흐름의 뒤 단계와 어긋난다. 어느 단계의 안내에서든 맨 위에 말한다.
+  const judgedHere = (b.blocked ?? []).some((block) => block.from === b.step)
+  const halted = !!b.blocked?.length && !judgedHere
   if (b.blocked?.length) {
     out.push('', '⚠ 이 흐름으로는 끝까지 갈 수 없다')
     for (const block of b.blocked) {
@@ -582,6 +639,9 @@ export function renderStepBriefing(b) {
       )
     }
     out.push(bullet(['판정을 굽히지 않는다. 여기서 멈추고 그 계층의 단계가 있는 흐름으로 옮긴다 (ADR-0045 · ADR-0067).']))
+    // 경고 아래에 평소 안내가 그대로 이어져, 경고를 놓치면 진행해도 되는 화면으로 읽혔다.
+    // 판정을 낸 단계는 예외다 — 판정을 정정하려면 거기에 다시 적어야 한다.
+    if (!judgedHere) out.push(bullet(['아래는 참고다. 이 단계를 수행하지 않고 증거도 남기지 않는다.']))
   }
 
   if (b.passThrough) {
@@ -712,7 +772,7 @@ export function renderStepBriefing(b) {
           bullet([
             block
               ? `        ⚠ ${block.actual} 로 판정됐다 — 이 조건은 성립하지 않는다`
-              : '        ⚠ 그 kind는 있는데 status나 단계가 다르다',
+              : `        ⚠ ${mismatchOf(match)}`,
           ]),
         )
       }
@@ -740,6 +800,12 @@ export function renderStepBriefing(b) {
               ? ''
               : '  ⚠'
         out.push(bullet([`      · ${conditions}${mark}`]))
+        // 「아직」은 기다리면 되는 것처럼 읽힌다. 다른 값으로 이미 적혀 있으면 그 값을 말한다.
+        if (!satisfied) {
+          for (const m of groupMatches ?? []) {
+            if (!m.found && m.sameKind) out.push(bullet([`          ${m.expectation.evidence} — ${mismatchOf(m)}`]))
+          }
+        }
       }
     }
   }
@@ -751,7 +817,7 @@ export function renderStepBriefing(b) {
   }
 
   if (b.evidence.length && !b.passThrough) {
-    out.push('', '남겨야 하는 증거')
+    out.push('', halted ? '남겨야 하는 증거  (이 흐름에서는 남기지 않는다 — 위 경고)' : '남겨야 하는 증거')
     for (const e of b.evidence) {
       if (!e?.kind) continue
       // 선언은 「선택」인데 다음 단계의 전이 조건이 그것을 본다 — 실패 확인 증거가 그랬다.

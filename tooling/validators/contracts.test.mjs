@@ -5707,3 +5707,127 @@ test('끼운 단계의 id가 흐름의 단계 id와 겹쳐도 Git 단계는 번�
   assert.deepEqual(at('a'), { index: 1, total: 3 })
   assert.deepEqual(at('b'), { index: 2, total: 3 })
 })
+
+// ---------------------------------------------------------------- 사람 없는 실행이 헛도는 안내 넷 (ADR-0069)
+{
+  const { hasNoUiLayer } = await import('../briefing/step.mjs')
+  const { matchExpectations } = await import('../briefing/evidence.mjs')
+
+  test('프로파일이 명령을 선언했는데 test.ui가 없으면 화면 없는 저장소로 본다', () => {
+    assert.equal(hasNoUiLayer([{ commands: { 'test.unit': { command: 'x' } } }]), true)
+    assert.equal(hasNoUiLayer([{ commands: { 'test.unit': { command: 'x' } } }, { commands: { 'test.ui': { command: 'y' } } }]), false)
+    // 명령을 하나도 선언하지 않았으면 말하지 않는다 — 「아직 안 채웠다」와 가를 수 없다.
+    assert.equal(hasNoUiLayer([{ commands: {} }, {}, null]), false)
+    assert.equal(hasNoUiLayer(undefined), false)
+  })
+
+  test('요구사항 단계의 안내만 프로파일의 화면 없음을 말한다', () => {
+    const wf = { id: 'change', steps: [{ id: 'requirements', capability: 'requirements' }, { id: 'specification', capability: 'specification' }] }
+    const profiles = [{ kind: 'repository', commands: { 'test.unit': { command: 'x' } } }]
+    const brief = (stepId, p) => renderStepBriefing(buildStepBriefing({ workflow: wf, stepId, capabilities: new Map(), profiles: p }))
+    assert.match(brief('requirements', profiles), /프로파일이 말하는 것 {2}\(역할에게 그대로 넘긴다\)\n\s+화면 계층 명령\(test\.ui\)이 없다[^\n]*\n\s+target 슬롯은 「화면 없음」으로 채운다\. 프로파일이 선언한 사실이라 추론으로 세지 않는다/)
+    assert.doesNotMatch(brief('specification', profiles), /프로파일이 말하는 것/)
+    assert.doesNotMatch(brief('requirements', [{ kind: 'repository', commands: { 'test.ui': { command: 'y' } } }]), /프로파일이 말하는 것/)
+    assert.doesNotMatch(brief('requirements', undefined), /프로파일이 말하는 것/)
+  })
+
+  test('요구사항 슬롯 문서가 화면 없는 변경과 프로파일의 사실을 다룬다', async () => {
+    const { readFileSync } = await import('node:fs')
+    const skill = readFileSync(new URL('../../packages/boundary-contracts/requirements-spec/SKILL.md', import.meta.url), 'utf8')
+    assert.match(skill, /화면이 없는 변경이면 「화면 없음」과 실행되는 곳/)
+    assert.match(skill, /저장소 프로파일이 선언한 사실은 추론이 아니다/)
+  })
+
+  test('증거 대조가 그 kind로 마지막에 적힌 값을 싣는다', () => {
+    const records = [
+      { kind: 'k', status: 'failed', step: 'a' },
+      { kind: 'k', status: 'passed', step: 'b' },
+      { kind: 'k', status: 'failed', step: 'a' },
+    ]
+    const [fromA] = matchExpectations(records, [{ evidence: 'k', status: 'passed', from: 'a' }])
+    assert.equal(fromA.found, null)
+    // 조건이 가리키는 단계의 기록을 먼저 본다.
+    assert.deepEqual(fromA.actual, { status: 'failed', step: 'a' })
+    const [fromC] = matchExpectations(records, [{ evidence: 'k', status: 'passed', from: 'c' }])
+    assert.deepEqual(fromC.actual, { status: 'failed', step: 'a' })
+    const [none] = matchExpectations(records, [{ evidence: 'other', status: 'passed' }])
+    assert.equal('actual' in none, false)
+  })
+
+  test('실패로 적힌 증거는 「아직 없다」가 아니라 그 값을 말한다', () => {
+    const wf = {
+      id: 'change',
+      steps: [
+        { id: 'requirements' },
+        {
+          id: 'specification',
+          expect: [
+            { evidence: 'single', status: 'passed', from: 'requirements' },
+            { evidence: 'double', status: 'passed', from: 'requirements' },
+          ],
+          expectAnyOf: [
+            { conditions: [{ evidence: 'completeness-check', status: 'passed', from: 'requirements' }, { evidence: 'inference-confirmation', status: 'none', from: 'requirements' }] },
+          ],
+        },
+      ],
+    }
+    const evidence = [
+      { kind: 'completeness-check', status: 'failed', step: 'requirements' },
+      { kind: 'single', status: 'passed', step: 'elsewhere' },
+      { kind: 'double', status: 'failed', step: 'elsewhere' },
+    ]
+    const text = renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'specification', capabilities: new Map(), evidence }))
+    assert.match(text, /completeness-check — failed 로 기록돼 있다 \(requirements\) — passed 여야 성립한다/)
+    // 아예 없는 증거에는 붙지 않는다.
+    assert.doesNotMatch(text, /inference-confirmation — /)
+    // 값은 맞는데 단계가 다른 경우.
+    assert.match(text, /⚠ passed 로 기록돼 있지만 단계가 다르다 \(elsewhere\)/)
+    // 값도 단계도 다르면 둘 다 말한다.
+    assert.match(text, /⚠ failed 로 기록돼 있고 단계도 다르다 \(elsewhere\) — requirements 단계의 passed 여야 성립한다/)
+  })
+
+  test('쓰는 도구가 없는 역할에는 읽기 전용이라고 말한다', () => {
+    const cap = (tools) => new Map([['review', { entrypoints: { agents: [{ id: 'review', tools }] }, evidence: [{ kind: 'review-verdict', required: true, artifactRequired: true }] }]])
+    const wf = { id: 'change', steps: [{ id: 'review', capability: 'review' }] }
+    const brief = (tools) => renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'review', capabilities: cap(tools) }))
+    assert.match(brief(['Read', 'Grep', 'Bash']), /읽기 전용이다 — 파일을 쓰지 않는다\. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다/)
+    assert.doesNotMatch(brief(['Read', 'Write']), /읽기 전용이다/)
+    // 도구가 아예 없는 역할은 전부터 있던 줄만 나온다.
+    assert.doesNotMatch(brief([]), /읽기 전용이다/)
+    assert.match(brief([]), /도구가 없다/)
+    // 도구를 선언하지 않은 역할로는 말하지 않는다.
+    assert.doesNotMatch(brief(undefined), /읽기 전용이다|도구가 없다/)
+  })
+
+  test('실제 판정 역할이 읽기 전용으로 나오고 본문도 그렇게 말한다', async () => {
+    const { readFileSync } = await import('node:fs')
+    const doc = parseYaml(readFileSync(new URL('../../capabilities/review/capability.yaml', import.meta.url), 'utf8'))
+    const wf = { id: 'change', steps: [{ id: 'review', capability: 'review' }] }
+    const briefing = buildStepBriefing({ workflow: wf, stepId: 'review', capabilities: new Map([['review', doc]]) })
+    assert.equal(briefing.agents[0].readOnly, true)
+    assert.match(readFileSync(new URL('../../capabilities/review/agents/review.md', import.meta.url), 'utf8'), /증거 원본 파일\(지적 목록 · 판정\)은 호출한 쪽이 이 반환을 그대로 옮겨 적고 기록합니다/)
+  })
+
+  test('판정이 흐름과 어긋난 뒤의 안내는 참고라고 말한다 — 판정을 낸 단계는 빼고', () => {
+    const wf = {
+      id: 'change-light',
+      steps: [
+        { id: 'specification', capability: 'c' },
+        { id: 'logic', capability: 'c' },
+        { id: 'review', expect: [{ evidence: 'test.integration.applicability', status: 'not-applicable', from: 'specification' }] },
+      ],
+    }
+    const caps = new Map([['c', { evidence: [{ kind: 'changed-files', required: true }] }]])
+    const evidence = [{ kind: 'test.integration.applicability', status: 'applicable', step: 'specification' }]
+    const brief = (stepId, records) => renderStepBriefing(buildStepBriefing({ workflow: wf, stepId, capabilities: caps, evidence: records }))
+    const later = brief('logic', evidence)
+    assert.match(later, /아래는 참고다\. 이 단계를 수행하지 않고 증거도 남기지 않는다\./)
+    assert.match(later, /남겨야 하는 증거 {2}\(이 흐름에서는 남기지 않는다 — 위 경고\)/)
+    // 판정을 낸 단계에서는 정정할 수 있어야 한다.
+    const judged = brief('specification', evidence)
+    assert.match(judged, /이 흐름으로는 끝까지 갈 수 없다/)
+    assert.doesNotMatch(judged, /아래는 참고다|이 흐름에서는 남기지 않는다/)
+    // 어긋나지 않으면 평소와 같다.
+    assert.doesNotMatch(brief('logic', []), /아래는 참고다|이 흐름에서는 남기지 않는다/)
+  })
+}
