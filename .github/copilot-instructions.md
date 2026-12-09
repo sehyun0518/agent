@@ -28,7 +28,7 @@ PR의 diff를 읽고 다음 세 가지만 답한다.
   기준이다. 계약이 하나 더 생겨도 빠뜨리지 않으려는 것이다.
 - 생성 산출물의 경로와 형태 — `tooling/generators/platforms.json`이 정의하는
   `.claude/`, `.codex/` 레이아웃
-- 프로파일 계약 — `profiles/*/profile.yaml`의 키, 소비 저장소가 쓰는
+- 프로파일 · 팩 계약 — `packs/packs.yaml`의 키, 소비 저장소가 쓰는
   `.agent-harness/profile.yaml`의 스키마
 - Capability와 워크플로의 **id**, 그리고 각 `capability.yaml`이 선언한 입력 ·
   출력 · 증거 · 완료 조건

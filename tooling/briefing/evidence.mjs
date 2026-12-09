@@ -24,13 +24,34 @@ const satisfies = (record, expectation) =>
   (!expectation.from || record.step === expectation.from)
 
 /**
- * 재시도하면 같은 단계의 레코드가 둘이 된다. 덮어쓰지 않고 쌓으므로 마지막을 본다.
+ * 재시도하거나 정정하면 같은 단계의 같은 kind 레코드가 둘이 된다. 덮어쓰지 않고 쌓으므로
+ * **그 단계의 마지막 것만** 본다 (ADR-0033).
+ *
+ * 전에는 "기대를 채우는 마지막 레코드"를 찾았다. 그러면 `not-applicable`을 `required`로
+ * 정정해도 옛 레코드가 여전히 `not-applicable` 기대를 채운다 — 첫 실제 실행에서 두 묶음이
+ * 함께 성립한다고 나왔다. 정정이 전이 판단에 닿지 않는 것이다.
+ *
+ * `from`이 없으면 단계마다 따로 본다. 다른 단계의 레코드는 서로의 재시도가 아니다.
+ *
+ * @returns {{found: object|null, superseded: object|null}} superseded: 기대를 채웠지만 같은
+ *   단계의 나중 레코드에 밀린 것. 왜 없다고 하는지 알려 준다.
  */
 const lastMatch = (records, expectation) => {
+  const seen = new Set()
+  let superseded = null
   for (let i = (records?.length ?? 0) - 1; i >= 0; i -= 1) {
-    if (satisfies(records[i], expectation)) return records[i]
+    const record = records[i]
+    if (!expectation?.evidence || record?.kind !== expectation.evidence) continue
+    if (expectation.from && record.step !== expectation.from) continue
+    const step = record.step ?? ''
+    if (seen.has(step)) {
+      if (!superseded && satisfies(record, expectation)) superseded = record
+      continue
+    }
+    seen.add(step)
+    if (satisfies(record, expectation)) return { found: record, superseded: null }
   }
-  return null
+  return { found: null, superseded }
 }
 
 /**
@@ -38,13 +59,13 @@ const lastMatch = (records, expectation) => {
  *
  * @param {Array<object>} records `evidence.yaml`이 담은 레코드
  * @param {Array<{evidence: string, status: string, from?: string}>} expectations
- * @returns {Array<{expectation: object, found: object|null, sameKind: boolean}>}
+ * @returns {Array<{expectation: object, found: object|null, sameKind: boolean, superseded: object|null}>}
  */
 export function matchExpectations(records, expectations) {
   const list = Array.isArray(records) ? records : []
   return (expectations ?? []).filter(Boolean).map((expectation) => ({
     expectation,
-    found: lastMatch(list, expectation),
+    ...lastMatch(list, expectation),
     // 같은 kind가 다른 status나 다른 단계로 있으면 "아예 없다"와 다르다.
     // 무엇을 봐야 하는지가 달라지므로 갈라서 말한다.
     sameKind: list.some((r) => r?.kind === expectation.evidence),
@@ -67,4 +88,82 @@ export function readEvidenceRecords(doc) {
   const raw = Array.isArray(doc) ? doc : Array.isArray(doc?.evidence) ? doc.evidence : []
   const records = raw.filter((r) => r && typeof r === 'object' && r.kind && r.status)
   return { records, malformed: raw.length - records.length }
+}
+
+/**
+ * 레코드 하나하나가 대조될 수 있는 모양인지 본다.
+ *
+ * **판정하지 않는다.** 증거가 옳은지는 여전히 게이트와 사람이 본다. 여기서 보는 것은
+ * "이 레코드는 어떤 `expect`에도 맞을 수 없다"뿐이다 — 필드 이름이 하나 다르면 대조는
+ * 조용히 0건이 되고, 그 사실은 한 달 뒤에 99개를 한꺼번에 읽어야 드러났다 (ADR-0044).
+ *
+ * 프로파일이 삽입 단계로 넣은 네임스페이스 kind(`ns:kind`)는 어휘 밖이라 kind와
+ * status를 보지 않는다.
+ *
+ * @param {unknown} doc `evidence.yaml` 본문
+ * @param {{evidenceVocabulary?: Record<string, {statuses?: string[]}>, stepIds?: string[]}} known
+ * @returns {Array<{index: number, problem: string, detail?: string}>}
+ */
+export function lintEvidenceRecords(doc, { evidenceVocabulary, stepIds } = {}) {
+  const raw = Array.isArray(doc) ? doc : Array.isArray(doc?.evidence) ? doc.evidence : []
+  const steps = stepIds ? new Set(stepIds) : null
+  const problems = []
+  raw.forEach((record, i) => {
+    const index = i + 1
+    if (!record || typeof record !== 'object' || Array.isArray(record)) {
+      problems.push({ index, problem: 'not-a-record' })
+      return
+    }
+    if (!record.kind) problems.push({ index, problem: 'missing-kind' })
+    if (!record.status) problems.push({ index, problem: 'missing-status' })
+
+    if (!record.step) {
+      // 가장 흔했던 실수다. `expect`의 `from`을 보고 레코드에도 `from`으로 적는다.
+      problems.push(
+        record.from
+          ? { index, problem: 'from-instead-of-step', detail: String(record.from) }
+          : { index, problem: 'missing-step' },
+      )
+    } else if (steps && !steps.has(record.step)) {
+      problems.push({ index, problem: 'unknown-step', detail: String(record.step) })
+    }
+
+    // YAML은 `kind: true` · `kind: 123`을 문자열로 읽지 않는다. 대조는 문자열끼리라
+    // 이런 값은 어디에도 맞지 않는다 — 어휘를 받지 않았어도 짚는다.
+    if (record.kind && typeof record.kind !== 'string') {
+      problems.push({ index, problem: 'unknown-kind', detail: String(record.kind) })
+      return
+    }
+    const kind = record.kind || null
+    if (!kind || kind.includes(':') || !evidenceVocabulary) return
+    const entry = evidenceVocabulary[kind]
+    if (!entry) {
+      problems.push({ index, problem: 'unknown-kind', detail: kind })
+      return
+    }
+    if (record.status && Array.isArray(entry.statuses) && !entry.statuses.includes(record.status)) {
+      problems.push({
+        index,
+        problem: 'status-not-allowed',
+        detail: `${kind}: ${record.status} (허용: ${entry.statuses.join(' · ')})`,
+      })
+    }
+  })
+  return problems
+}
+
+const PROBLEM_TEXT = {
+  'not-a-record': () => '레코드가 아니다',
+  'missing-kind': () => 'kind가 없다',
+  'missing-status': () => 'status가 없다',
+  'missing-step': () => 'step이 없다 — 어느 단계의 증거인지 가릴 수 없다',
+  'from-instead-of-step': (d) => `step 대신 from: ${d} 로 적었다 — 레코드는 step에 적는다`,
+  'unknown-step': (d) => `step: ${d} 는 이 워크플로에 없는 단계다`,
+  'unknown-kind': (d) => `kind: ${d} 는 어휘에 없다`,
+  'status-not-allowed': (d) => `허용되지 않는 status — ${d}`,
+}
+
+/** 사람이 읽을 한 줄. */
+export function describeEvidenceProblem({ index, problem, detail }) {
+  return `#${index}  ${(PROBLEM_TEXT[problem] ?? (() => problem))(detail)}`
 }

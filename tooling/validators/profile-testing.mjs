@@ -11,6 +11,58 @@ export function librarySignature(layer) {
   return JSON.stringify(layer?.libraries ?? [])
 }
 
+const patternsOf = (layer) =>
+  (Array.isArray(layer?.filePatterns) ? layer.filePatterns : []).filter((p) => typeof p === 'string' && p.length > 0)
+
+/**
+ * 서로 구분되지 않는 계층 쌍.
+ *
+ * 계층은 **도구나 파일로** 갈린다. 라이브러리 집합이 다르면 도구로 갈린다. 같으면 두 계층이
+ * 모두 `filePatterns`를 적고 겹치는 패턴이 없어야 한다 — 그러면 어느 파일이 어느 계층인지
+ * 선언으로 알 수 있다 (ADR-0061).
+ *
+ * 전에는 라이브러리만 봤다. 러너 하나로 모든 계층을 도는 저장소(예: `node:test`만 쓰는
+ * 하네스 자신)는 계층을 적을 수 없었고, 쓰지 않는 라이브러리 이름을 덧붙여 우회했다.
+ *
+ * 패턴이 실제로 같은 파일을 잡는지는 보지 않는다. 글자가 같은 패턴만 겹친 것으로 본다.
+ *
+ * manual 계층은 러너가 없으므로 대상이 아니다 (ADR-0013).
+ *
+ * @param {Record<string, {libraries?: string[], filePatterns?: string[], manual?: object}>} layers
+ * @returns {Array<{layer: string, other: string, reason: 'no-file-patterns' | 'shared-file-pattern', pattern?: string}>}
+ */
+export function findIndistinctLayers(layers) {
+  const problems = []
+  const seen = []
+  const entries = layers !== null && typeof layers === 'object' && !Array.isArray(layers) ? Object.entries(layers) : []
+  for (const [layer, config] of entries) {
+    if (!config || typeof config !== 'object' || config.manual) continue
+    const signature = librarySignature(config)
+    const patterns = patternsOf(config)
+    for (const earlier of seen) {
+      if (earlier.signature !== signature) continue
+      if (patterns.length === 0 || earlier.patterns.length === 0) {
+        problems.push({ layer, other: earlier.layer, reason: 'no-file-patterns' })
+        break
+      }
+      const shared = patterns.find((p) => earlier.patterns.includes(p))
+      if (shared !== undefined) {
+        problems.push({ layer, other: earlier.layer, reason: 'shared-file-pattern', pattern: shared })
+        break
+      }
+    }
+    seen.push({ layer, signature, patterns })
+  }
+  return problems
+}
+
+/** 구분되지 않는 계층 쌍을 사람이 읽을 한 줄로. 앞에 경로를 붙여 쓴다. */
+export function describeIndistinctLayers({ other, reason, pattern }) {
+  return reason === 'shared-file-pattern'
+    ? `${other}와 라이브러리가 같고 filePatterns의 "${pattern}"도 같다. 어느 파일이 어느 계층인지 알 수 없다. (ADR-0061)`
+    : `${other}와 같은 라이브러리 집합이다. 도구로 구분할 수 없으면 두 계층 모두 filePatterns를 적어 파일로 구분한다. (ADR-0061)`
+}
+
 // 계층은 러너를 두거나(libraries) 문서화된 수동 절차로 검증하거나(manual) 둘 중
 // 하나다 (ADR-0013). 스키마는 "적어도 하나"까지만 보고, 여기서 나머지를 본다 —
 // 모순과 누락을 사람이 읽을 수 있는 문장으로 내기 위해서다.
