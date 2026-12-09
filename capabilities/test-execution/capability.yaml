@@ -123,6 +123,25 @@ variants:
       requiresEvidence:
         - [test.e2e.result, test.e2e.manual-result]
 
+  # 계층마다 green은 그 계층을 구현한 직후에 난다. 뒤 계층의 구현이 앞 계층을 깨도
+  # 앞 계층의 증거는 passed인 채 남고, 판정 레이어는 그것을 읽는다. 마지막 구현과
+  # 문서 갱신이 끝난 트리에서 러너가 있는 계층을 전부 다시 돈다 (ADR-0043).
+  final:
+    title: 최종 검증
+    description: >-
+      판정 직전의 트리에서 러너가 있는 계층의 명령을 전부 다시 돌린다. 새 테스트를
+      쓰지 않고 red를 확인하지 않는다 — 이미 green이었던 것이 여전히 green인지만 본다.
+    requires: [test.unit.completed]
+    produces:
+      - test.final.completed
+    evidence:
+      - kind: test.final.result
+        required: true
+        artifactRequired: true
+    completion:
+      requiresEvidence:
+        - test.final.result
+
 failure:
   transient:
     action: retry

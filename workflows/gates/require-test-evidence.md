@@ -5,6 +5,7 @@
 - blocking: 예.
 - 소비 증거: `test.unit.result` · `test.ui.result` · `test.integration.result` · `test.e2e.result` ·
   `test.integration.manual-result` · `test.e2e.manual-result` · `test.e2e.human-check` ·
+  `test.final.result` ·
   `test.<layer>.applicability`
 
 ## 검사
@@ -98,6 +99,36 @@ PR 본문에 나간다.
 **`manual`과 다른 점.** `manual`은 계층에 러너가 없다는 선언이고 그 결과가 계층을
 통과시킨다. `humanCheck`는 러너가 있다는 전제 위의 잔여분이고 계층을 통과시키지 않는다.
 검증기가 둘을 함께 두는 것을 막는다.
+
+## 최종 검증 — 판정이 읽는 트리에서 돈 증거
+
+계층별 green은 **그 계층을 구현한 직후의 트리**에서 난다. 뒤 계층의 구현이 앞 계층을
+깨도 앞 계층의 증거는 `passed`인 채 남는다. 그래서 판정 직전에 러너가 있는 계층을 전부
+다시 돌리고 `test.final.result`로 남긴다 (ADR-0043).
+
+| 상황 | 판정 |
+|---|---|
+| `test.final.result: passed`이고 그 `tree`가 판정 대상 트리와 같다 | 통과 |
+| `test.final.result`가 없다 | **차단** |
+| `failed` · `errored` | **차단.** 깨진 계층의 구현 단계로 되돌린다. `review`의 전이 조건이 채워지지 않으므로 판정 단계는 열리지 않는다 |
+| `tree`가 판정 대상 트리와 다르다 | **차단.** 최종 검증 뒤에 무엇인가 바뀌었다 |
+
+계층별 증거를 대신하지 않는다. red → green의 순서는 계층별 증거가 보이고, 최종 검증은
+그 결과가 끝까지 유지됐는지만 보인다.
+
+## 재판정 — 판정은 그 트리에만 유효하다
+
+`review-verdict`는 `passed` · `failed` 둘뿐이고 판정한 `tree`를 적는다.
+
+- `failed` 뒤에 고쳤으면 **최종 검증과 판정을 다시 거친다.** 고친 쪽의 "반영했다"는
+  판정이 아니다.
+- `passed` 뒤에 고쳐도 같다. 판정한 트리와 지금 트리가 다르면 그 판정은 낡았다.
+- `change` · `bugfix`의 `pr-create` · `pr-update`는 `review-verdict: passed`를 전이
+  조건으로 본다. 실패 판정인 채 PR이 나가지 않는다.
+
+**`tree` 대조는 규약이지 장치가 아니다.** 증거 대조 도구는 `kind` · `status` · `step`만
+본다. 마지막 `review-verdict`가 `passed`인지는 도구가 보고, 그것이 지금 트리의 판정인지는
+사람 또는 메인 에이전트가 본다.
 
 ## 왜 판정 레이어가 직접 돌리지 않는가
 

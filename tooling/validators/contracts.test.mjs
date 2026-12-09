@@ -4664,3 +4664,38 @@ test('브리핑은 계약을 쓰는 단계와 읽는 단계에 자리를 낸다'
   assert.doesNotMatch(brief('spec', bad), /커밋되는 자리다/)
   assert.match(brief('impl', bad), /계약이 있는 곳\n\s+정할 수 없다/)
 })
+
+// ---------------------------------------------------------------- 최종 검증과 판정 (ADR-0043)
+// 실패 판정인 채 PR이 나간 것은 선언에 그 조건이 없었기 때문이다. 조건을 지우면
+// 워크플로는 여전히 유효하고 아무도 모른다 — 그래서 선언 자체를 고정한다.
+test('change · bugfix는 최종 검증을 거쳐 판정하고, 통과 판정이 있어야 PR 단계로 간다', async () => {
+  const { readFileSync } = await import('node:fs')
+  for (const name of ['change', 'bugfix']) {
+    const wf = parseYaml(readFileSync(new URL(`../../workflows/${name}.yaml`, import.meta.url), 'utf8'))
+    const step = (id) => wf.steps.find((s) => s.id === id)
+
+    assert.equal(step('final-verification')?.variant, 'final', `${name}: final-verification`)
+    assert.deepEqual(step('review').dependsOn, ['final-verification'], `${name}: review.dependsOn`)
+    assert.ok(
+      step('review').expect.some(
+        (c) => c.evidence === 'test.final.result' && c.status === 'passed' && c.from === 'final-verification',
+      ),
+      `${name}: review가 test.final.result를 보지 않는다`,
+    )
+    for (const id of ['pr-create', 'pr-update']) {
+      assert.deepEqual(
+        step(id).expect,
+        [{ evidence: 'review-verdict', status: 'passed', from: 'review' }],
+        `${name}: ${id}가 판정을 보지 않는다`,
+      )
+    }
+  }
+})
+
+test('판정 값은 passed · failed 둘뿐이다', async () => {
+  const { readFileSync } = await import('node:fs')
+  const vocabulary = JSON.parse(
+    readFileSync(new URL('../../packages/manifest-contracts/vocabulary.json', import.meta.url), 'utf8'),
+  )
+  assert.deepEqual(vocabulary.evidence['review-verdict'].statuses, ['passed', 'failed'])
+})

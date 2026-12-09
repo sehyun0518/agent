@@ -83,6 +83,35 @@ producedBy: test-execution#unit
 - 실패했을 때 `summary`에 **실패한 테스트 이름**을 남긴다. 숫자만 있으면 다음 단계가
   무엇이 깨졌는지 다시 실행해야 한다.
 
+## 3.1 최종 검증 (`final` 변형)
+
+판정 직전에 한 번 부른다. **이미 green이었던 것이 판정이 읽을 트리에서도 green인지**만
+본다 (ADR-0043).
+
+- 러너 명령이 있는 계층을 전부 다시 돌린다. 해당 없음으로 판정된 계층과 수동으로
+  검증한 계층은 돌리지 않는다.
+- red를 확인하지 않고 테스트를 고치지 않는다. 깨졌으면 `failed`로 남기고 그 계층의
+  구현 단계로 되돌린다.
+- 어느 트리에서 돌렸는지 적는다. **커밋 전이어도 트리 SHA를 적는다** — "작업 트리
+  기준" 같은 글자는 그 뒤에 파일이 바뀌어도 그대로라 대조할 수 없다. 아래 명령은
+  인덱스를 건드리지 않고 지금 작업 트리(추적 안 된 파일 포함, 무시 파일 제외)의 트리
+  SHA를 낸다. 커밋돼 있고 작업 트리가 깨끗하면 `git rev-parse HEAD^{tree}`와 같다.
+
+```bash
+(export GIT_INDEX_FILE="$(mktemp -u)"; git read-tree HEAD && git add -A && git write-tree; rm -f "$GIT_INDEX_FILE")
+```
+
+```yaml
+kind: test.final.result
+status: passed | failed | errored
+summary: "unit 142 · ui 61 · integration 23 passed"
+tree: <위 명령이 낸 트리 SHA>
+artifact: <계층별 실행 출력 원본 경로>
+producedBy: test-execution#final
+```
+
+한 계층이라도 실패하면 `failed`다. 통과한 계층만 요약에 적고 `passed`로 남기지 않는다.
+
 ## 4. 해당 없음 (ui · integration · e2e)
 
 **계층은 전부 필수다. 생략하는 것이 아니라, 해당되지 않을 때 넘어간다.**

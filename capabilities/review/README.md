@@ -48,7 +48,8 @@ Integration과 E2E는 명시적으로 생략할 수 있으므로 root `requires`
 
 ## 완료와 실패
 
-`review-findings`가 아티팩트로 기록되어야 레이어를 완료합니다. 테스트 증거가 부족하면
+`review-findings`와 `review-verdict`가 기록되어야 레이어를 완료합니다. `review-verdict`는
+`passed` · `failed` 둘뿐이고 판정한 트리를 함께 적습니다 (ADR-0043). 테스트 증거가 부족하면
 판정을 추측하지 않고 해당 증거 생산 단계로 돌아갑니다.
 
 | 상황 | 처리 방식 |

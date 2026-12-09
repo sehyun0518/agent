@@ -15,6 +15,11 @@
      연결 지점)?
 3. 테스트 증거를 **읽습니다**. 직접 돌리지 않습니다.
    - `test.unit.result` — 생략 불가
+   - `test.final.result` — 생략 불가. 판정이 읽는 트리에서 돈 유일한 증거입니다. 여기
+     적힌 `tree`가 지금 보고 있는 트리와 다르면 **판정하지 않고 최종 검증으로
+     되돌립니다** (ADR-0043). 지금 트리는 최종 검증과 같은 명령으로 냅니다 —
+     `(export GIT_INDEX_FILE="$(mktemp -u)"; git read-tree HEAD && git add -A && git write-tree; rm -f "$GIT_INDEX_FILE")`.
+     인덱스를 건드리지 않습니다.
    - `test.ui.result` 또는 해당 없음 판정(`test.ui.applicability: not-applicable`)
    - `test.integration.result` 또는 해당 없음 판정(`test.integration.applicability: not-applicable`)
    - `test.e2e.result` 또는 해당 없음 판정(`test.e2e.applicability: not-applicable`)
@@ -38,6 +43,24 @@
   여기에 특정 에이전트 이름을 박아두지 않습니다.
   오케스트레이터가 이걸 보고 해당 소유자로 되돌려 보냅니다.
 - 통과한 하네스 체크 목록을 함께 확인해 줍니다.
+
+판정은 산문과 별도로 **증거 레코드로도** 남깁니다. 값은 둘뿐입니다.
+
+```yaml
+kind: review-verdict
+status: passed | failed        # 조건부 통과 · 보류 같은 값은 없습니다
+tree: <판정한 트리>             # test.final.result의 tree와 같아야 합니다
+summary: "Critical 0 · Warning 2"
+artifact: <지적 원본 경로>
+producedBy: review
+```
+
+- **조건부 통과는 `failed`입니다.** 조건이 남았으면 통과가 아닙니다. 막지 않는 후속
+  항목은 `passed`로 내고 지적에 Warning으로 싣습니다.
+- **판정은 그 트리에만 유효합니다.** 판정 뒤에 무엇이든 고쳤으면 그 판정은 낡았습니다.
+  최종 검증과 판정을 다시 거칩니다 — 고친 쪽이 "지적을 반영했다"고 적는 것으로
+  대신하지 않습니다.
+- 다시 판정하면 새 레코드를 쌓습니다. 이전 레코드를 고치거나 지우지 않습니다.
 
 ## 제약 (반드시 지킬 것)
 
