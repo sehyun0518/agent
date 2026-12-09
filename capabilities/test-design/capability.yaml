@@ -28,8 +28,8 @@ entrypoints:
         수정하지 않습니다.
       tools: [Read, Grep, Glob, Bash, Write, Edit]
       modelTier: cheap
-      background: true
-      isolation: worktree
+      # 백그라운드도 격리도 아니다 (ADR-0063). 흐름의 단계는 한 줄로 이어지고 커밋 없이
+      # 다음 단계로 넘어간다 — 격리 폴더에 쓴 것은 다음 단계에 보이지 않는다.
       memory: project
       color: pink
   skills: []
