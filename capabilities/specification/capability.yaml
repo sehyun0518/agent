@@ -47,6 +47,11 @@ evidence:
   - kind: test.e2e.applicability
     required: true
     artifactRequired: true
+  # 통합 · E2E를 해당 없음으로 판정했을 때 사람이 준 승인. 판정 게이트가 본다. 역할이
+  # 만들지 않는다 — 부른 쪽이 사람에게 받아 이 단계에 적는다 (ADR-0066).
+  - kind: approval-record
+    required: false
+    artifactRequired: true
 
 completion:
   requiresEvidence:
