@@ -335,10 +335,14 @@ export function backTo(harnessPath) {
  * @returns {string}
  */
 export function renderInsertionNotice(insertions, catalogLabel) {
-  if (!Array.isArray(insertions) || insertions.length === 0) return ''
-  const ids = insertions.map(({ id }) => `\`${id}\``).join(' · ')
+  // 모양이 틀린 원소는 세지 않는다 — 죽거나 `undefined`를 찍지 않는다 (#145 리뷰).
+  const known = (Array.isArray(insertions) ? insertions : [])
+    .map((insertion) => insertion?.id)
+    .filter((id) => typeof id === 'string' && id.length > 0)
+  if (known.length === 0) return ''
+  const ids = known.map((id) => `\`${id}\``).join(' · ')
   return (
-    `**워크플로 파일에 없는 단계가 ${insertions.length}개 더 있다.**\n\n` +
+    `**워크플로 파일에 없는 단계가 ${known.length}개 더 있다.**\n\n` +
     `- \`${catalogLabel}\`의 팩이 \`workflowExtensions\`로 끼운다 — ${ids}\n\n` +
     `삽입 지점은 팩이 소유하므로 그 파일에서 읽는다. 워크플로 파일만 따르면\n` +
     `팩이 끼운 단계가 통째로 빠지고, 아무것도 그것을 지적하지 않는다.\n\n`

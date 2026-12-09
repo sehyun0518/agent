@@ -4158,6 +4158,12 @@ test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual �
 test('끼운 단계가 없으면 안내를 내지 않는다', () => {
   for (const none of [[], undefined, null]) assert.equal(renderInsertionNotice(none, 'packs/packs.yaml'), '')
 })
+test('모양이 틀린 원소는 세지 않고 죽지 않는다', () => {
+  assert.equal(renderInsertionNotice([null, {}, { id: '' }, { id: 3 }], 'packs/packs.yaml'), '')
+  const text = renderInsertionNotice([null, { profile: 'frontend', id: 'accessibility' }, {}], 'packs/packs.yaml')
+  assert.ok(text.startsWith('**워크플로 파일에 없는 단계가 1개 더 있다.**'))
+  assert.doesNotMatch(text, /undefined/)
+})
 test('끼운 단계의 개수 · 팩 목록 경로 · id를 입력 순서대로 적는다', () => {
   const text = renderInsertionNotice(
     [{ profile: 'frontend', id: 'accessibility' }, { profile: 'frontend', id: 'visual' }],
