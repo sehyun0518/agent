@@ -14,6 +14,7 @@
 import { extensionApplies, anchoredAt } from '../generators/commands.mjs'
 import { matchExpectations } from './evidence.mjs'
 import { compareTree } from './tree.mjs'
+import { layerOfStep } from '../validators/layer-applicability.mjs'
 import { DEFAULT_SPECIFICATION_DIRECTORY, findSpecificationDirectoryProblem } from '../validators/profile-specification.mjs'
 
 /** `gate:`가 문자열일 수도 배열일 수도 있다. */
@@ -73,6 +74,34 @@ function insertionsFor(workflowId, step, profiles) {
  *
  * 소비 저장소 프로파일이 없으면 키만 낸다 — 그것만으로도 어디를 볼지 알 수 있다.
  */
+/**
+ * 이 단계가 하는 일 없이 넘어가는가 (ADR-0065).
+ *
+ * 흐름은 넘어가는 단계를 따로 표시하지 않는다. 전이 조건의 한 묶음이 "이 계층은 해당
+ * 없다"거나 "이 계층은 처음부터 통과했다"로 성립할 뿐이다. 그래서 안내는 넘어가는 단계에도
+ * 돌릴 명령과 「남겨야 하는 증거: 필수」를 그대로 냈고, 역할이 없는 일을 하려 들었다.
+ *
+ * 자기 계층의 판정만 본다. 앞 계층이 해당 없어서 **넘어온** 것(ADR-0060)은 넘어가는 것이
+ * 아니다 — 그 단계는 할 일이 있다.
+ *
+ * @returns {null | {reason: 'not-applicable' | 'moot', layer: string}}
+ */
+export function passThroughOf(step, anyOfMatches) {
+  const layer = layerOfStep(step?.id)
+  if (!layer || !Array.isArray(anyOfMatches)) return null
+  let reason = null
+  for (const group of anyOfMatches) {
+    if (!Array.isArray(group) || group.length === 0 || !group.every((m) => m?.found)) continue
+    for (const { expectation } of group) {
+      if (expectation?.evidence === `test.${layer}.applicability` && expectation?.status === 'not-applicable') {
+        return { reason: 'not-applicable', layer }
+      }
+      if (expectation?.evidence === `test.${layer}.red-proof` && expectation?.status === 'moot') reason = 'moot'
+    }
+  }
+  return reason ? { reason, layer } : null
+}
+
 /**
  * 계층의 명령을 전부 다시 돌리는 변형이면 그 목록 (ADR-0064).
  *
@@ -198,6 +227,11 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   const capability = capabilities?.get(step.capability)
   const variant = capability?.variants?.[step.variant]
 
+  // expectAnyOf를 쓰는 단계가 서른이다. expect만 대조하면 그쪽은 통째로 안 보인다.
+  const anyOfMatches = evidence
+    ? (step.expectAnyOf ?? []).map((g) => matchExpectations(evidence, g?.conditions))
+    : null
+
   return {
     workflow: workflow.id,
     step: step.id,
@@ -227,10 +261,8 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     expectAnyOf: step.expectAnyOf ?? [],
     // 증거를 안 넘기면 대조하지 않는다. 흐름을 안 고르고 부르는 것이 기본 사용이다.
     matches: evidence ? matchExpectations(evidence, step.expect) : null,
-    // expectAnyOf를 쓰는 단계가 서른이다. expect만 대조하면 그쪽은 통째로 안 보인다.
-    anyOfMatches: evidence
-      ? (step.expectAnyOf ?? []).map((g) => matchExpectations(evidence, g?.conditions))
-      : null,
+    anyOfMatches,
+    passThrough: passThroughOf(step, anyOfMatches),
     requires: variant?.requires ?? capability?.requires ?? [],
     // 허용 status를 함께 낸다. kind만 보이면 값은 지어내게 된다 — 판정 하나에 표기가
     // 열두 가지로 적혔다 (ADR-0052).
@@ -385,6 +417,15 @@ export function renderStepBriefing(b) {
   }
   if (b.trigger) out.push(`실행  ${b.trigger}${b.skippable ? ' · 생략 가능 (사유를 증거로)' : ''}`)
 
+  if (b.passThrough) {
+    const why =
+      b.passThrough.reason === 'not-applicable'
+        ? `${b.passThrough.layer} 계층이 이 변경에 해당 없다고 판정됐다 (ADR-0038)`
+        : `${b.passThrough.layer} 계층의 테스트가 처음부터 통과했다 — 고칠 것이 없다 (ADR-0056)`
+    out.push('', '넘어간다 — 이 단계는 하지 않는다')
+    out.push(bullet([why, '역할을 부르지 않고 증거도 남기지 않는다. 다음 단계로 간다.']))
+  }
+
   if (b.specification?.problem) {
     out.push('', b.specification.writes ? '계약을 둘 곳' : '계약이 있는 곳')
     out.push(
@@ -405,7 +446,7 @@ export function renderStepBriefing(b) {
     )
   }
 
-  if (b.command) {
+  if (b.command && !b.passThrough) {
     out.push('', '돌릴 명령')
     if (b.command.command || b.command.targets) {
       if (b.command.command) {
@@ -452,7 +493,7 @@ export function renderStepBriefing(b) {
     out.push(bullet(['어느 트리에서 돌렸는지는 npm run record가 적는다 (ADR-0064).']))
   }
 
-  if (b.testLayer) {
+  if (b.testLayer && !b.passThrough) {
     out.push('', b.testLayer.suggested ? '이 계층의 규약  (제안)' : '이 계층의 규약')
     if (b.testLayer.suggested) {
       out.push(bullet([`이 저장소는 안 적었다. ${b.testLayer.from}이 쓰는 것을 보여준다`]))
@@ -492,7 +533,9 @@ export function renderStepBriefing(b) {
     }
     // 바깥 배열이 OR이고 각 묶음의 conditions가 AND다 (workflow.schema.json).
     if (b.expectAnyOf.length) {
-      out.push(bullet(['expectAnyOf  아래 묶음 중 하나가 성립하면 된다']))
+      const satisfied = (b.anyOfMatches ?? []).some((g) => g.length && g.every((m) => m.found))
+      const state = !b.anyOfMatches ? '' : satisfied ? ' — 성립했다' : ' — 아직 성립한 묶음이 없다'
+      out.push(bullet([`expectAnyOf  아래 묶음 중 하나가 성립하면 된다${state}`]))
       for (const [gi, group] of b.expectAnyOf.entries()) {
         const conditions = (group?.conditions ?? [])
           .filter((e) => e?.evidence)
@@ -504,7 +547,11 @@ export function renderStepBriefing(b) {
           ? ''
           : groupMatches.length && groupMatches.every((m) => m.found)
             ? '  ✓'
-            : '  ⚠'
+            : // 다른 묶음이 성립했으면 이 묶음은 필요 없다. 경고로 읽히면 안 된다 — 역할 여섯이
+              // 이 표시를 문제로 보고했다.
+              satisfied
+              ? ''
+              : '  ⚠'
         out.push(bullet([`      · ${conditions}${mark}`]))
       }
     }
@@ -515,7 +562,7 @@ export function renderStepBriefing(b) {
     out.push(bullet(b.requires))
   }
 
-  if (b.evidence.length) {
+  if (b.evidence.length && !b.passThrough) {
     out.push('', '남겨야 하는 증거')
     for (const e of b.evidence) {
       if (!e?.kind) continue

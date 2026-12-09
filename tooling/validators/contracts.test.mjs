@@ -2614,7 +2614,16 @@ test('expectAnyOf 묶음마다 대조한다', () => {
     evidence: [{ kind: 'test.ui.result', status: 'passed', step: 'ui' }],
   }))
   assert.match(text, /test\.ui\.result = passed \(from: ui\)  ✓/)
-  assert.match(text, /test\.skip-justification = recorded \(from: ui\)  ⚠/)
+  // 한 묶음이 성립했으면 나머지는 필요 없다. 경고로 표시하지 않는다 (ADR-0065).
+  assert.match(text, /test\.skip-justification = recorded \(from: ui\)$/m)
+  assert.match(text, /하나가 성립하면 된다 — 성립했다/)
+  assert.doesNotMatch(text, /⚠/)
+
+  // 아무 묶음도 성립하지 않으면 전부 경고다.
+  const none = renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'integration', capabilities: new Map(), evidence: [] }))
+  assert.match(none, /하나가 성립하면 된다 — 아직 성립한 묶음이 없다/)
+  assert.match(none, /test\.ui\.result = passed \(from: ui\)  ⚠/)
+  assert.match(none, /test\.skip-justification = recorded \(from: ui\)  ⚠/)
 })
 
 // 묶음 안은 AND다. 하나라도 없으면 그 묶음은 성립하지 않는다.
@@ -4960,4 +4969,87 @@ test('최종 검증 변형이 계층 명령을 다시 돌린다고 선언한다'
   const doc = parseYaml(readFileSync(new URL('../../capabilities/test-execution/capability.yaml', import.meta.url), 'utf8'))
   assert.equal(doc.variants.final.rerunsLayerCommands, true)
   assert.equal(doc.variants.final.commandKey, undefined)
+})
+
+// ---------------------------------------------------------------- 넘어가는 단계 (ADR-0065)
+// 역할마다 따로 돌린 완주에서 화면 계층 다섯 단계의 안내가 「남겨야 하는 증거: 필수」와
+// 돌릴 명령을 그대로 냈다. 넘어가는 단계인지는 전이 조건을 읽어 추론해야 했다.
+const { passThroughOf } = await import('../briefing/step.mjs')
+
+test('자기 계층이 해당 없음이면 넘어가는 단계다', () => {
+  const found = (evidence, status) => ({ expectation: { evidence, status }, found: { kind: evidence, status } })
+  const missing = (evidence, status) => ({ expectation: { evidence, status }, found: null })
+  const na = [[missing('changed-files', 'recorded')], [found('test.ui.applicability', 'not-applicable')]]
+  assert.deepEqual(passThroughOf({ id: 'ui-design' }, na), { reason: 'not-applicable', layer: 'ui' })
+  assert.deepEqual(passThroughOf({ id: 'ui' }, na), { reason: 'not-applicable', layer: 'ui' })
+
+  // 앞 계층이 해당 없어서 넘어온 것은 넘어가는 것이 아니다 (ADR-0060).
+  assert.equal(passThroughOf({ id: 'integration-design' }, na), null)
+  // 판정이 아직 없거나 applicable이면 할 일이 있다.
+  assert.equal(passThroughOf({ id: 'ui-design' }, [[found('changed-files', 'recorded')], [missing('test.ui.applicability', 'not-applicable')]]), null)
+  // 계층에 속하지 않는 단계는 대상이 아니다.
+  assert.equal(passThroughOf({ id: 'documentation' }, na), null)
+  // 증거를 대조하지 않았으면 말하지 않는다.
+  assert.equal(passThroughOf({ id: 'ui-design' }, null), null)
+  assert.equal(passThroughOf(null, na), null)
+})
+
+test('자기 계층이 처음부터 통과했으면 구현과 통과 확인은 넘어간다', () => {
+  const found = (evidence, status) => ({ expectation: { evidence, status }, found: { kind: evidence, status } })
+  const missing = (evidence, status) => ({ expectation: { evidence, status }, found: null })
+  const moot = [[missing('test.e2e.red-proof', 'confirmed')], [found('test.e2e.red-proof', 'moot')]]
+  assert.deepEqual(passThroughOf({ id: 'e2e-implementation' }, moot), { reason: 'moot', layer: 'e2e' })
+  // 묶음에 조건이 여럿이어도 전부 성립하면 본다. 하나라도 없으면 아니다.
+  const both = [[found('test.e2e.result', 'passed'), found('test.e2e.red-proof', 'moot')]]
+  assert.deepEqual(passThroughOf({ id: 'e2e-green' }, both), { reason: 'moot', layer: 'e2e' })
+  const half = [[missing('test.e2e.result', 'passed'), found('test.e2e.red-proof', 'moot')]]
+  assert.equal(passThroughOf({ id: 'e2e-green' }, half), null)
+})
+
+test('넘어가는 단계의 안내는 돌릴 명령과 남길 증거를 내지 않는다', () => {
+  const caps = new Map([
+    ['test-execution', {
+      variants: { ui: { commandKey: 'test.ui', evidence: [{ kind: 'test.ui.result', required: true, artifactRequired: true }] } },
+    }],
+  ])
+  const wf = {
+    id: 'change',
+    steps: [{
+      id: 'ui-green',
+      capability: 'test-execution',
+      variant: 'ui',
+      expectAnyOf: [
+        { conditions: [{ evidence: 'changed-files', status: 'recorded', from: 'ui-implementation' }] },
+        { conditions: [{ evidence: 'test.ui.applicability', status: 'not-applicable', from: 'specification' }] },
+      ],
+    }],
+  }
+  const profiles = [{ id: 'app', kind: 'repository', commands: { 'test.unit': { command: 'x' } } }]
+  const brief = (evidence) =>
+    renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'ui-green', capabilities: caps, profiles, evidence }))
+
+  const skipped = brief([{ kind: 'test.ui.applicability', status: 'not-applicable', step: 'specification' }])
+  assert.match(skipped, /넘어간다 — 이 단계는 하지 않는다\n\s+ui 계층이 이 변경에 해당 없다고 판정됐다/)
+  assert.doesNotMatch(skipped, /돌릴 명령|남겨야 하는 증거|채워지지 않았다/)
+
+  // 할 일이 있는 단계는 그대로다.
+  const active = brief([{ kind: 'changed-files', status: 'recorded', step: 'ui-implementation' }])
+  assert.doesNotMatch(active, /넘어간다/)
+  assert.match(active, /돌릴 명령/)
+  assert.match(active, /남겨야 하는 증거/)
+  // 증거를 대조하지 않았을 때도 그대로다.
+  assert.match(brief(undefined), /남겨야 하는 증거/)
+})
+
+test('실제 change 흐름에서 화면 계층이 해당 없으면 다섯 단계가 모두 넘어간다', async () => {
+  const { readFileSync } = await import('node:fs')
+  const wf = parseYaml(readFileSync(new URL('../../workflows/change.yaml', import.meta.url), 'utf8'))
+  const evidence = [
+    { kind: 'test.ui.applicability', status: 'not-applicable', step: 'specification' },
+    { kind: 'test.unit.result', status: 'passed', step: 'unit-green' },
+  ]
+  const through = wf.steps
+    .filter((step) => buildStepBriefing({ workflow: wf, stepId: step.id, capabilities: new Map(), evidence }).passThrough)
+    .map((step) => step.id)
+  assert.deepEqual(through, ['ui-scaffold', 'ui-design', 'ui-red', 'ui-implementation', 'ui-green'])
 })
