@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { parse as parseYaml } from 'yaml'
 import { relative as require_relative } from 'node:path'
-import { resolveTestingLayers, findTestLayerConflicts } from './profile-testing.mjs'
+import { resolveTestingLayers, findTestLayerConflicts, findIndistinctLayers, describeIndistinctLayers } from './profile-testing.mjs'
 import { lintEvidenceRecords, describeEvidenceProblem } from '../briefing/evidence.mjs'
 import { createWorkflowGraph } from './workflow-graph.mjs'
 import { resolveRunners, findUnresolvedRunners, findDuplicateInserts } from './profile-roster.mjs'
@@ -3824,7 +3824,7 @@ test('두 흐름 모두 moot이면 구현과 green을 넘어가고 결과는 red
     const 공통계층 = { ...도메인, testing: { layers: { ui: { libraries: ['rtl'] } } } }
     const 겹침 = { packs: { web: { title: '웹', testing: { layers: { unit: { libraries: ['rtl'] } } } } } }
     assert.deepEqual(findPackLayerProblems(공통계층, 겹침), [
-      { pack: 'web', layer: 'unit', problem: 'same-signature', other: 'ui' },
+      { pack: 'web', layer: 'unit', problem: 'same-signature', other: 'ui', reason: 'no-file-patterns' },
     ])
     // 팩이 그 계층을 다른 도구로 대체했으면 겹치지 않는다.
     const 대체 = { packs: { web: { title: '웹', testing: { layers: { ui: { libraries: ['lynx-testing'] }, unit: { libraries: ['rtl'] } } } } } }
@@ -4325,5 +4325,62 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
     const found = insertedStep(흐름, 'a', profiles)
     assert.deepEqual([found.evidence, found.produces, found.note, found.anchor.id], [[], [], undefined, 'documentation'])
     assert.doesNotThrow(() => renderStepBriefing(buildStepBriefing({ workflow: 흐름, stepId: 'a', capabilities: new Map(), profiles })))
+  })
+}
+
+// ---------------------------------------------------------------- 계층은 도구나 파일로 갈린다 (ADR-0061)
+// 러너 하나로 모든 계층을 도는 저장소는 계층을 적을 수 없었다. 하네스 자신이 그랬고,
+// 첫 실제 실행에서 쓰지 않는 라이브러리 이름을 덧붙여 우회했다.
+{
+  const 계층 = (libraries, filePatterns) => ({ libraries, ...(filePatterns ? { filePatterns } : {}) })
+
+  test('라이브러리가 다르면 파일 패턴 없이도 갈린다', () => {
+    assert.deepEqual(findIndistinctLayers({ unit: 계층(['vitest']), e2e: 계층(['@playwright/test']) }), [])
+  })
+  test('라이브러리가 같아도 두 계층의 파일 패턴이 다르면 갈린다', () => {
+    assert.deepEqual(
+      findIndistinctLayers({
+        unit: 계층(['node:test'], ['test/unit/**']),
+        integration: 계층(['node:test'], ['test/integration/**']),
+        e2e: 계층(['node:test'], ['test/e2e/**']),
+      }),
+      [],
+    )
+  })
+  test('라이브러리가 같은데 한쪽이라도 파일 패턴이 없으면 짚는다', () => {
+    assert.deepEqual(
+      findIndistinctLayers({ unit: 계층(['node:test'], ['a/**']), integration: 계층(['node:test']) }),
+      [{ layer: 'integration', other: 'unit', reason: 'no-file-patterns' }],
+    )
+    assert.deepEqual(
+      findIndistinctLayers({ unit: 계층(['node:test'], []), integration: 계층(['node:test'], ['b/**']) }),
+      [{ layer: 'integration', other: 'unit', reason: 'no-file-patterns' }],
+    )
+  })
+  test('라이브러리가 같고 같은 패턴을 함께 적으면 짚는다', () => {
+    assert.deepEqual(
+      findIndistinctLayers({ unit: 계층(['node:test'], ['t/**', 'a/**']), integration: 계층(['node:test'], ['b/**', 't/**']) }),
+      [{ layer: 'integration', other: 'unit', reason: 'shared-file-pattern', pattern: 't/**' }],
+    )
+  })
+  test('셋째 계층은 앞의 둘 모두와 견준다', () => {
+    assert.deepEqual(
+      findIndistinctLayers({
+        unit: 계층(['node:test'], ['a/**']),
+        integration: 계층(['node:test'], ['b/**']),
+        e2e: 계층(['node:test'], ['b/**']),
+      }),
+      [{ layer: 'e2e', other: 'integration', reason: 'shared-file-pattern', pattern: 'b/**' }],
+    )
+  })
+  test('수동 계층과 모양이 틀린 선언은 대상이 아니고 죽지 않는다', () => {
+    assert.deepEqual(findIndistinctLayers({ integration: { manual: {} }, e2e: { manual: {} } }), [])
+    assert.deepEqual(findIndistinctLayers(undefined), [])
+    assert.deepEqual(findIndistinctLayers([]), [])
+    assert.deepEqual(findIndistinctLayers({ unit: null, ui: 'x', e2e: { libraries: ['a'], filePatterns: 'x' } }), [])
+  })
+  test('구분되지 않는 이유를 고칠 방법과 함께 말한다', () => {
+    assert.match(describeIndistinctLayers({ other: 'unit', reason: 'no-file-patterns' }), /unit와 같은 라이브러리 집합이다.*filePatterns를 적어/)
+    assert.match(describeIndistinctLayers({ other: 'unit', reason: 'shared-file-pattern', pattern: 't/**' }), /"t\/\*\*"도 같다/)
   })
 }

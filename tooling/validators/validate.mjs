@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url'
 import Ajv from 'ajv/dist/2020.js' // 스키마가 draft 2020-12를 쓴다
 import addFormats from 'ajv-formats'
 import { parse as parseYaml } from 'yaml'
-import { librarySignature, findTestLayerConflicts } from './profile-testing.mjs'
+import { findIndistinctLayers, describeIndistinctLayers, findTestLayerConflicts } from './profile-testing.mjs'
 import { applyPacks, findPackProblems, findPackLayerProblems, describePackProblem, chosenPacks } from './profile-packs.mjs'
 import { readPackCatalog, packCatalogPath, baseProfile } from './pack-catalog.mjs'
 import { createWorkflowGraph } from './workflow-graph.mjs'
@@ -965,18 +965,9 @@ function checkProfilePermissions(file, raw) {
       if (!testLayers[layer]) fail(file, `testing.layers.${layer}: domain 기본값이 없다.`)
     }
   }
-  const signatures = new Map()
-  for (const [layer, config] of Object.entries(testLayers)) {
-    // manual 계층에는 라이브러리가 없다. 서명 대조에서 빼지 않으면 manual 계층 둘이
-    // 서로 "같은 라이브러리 집합"으로 걸린다 — 둘 다 비어 있기 때문이다.
-    if (!config.manual) {
-      const signature = librarySignature(config)
-      if (signatures.has(signature)) {
-        fail(file, `testing.layers.${layer}: ${signatures.get(signature)}와 같은 라이브러리 집합이다. 계층을 도구로 구분할 수 없다.`)
-      }
-      signatures.set(signature, layer)
-    }
-
+  // 계층은 도구나 파일로 갈려야 한다 (ADR-0061).
+  for (const problem of findIndistinctLayers(testLayers)) {
+    fail(file, `testing.layers.${problem.layer}: ${describeIndistinctLayers(problem)}`)
   }
 
   // 명령은 있는데 계층 규약이 없으면 테스트를 쓰는 단계가 무엇을 쓸지 모른다.
