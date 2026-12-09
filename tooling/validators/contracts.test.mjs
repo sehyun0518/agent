@@ -4783,3 +4783,181 @@ test('코어 역할은 백그라운드도 격리도 선언하지 않는다', asy
     }
   }
 })
+
+// ---------------------------------------------------------------- 트리는 도구가 적고 견준다 (ADR-0064)
+// 역할마다 따로 돌린 첫 완주에서 최종 검증과 판정이 둘 다 tree 없이 나갔다. 값을 구하는
+// 셸 한 줄이 권한에 막혔고, 기록 명령에는 적을 자리가 없었다.
+const { TREE_KINDS, workingTreeSha, compareTree } = await import('../briefing/tree.mjs')
+
+const treeRepo = (prepare) => {
+  const repo = recFs.mkdtempSync(recPath.join(recOs.tmpdir(), 'harness-tree-test-'))
+  const git = (...args) =>
+    recSpawn('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
+      cwd: repo,
+      encoding: 'utf8',
+    })
+  git('init', '-q')
+  recFs.writeFileSync(recPath.join(repo, '.gitignore'), '.harness/\n')
+  recFs.writeFileSync(recPath.join(repo, 'a.txt'), 'a\n')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'init')
+  prepare?.(repo, git)
+  return { repo, git }
+}
+
+test('작업 트리의 트리 SHA를 인덱스를 건드리지 않고 낸다', () => {
+  const { repo, git } = treeRepo()
+  try {
+    const clean = workingTreeSha(repo)
+    assert.equal(clean.tree, git('rev-parse', 'HEAD^{tree}').stdout.trim())
+
+    // 추적 안 된 파일도 들어간다. 그런데 인덱스에는 올리지 않는다.
+    recFs.writeFileSync(recPath.join(repo, 'new.txt'), 'n\n')
+    const dirty = workingTreeSha(repo)
+    assert.match(dirty.tree, /^[0-9a-f]{40,64}$/)
+    assert.notEqual(dirty.tree, clean.tree)
+    assert.equal(git('status', '--porcelain').stdout.trim(), '?? new.txt')
+
+    // 무시되는 파일은 빠진다. 증거를 적어도 값이 바뀌지 않는다.
+    recFs.mkdirSync(recPath.join(repo, '.harness'))
+    recFs.writeFileSync(recPath.join(repo, '.harness', 'evidence.yaml'), 'x\n')
+    assert.equal(workingTreeSha(repo).tree, dirty.tree)
+
+    // 같은 내용이면 같은 값이다.
+    recFs.rmSync(recPath.join(repo, 'new.txt'))
+    assert.equal(workingTreeSha(repo).tree, clean.tree)
+  } finally {
+    recFs.rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('git 저장소가 아니면 던지지 않고 이유를 돌려준다', () => {
+  const dir = recFs.mkdtempSync(recPath.join(recOs.tmpdir(), 'harness-tree-none-'))
+  try {
+    // 위쪽 폴더의 저장소를 잡지 않게 막는다.
+    const before = process.env.GIT_CEILING_DIRECTORIES
+    process.env.GIT_CEILING_DIRECTORIES = recPath.dirname(dir)
+    try {
+      const result = workingTreeSha(dir)
+      assert.equal(result.tree, undefined)
+      assert.equal(typeof result.error, 'string')
+    } finally {
+      if (before === undefined) delete process.env.GIT_CEILING_DIRECTORIES
+      else process.env.GIT_CEILING_DIRECTORIES = before
+    }
+  } finally {
+    recFs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('적힌 트리와 지금 트리를 견준다 — 대상 증거만', () => {
+  assert.deepEqual(TREE_KINDS, ['test.final.result', 'review-verdict'])
+  const record = { kind: 'test.final.result', tree: 'abc' }
+  assert.equal(compareTree(record, 'abc'), 'same')
+  assert.equal(compareTree(record, 'def'), 'different')
+  assert.equal(compareTree({ kind: 'test.final.result' }, 'abc'), 'missing')
+  assert.equal(compareTree({ kind: 'review-verdict', tree: '' }, 'abc'), 'missing')
+  // 지금 트리를 못 구했으면 말하지 않는다.
+  assert.equal(compareTree(record, null), null)
+  // 다른 증거는 tree가 없어도 지적하지 않는다.
+  assert.equal(compareTree({ kind: 'test.unit.result' }, 'abc'), null)
+  assert.equal(compareTree(null, 'abc'), null)
+})
+
+test('record 명령이 최종 검증과 판정에 트리를 적는다', () => {
+  const { repo, git } = treeRepo((dir) => {
+    recFs.mkdirSync(recPath.join(dir, '.agent-harness'))
+    recFs.writeFileSync(recPath.join(dir, '.agent-harness', 'profile.yaml'), 'schemaVersion: 1\nid: t\nkind: repository\nnamespace: t\n')
+  })
+  try {
+    const cli = recUrl.fileURLToPath(new URL('../briefing/record-cli.mjs', import.meta.url))
+    const profile = recPath.join(repo, '.agent-harness', 'profile.yaml')
+    const run = (...args) =>
+      recSpawn(process.execPath, [cli, ...args, '--profile', profile, '--run', 'r1'], { encoding: 'utf8' })
+    const file = recPath.join(repo, '.harness', 'runs', 'r1', 'evidence.yaml')
+    const expected = workingTreeSha(repo).tree
+
+    const final = run('change', 'final-verification', 'test.final.result', 'passed', '--artifact', 'f.txt')
+    assert.equal(final.status, 0, final.stderr)
+    const verdict = run('change', 'review', 'review-verdict', 'passed', '--artifact', 'v.md')
+    assert.equal(verdict.status, 0, verdict.stderr)
+    const unit = run('change', 'unit-green', 'test.unit.result', 'passed', '--artifact', 'u.txt')
+    assert.equal(unit.status, 0, unit.stderr)
+
+    const records = parseYaml(recFs.readFileSync(file, 'utf8'))
+    assert.equal(records[0].tree, expected)
+    // 증거를 적은 것으로는 트리가 바뀌지 않는다 — 판정의 트리가 최종 검증과 같다.
+    assert.equal(records[1].tree, expected)
+    assert.equal('tree' in records[2], false)
+    assert.equal(git('status', '--porcelain').stdout.trim(), '?? .agent-harness/')
+  } finally {
+    recFs.rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('단계 안내가 최종 검증에 다시 돌릴 명령을 내고, 판정 단계에서 트리를 견준다', () => {
+  const caps = new Map([
+    ['test-execution', {
+      variants: {
+        unit: { commandKey: 'test.unit' },
+        ui: { commandKey: 'test.ui' },
+        e2e: { commandKey: 'test.e2e' },
+        final: { rerunsLayerCommands: true },
+      },
+    }],
+    ['review', {}],
+  ])
+  const wf = {
+    id: 'change',
+    steps: [
+      { id: 'final-verification', capability: 'test-execution', variant: 'final' },
+      {
+        id: 'review',
+        capability: 'review',
+        dependsOn: ['final-verification'],
+        expect: [{ evidence: 'test.final.result', status: 'passed', from: 'final-verification' }],
+      },
+    ],
+  }
+  const profiles = [{ id: 'app', kind: 'repository', commands: { 'test.unit': { command: 'pnpm test' }, 'test.ui': { command: 'pnpm test:ui' } } }]
+  const evidence = [
+    { kind: 'test.ui.applicability', status: 'not-applicable', step: 'specification' },
+    { kind: 'test.final.result', status: 'passed', step: 'final-verification', tree: 'abc' },
+  ]
+  const build = (stepId, extra = {}) => {
+    const b = buildStepBriefing({ workflow: wf, stepId, capabilities: caps, profiles, evidence })
+    return renderStepBriefing(Object.assign(b, extra))
+  }
+
+  const final = build('final-verification')
+  assert.match(final, /다시 돌릴 명령/)
+  assert.match(final, /unit\s+pnpm test\s+←\s+app/)
+  assert.match(final, /ui\s+해당 없음으로 판정됐다 — 돌리지 않는다/)
+  assert.doesNotMatch(final, /pnpm test:ui/)
+  assert.match(final, /e2e\s+— test\.e2e 명령이 없다/)
+  // 다른 단계에는 그 절이 없다.
+  assert.doesNotMatch(build('review'), /다시 돌릴 명령/)
+
+  assert.match(build('review', { currentTree: 'abc' }), /✓ 지금 작업 트리에서 나온 것이다/)
+  assert.match(build('review', { currentTree: 'def' }), /⚠ 지금 작업 트리와 다른 트리에서 나왔다/)
+  // 지금 트리를 모르면 말하지 않는다.
+  assert.doesNotMatch(build('review'), /작업 트리/)
+  // 구하려다 못 구했으면 이유를 말한다.
+  assert.match(
+    build('review', { currentTree: null, currentTreeError: 'not a git repository' }),
+    /⚠ 지금 작업 트리를 구하지 못해 대조하지 않았다 — not a git repository/,
+  )
+  // tree 없이 적힌 옛 기록은 대조할 수 없다고 말한다.
+  const old = buildStepBriefing({
+    workflow: wf, stepId: 'review', capabilities: caps, profiles,
+    evidence: [{ kind: 'test.final.result', status: 'passed', step: 'final-verification' }],
+  })
+  assert.match(renderStepBriefing(old), /⚠ tree가 없다/)
+})
+
+test('최종 검증 변형이 계층 명령을 다시 돌린다고 선언한다', async () => {
+  const { readFileSync } = await import('node:fs')
+  const doc = parseYaml(readFileSync(new URL('../../capabilities/test-execution/capability.yaml', import.meta.url), 'utf8'))
+  assert.equal(doc.variants.final.rerunsLayerCommands, true)
+  assert.equal(doc.variants.final.commandKey, undefined)
+})

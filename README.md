@@ -271,6 +271,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0061](docs/adr/0061-layers-distinct-by-tool-or-files.md) | 계층은 도구나 파일로 갈립니다. |
 | [ADR-0062](docs/adr/0062-harness-own-profile.md) | 하네스가 자기 프로파일을 갖습니다. |
 | [ADR-0063](docs/adr/0063-roles-share-working-tree.md) | 코어 역할은 격리 없이 한 작업 폴더에서 차례로 돕니다. |
+| [ADR-0064](docs/adr/0064-tool-records-tree.md) | 트리는 기록 명령이 적고 단계 안내가 견줍니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |
 | [ADR-0044](docs/adr/0044-evidence-record-lint.md) | 대조될 수 없는 증거 레코드를 브리핑이 짚습니다. 판정하지 않습니다. |
 | [ADR-0052](docs/adr/0052-evidence-record-command.md) | 증거 레코드를 명령으로 적습니다. 모양이 맞지 않으면 적지 않습니다. |

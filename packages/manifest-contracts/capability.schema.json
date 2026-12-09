@@ -229,6 +229,11 @@
             "default": false,
             "description": "사람의 명시적 승인 없이는 실행할 수 없다. approval-record 증거를 함께 선언해야 한다."
           },
+          "rerunsLayerCommands": {
+            "type": "boolean",
+            "default": false,
+            "description": "자기 명령 없이 형제 변형의 commandKey 명령을 전부 다시 돌린다. 단계 안내가 그 목록을 낸다 (ADR-0064)."
+          },
           "commandKey": {
             "type": "string",
             "description": "저장소 profile의 commands에서 실제 명령을 찾을 키. 공용 하네스는 명령 문자열을 담지 않는다.",
