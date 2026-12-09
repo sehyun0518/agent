@@ -10,7 +10,7 @@
 // 브리핑은 검증을 거치지 않은 선언도 읽는다. 스키마가 깨진 문서(빈 항목 · id 없는 역할)에서
 // 죽지 않게 항목을 방어적으로 읽는다. 깨진 것을 알리는 일은 스키마 검증이 한다.
 
-import { librarySignature, findTestLayerConflicts } from './profile-testing.mjs'
+import { findIndistinctLayers, describeIndistinctLayers, findTestLayerConflicts } from './profile-testing.mjs'
 
 const hasId = (entry) => typeof entry?.id === 'string'
 // 검증 안 된 선언을 읽는다. 배열이어야 할 자리에 문자열이 오면 글자 단위로 돌고, 객체여야
@@ -225,7 +225,7 @@ export function findPackProblems({ catalogs = [], profiles = [] }) {
  * 공통 계층을 가지면 그것과 합친 뒤에 본다. 팩 안에서만 보면 공통 `ui`와 팩의 `unit`이
  * 같은 도구를 써도 지나간다.
  *
- * - `same-signature` — 두 계층의 라이브러리 집합이 같다. 계층을 도구로 구분할 수 없다.
+ * - `same-signature` — 두 계층의 라이브러리 집합이 같고 파일로도 갈리지 않는다 (ADR-0061).
  * - `both-runner-and-manual` — 팩의 계층이 러너와 수동 절차를 함께 적었다 (ADR-0013).
  *
  * @param {object} profile 팩 목록의 base에서 만든 문서
@@ -239,12 +239,8 @@ export function findPackLayerProblems(profile, catalog) {
       problems.push({ pack, layer, problem })
     }
     const layers = applyPacks(profile, catalog, [pack])?.testing?.layers ?? config.testing?.layers ?? {}
-    const seen = new Map()
-    for (const [layer, layerConfig] of Object.entries(layers)) {
-      if (!layerConfig || layerConfig.manual) continue
-      const signature = librarySignature(layerConfig)
-      if (seen.has(signature)) problems.push({ pack, layer, problem: 'same-signature', other: seen.get(signature) })
-      else seen.set(signature, layer)
+    for (const { layer, other, reason, pattern } of findIndistinctLayers(layers)) {
+      problems.push({ pack, layer, problem: 'same-signature', other, reason, ...(pattern ? { pattern } : {}) })
     }
   }
   return problems
@@ -257,7 +253,7 @@ export function describePackProblem(p) {
     return `packs "${p.pack}": 그런 팩이 목록에 없다. 있는 것: ${list}.`
   }
   if (p.problem === 'same-signature') {
-    return `packs.${p.pack}.testing.layers.${p.layer}: ${p.other}와 같은 라이브러리 집합이다. 계층을 도구로 구분할 수 없다.`
+    return `packs.${p.pack}.testing.layers.${p.layer}: ${describeIndistinctLayers(p)}`
   }
   if (p.problem === 'both-runner-and-manual') {
     return `packs.${p.pack}.testing.layers.${p.layer}: libraries와 manual이 함께 있다. 러너가 있으면 그것을 쓴다.`

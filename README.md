@@ -261,6 +261,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0058](docs/adr/0058-profile-content-to-packs.md) | 프로파일의 내용을 팩으로 내립니다. 고르지 않으면 코어만 놓입니다. |
 | [ADR-0059](docs/adr/0059-drop-domain-profile-file.md) | 도메인 프로파일 파일을 없앱니다. 하네스 쪽 선언은 팩 목록 하나입니다. |
 | [ADR-0060](docs/adr/0060-enter-layer-after-not-applicable-layer.md) | 앞 계층이 해당 없어도 다음 계층에 들어갑니다. |
+| [ADR-0061](docs/adr/0061-layers-distinct-by-tool-or-files.md) | 계층은 도구나 파일로 갈립니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |
 | [ADR-0044](docs/adr/0044-evidence-record-lint.md) | 대조될 수 없는 증거 레코드를 브리핑이 짚습니다. 판정하지 않습니다. |
 | [ADR-0052](docs/adr/0052-evidence-record-command.md) | 증거 레코드를 명령으로 적습니다. 모양이 맞지 않으면 적지 않습니다. |
