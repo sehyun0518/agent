@@ -126,9 +126,12 @@ PR 본문에 나간다.
 - `change` · `bugfix`의 `pr-create` · `pr-update`는 `review-verdict: passed`를 전이
   조건으로 본다. 실패 판정인 채 PR이 나가지 않는다.
 
-**`tree` 대조는 규약이지 장치가 아니다.** 증거 대조 도구는 `kind` · `status` · `step`만
-본다. 마지막 `review-verdict`가 `passed`인지는 도구가 보고, 그것이 지금 트리의 판정인지는
-사람 또는 메인 에이전트가 본다.
+**`tree`는 도구가 적고 도구가 견준다** (ADR-0064). `npm run record`가 `test.final.result`와
+`review-verdict`를 적을 때 지금 작업 트리의 트리 SHA를 넣고, 단계 안내가 그 증거에 기대는
+단계에서 지금 트리와 견줘 같다 · 다르다 · 없다를 말한다.
+
+**막지는 않는다.** 전이 조건의 대조는 여전히 `kind` · `status` · `step`만 본다. 다르다고
+나왔을 때 최종 검증으로 되돌리는 것은 사람 또는 메인 에이전트다.
 
 ## 왜 판정 레이어가 직접 돌리지 않는가
 

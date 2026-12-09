@@ -13,6 +13,7 @@
 
 import { extensionApplies, anchoredAt } from '../generators/commands.mjs'
 import { matchExpectations } from './evidence.mjs'
+import { compareTree } from './tree.mjs'
 import { DEFAULT_SPECIFICATION_DIRECTORY, findSpecificationDirectoryProblem } from '../validators/profile-specification.mjs'
 
 /** `gate:`가 문자열일 수도 배열일 수도 있다. */
@@ -72,6 +73,26 @@ function insertionsFor(workflowId, step, profiles) {
  *
  * 소비 저장소 프로파일이 없으면 키만 낸다 — 그것만으로도 어디를 볼지 알 수 있다.
  */
+/**
+ * 계층의 명령을 전부 다시 돌리는 변형이면 그 목록 (ADR-0064).
+ *
+ * 최종 검증은 자기 명령이 없다. 형제 변형의 명령이 곧 돌릴 것인데 안내에 안 나와서
+ * 프로파일과 ADR을 따로 읽어야 했다. 해당 없음으로 판정된 계층은 그렇다고 말한다.
+ */
+function rerunFor(capability, variant, profiles, evidence) {
+  if (!variant?.rerunsLayerCommands) return null
+  const layers = []
+  for (const [id, sibling] of Object.entries(capability?.variants ?? {})) {
+    if (!sibling?.commandKey) continue
+    let applicability = null
+    for (const record of Array.isArray(evidence) ? evidence : []) {
+      if (record?.kind === `test.${id}.applicability`) applicability = record.status
+    }
+    layers.push({ layer: id, notApplicable: applicability === 'not-applicable', ...commandFor(sibling, profiles) })
+  }
+  return layers
+}
+
 function commandFor(variant, profiles) {
   const key = variant?.commandKey
   if (!key) return null
@@ -193,6 +214,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     // 명령을 돌리는 것이 일인 단계인데 명령이 안 나왔다. capability에서 키를 찾고
     // 소비 프로파일에서 명령을 찾느라 파일 둘을 더 열어야 했다 (ADR-0035).
     command: commandFor(variant, profiles),
+    rerun: rerunFor(capability, variant, profiles, evidence),
     // 테스트를 쓰는 단계는 라이브러리와 파일 규약이 있어야 한다. 그것도 프로파일에 있다.
     testLayer: testLayerFor(step.variant, profiles),
     specification: specificationFor(capability, variant, profiles),
@@ -410,6 +432,26 @@ export function renderStepBriefing(b) {
     }
   }
 
+  if (b.rerun) {
+    out.push('', '다시 돌릴 명령  (러너가 있는 계층 전부)')
+    for (const layer of b.rerun) {
+      const name = layer.layer.padEnd(12)
+      if (layer.notApplicable) {
+        out.push(bullet([`${name} 해당 없음으로 판정됐다 — 돌리지 않는다`]))
+        continue
+      }
+      if (layer.command) {
+        out.push(bullet([`${name} ${layer.command}${layer.cwd ? `   (cwd: ${layer.cwd})` : ''}   ←  ${layer.from}`]))
+      } else if (!layer.targets) {
+        out.push(bullet([`${name} — ${layer.key} 명령이 없다. 해당 없음이거나 수동으로 검증한 계층이면 돌리지 않는다`]))
+      }
+      for (const target of layer.targets ?? []) {
+        out.push(bullet([`${''.padEnd(12)} ${target.name}: ${target.command ?? '— 명령이 채워지지 않았다'}`]))
+      }
+    }
+    out.push(bullet(['어느 트리에서 돌렸는지는 npm run record가 적는다 (ADR-0064).']))
+  }
+
   if (b.testLayer) {
     out.push('', b.testLayer.suggested ? '이 계층의 규약  (제안)' : '이 계층의 규약')
     if (b.testLayer.suggested) {
@@ -433,8 +475,15 @@ export function renderStepBriefing(b) {
       out.push(bullet([`expect  ${e.evidence} = ${e.status}${e.from ? `  (from: ${e.from})` : ''}`]))
       const match = b.matches?.[i]
       if (!match) continue
-      if (match.found) out.push(bullet([`        ✓ 있다${match.found.summary ? ` — ${match.found.summary}` : ''}`]))
-      else if (match.superseded) out.push(bullet(['        ⚠ 있었는데 같은 단계의 나중 기록이 바꿨다']))
+      if (match.found) {
+        out.push(bullet([`        ✓ 있다${match.found.summary ? ` — ${match.found.summary}` : ''}`]))
+        const tree = compareTree(match.found, b.currentTree)
+        if (tree === 'same') out.push(bullet(['        ✓ 지금 작업 트리에서 나온 것이다']))
+        if (tree === 'different') {
+          out.push(bullet(['        ⚠ 지금 작업 트리와 다른 트리에서 나왔다 — 그 뒤에 무엇인가 바뀌었다. 그 단계부터 다시 한다 (ADR-0043)']))
+        }
+        if (tree === 'missing') out.push(bullet(['        ⚠ tree가 없다 — 어느 트리의 것인지 대조할 수 없다']))
+      } else if (match.superseded) out.push(bullet(['        ⚠ 있었는데 같은 단계의 나중 기록이 바꿨다']))
       else if (match.sameKind) out.push(bullet(['        ⚠ 그 kind는 있는데 status나 단계가 다르다']))
       else out.push(bullet(['        ⚠ 없다']))
     }

@@ -17,12 +17,13 @@ const RESERVED = new Set(['true', 'false', 'null', 'yes', 'no', 'on', 'off', 'y'
 const scalar = (value) =>
   PLAIN.test(value) && !RESERVED.has(value.toLowerCase()) ? value : JSON.stringify(value)
 
-const FIELDS = ['kind', 'status', 'step', 'summary', 'artifact', 'producedBy']
+// `tree`는 어느 트리의 것인지 적어야 하는 증거에만 붙는다 (ADR-0064).
+const FIELDS = ['kind', 'status', 'step', 'summary', 'tree', 'artifact', 'producedBy']
 
 /**
  * 레코드를 만든다. 빈 값은 필드를 두지 않는다 — `summary: ""`는 적은 것처럼 보인다.
  *
- * @param {{kind?: string, status?: string, step?: string, summary?: string, artifact?: string, producedBy?: string}} input
+ * @param {{kind?: string, status?: string, step?: string, summary?: string, tree?: string, artifact?: string, producedBy?: string}} input
  */
 export function buildRecord(input) {
   const record = {}

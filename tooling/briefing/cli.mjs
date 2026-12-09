@@ -4,6 +4,7 @@
 // 파일을 읽어 순수 함수에 넘기는 것까지가 이 파일의 일이다. 판단은 step.mjs에 있고
 // 회귀 케이스가 거기 붙는다.
 
+import { TREE_KINDS, workingTreeSha } from './tree.mjs'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, basename, relative } from 'node:path'
 import { parse as parseYaml } from 'yaml'
@@ -107,6 +108,13 @@ if (!briefing) {
   console.error(known.map((id) => `  ${id}`).join('\n'))
   process.exit(2)
 }
+
+// 트리를 적은 증거에 기대는 단계면 지금 트리를 구해 견준다 (ADR-0064). 그런 증거가 없으면
+// git을 부르지 않는다.
+const treeRecords = [...(briefing.matches ?? []), ...(briefing.anyOfMatches ?? []).flat()]
+  .map((match) => match?.found)
+  .filter((record) => record && TREE_KINDS.includes(record.kind) && record.tree)
+if (treeRecords.length > 0) briefing.currentTree = workingTreeSha(evidenceBase).tree ?? null
 
 console.log(renderStepBriefing(briefing))
 
