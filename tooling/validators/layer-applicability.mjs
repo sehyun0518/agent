@@ -62,28 +62,41 @@ export function findLayerStepsWithoutEscape(steps) {
  * 자기 계층의 탈출구(`findLayerStepsWithoutEscape`)와 다른 검사다. 그쪽은 이 계층이
  * 해당 없을 때 나가는 길을, 이쪽은 앞 계층이 해당 없을 때 들어오는 길을 본다.
  *
- * @param {Array<{id?: string, expectAnyOf?: Array<{conditions?: Array<object>}>}>} steps
+ * @param {Array<{id?: string, expect?: Array<object>, expectAnyOf?: Array<{conditions?: Array<object>}>}>} steps
  * @returns {Array<{step: string, layer: string, previous: string}>}
  */
 export function findLayerEntriesBlockedByPreviousLayer(steps) {
+  // 수동 검증 결과(`manual-result`, ADR-0013)만 기다려도 같은 자리에서 선다 (#144 리뷰).
+  const waitedLayer = (c, layer) => {
+    const match = /^test\.([a-z0-9]+)\.(?:manual-)?result$/.exec(c?.evidence ?? '')
+    return match && match[1] !== layer && JUDGED_LAYERS.includes(match[1]) ? match[1] : null
+  }
   const blocked = []
   for (const step of steps ?? []) {
     const layer = layerOfStep(step?.id)
     if (!layer) continue
     const groups = (Array.isArray(step.expectAnyOf) ? step.expectAnyOf : [])
       .map((group) => (Array.isArray(group?.conditions) ? group.conditions : []))
-    const previous = new Set()
+    // `expect`는 어느 묶음으로 들어오든 함께 걸린다. 여기서 앞 계층의 결과를 기다리면
+    // 묶음에 해당 없음이 있어도 들어올 수 없다 (#144 리뷰).
+    const always = new Set()
+    for (const c of Array.isArray(step.expect) ? step.expect : []) {
+      const before = waitedLayer(c, layer)
+      if (before) always.add(before)
+    }
+    const previous = new Set(always)
     for (const conditions of groups) {
       for (const c of conditions) {
-        // 수동 검증 결과(`manual-result`, ADR-0013)만 기다려도 같은 자리에서 선다 (#144 리뷰).
-        const match = /^test\.([a-z0-9]+)\.(?:manual-)?result$/.exec(c?.evidence ?? '')
-        if (match && match[1] !== layer && JUDGED_LAYERS.includes(match[1])) previous.add(match[1])
+        const before = waitedLayer(c, layer)
+        if (before) previous.add(before)
       }
     }
     for (const before of previous) {
       const kind = `test.${before}.applicability`
-      const canEnter = groups.some((conditions) =>
-        conditions.some((c) => c?.evidence === kind && c?.status === 'not-applicable'),
+      // 해당 없음과 그 계층의 결과를 **함께** 요구하는 묶음은 길이 아니다 — 결과가 없다.
+      const canEnter = !always.has(before) && groups.some((conditions) =>
+        conditions.some((c) => c?.evidence === kind && c?.status === 'not-applicable') &&
+        !conditions.some((c) => waitedLayer(c, layer) === before),
       )
       if (!canEnter) blocked.push({ step: step.id, layer, previous: before })
     }

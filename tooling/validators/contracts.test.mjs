@@ -4098,6 +4098,28 @@ test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual �
       [],
     )
   })
+  test('해당 없음과 그 계층의 결과를 함께 요구하는 묶음은 길로 치지 않는다', () => {
+    const 섞임 = { conditions: [...해당없음('ui').conditions, ...결과('ui', 'ui-green').conditions] }
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([
+        { id: 'integration-design', expectAnyOf: [결과('ui', 'ui-green'), 섞임, 해당없음('integration')] },
+      ]),
+      [{ step: 'integration-design', layer: 'integration', previous: 'ui' }],
+    )
+  })
+  test('expect에서 앞 계층의 결과를 기다리면 묶음에 해당 없음이 있어도 짚는다', () => {
+    const expect = 결과('ui', 'ui-green').conditions
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([
+        { id: 'integration-design', expect, expectAnyOf: [해당없음('integration')] },
+        { id: 'integration-red', expect, expectAnyOf: [해당없음('ui'), 해당없음('integration')] },
+      ]),
+      [
+        { step: 'integration-design', layer: 'integration', previous: 'ui' },
+        { step: 'integration-red', layer: 'integration', previous: 'ui' },
+      ],
+    )
+  })
   test('앞 계층의 해당 없음 묶음이 있으면 통과한다', () => {
     assert.deepEqual(
       findLayerEntriesBlockedByPreviousLayer([
