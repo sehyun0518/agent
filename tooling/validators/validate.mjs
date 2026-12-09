@@ -24,7 +24,11 @@ import { walk } from '../walk.mjs'
 import { findBrokenSectionRefs } from './doc-refs.mjs'
 import { findUnknownHookEvents, knownHookEvents, isHookDoc } from './hook-events.mjs'
 import { findLayerAdvice, renderLayerAdvice } from './layer-advice.mjs'
-import { findLayerStepsWithoutEscape, findUnproducedVerdicts } from './layer-applicability.mjs'
+import {
+  findLayerStepsWithoutEscape,
+  findLayerEntriesBlockedByPreviousLayer,
+  findUnproducedVerdicts,
+} from './layer-applicability.mjs'
 import { findMissingScaffolds } from './workflow-scaffold.mjs'
 import { findUnisolatedBackgroundAgents } from './background-isolation.mjs'
 import { toolRequirement, writesFilesystem } from './tools.mjs'
@@ -646,6 +650,15 @@ function checkWorkflowTokens(file, doc) {
       file,
       `step:${step}: test.${layer}.applicability = not-applicable 을 expectAnyOf에 두지 않았다. ` +
         `그 계층이 해당 없는 작업에서 넘어갈 근거가 없다. (ADR-0038)`,
+    )
+  }
+
+  // 앞 계층이 해당 없으면 그 결과가 없다. 그때 들어올 근거가 없으면 흐름이 막힌다 (ADR-0060).
+  for (const { step, previous } of findLayerEntriesBlockedByPreviousLayer(steps)) {
+    fail(
+      file,
+      `step:${step}: test.${previous}.result 를 기다리는데 test.${previous}.applicability = not-applicable 묶음이 없다. ` +
+        `${previous} 계층이 해당 없는 변경에서 이 단계에 들어올 근거가 없다. (ADR-0060)`,
     )
   }
 

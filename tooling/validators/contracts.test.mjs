@@ -61,7 +61,12 @@ import { findUnansweredReviews, findPendingChecks, reviewers } from '../briefing
 import { findBrokenSectionRefs, sectionNumbers } from './doc-refs.mjs'
 import { findUnknownHookEvents, hookEventOf, knownHookEvents, isHookDoc } from './hook-events.mjs'
 import { findLayerAdvice, renderLayerAdvice, testLayersInCommands } from './layer-advice.mjs'
-import { findLayerStepsWithoutEscape, findUnproducedVerdicts, layerOfStep } from './layer-applicability.mjs'
+import {
+  findLayerStepsWithoutEscape,
+  findLayerEntriesBlockedByPreviousLayer,
+  findUnproducedVerdicts,
+  layerOfStep,
+} from './layer-applicability.mjs'
 import { skeleton, slug, yamlScalar, submoduleProblem, whatIsLeft } from '../setup/init.mjs'
 import {
   findUnreachablePreconditions,
@@ -4066,3 +4071,85 @@ test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual �
     assert.equal(exFs.existsSync(new URL(`../../.claude/commands/${name}.md`, import.meta.url)), false, name)
   }
 })
+
+// ---------------------------------------------------------------- 앞 계층이 해당 없을 때 들어오는 길 (ADR-0060)
+// 첫 실제 실행이 통합 설계 앞에서 섰다. 화면은 해당 없음이고 통합은 해당인 변경이었는데,
+// 통합 설계는 화면 결과만 기다렸다.
+{
+  const 결과 = (layer, from) => ({ conditions: [{ evidence: `test.${layer}.result`, status: 'passed', from }] })
+  const 해당없음 = (layer) => ({ conditions: [{ evidence: `test.${layer}.applicability`, status: 'not-applicable', from: 'specification' }] })
+
+  test('앞 계층의 결과만 기다리는 계층 단계를 짚는다', () => {
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([
+        { id: 'integration-design', expectAnyOf: [결과('ui', 'ui-green'), 해당없음('integration')] },
+      ]),
+      [{ step: 'integration-design', layer: 'integration', previous: 'ui' }],
+    )
+  })
+  test('앞 계층의 수동 검증 결과만 기다려도 짚는다', () => {
+    const 수동 = { conditions: [{ evidence: 'test.integration.manual-result', status: 'passed', from: 'integration-green' }] }
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([{ id: 'e2e-design', expectAnyOf: [수동, 해당없음('e2e')] }]),
+      [{ step: 'e2e-design', layer: 'e2e', previous: 'integration' }],
+    )
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([{ id: 'e2e-design', expectAnyOf: [수동, 해당없음('integration'), 해당없음('e2e')] }]),
+      [],
+    )
+  })
+  test('해당 없음과 그 계층의 결과를 함께 요구하는 묶음은 길로 치지 않는다', () => {
+    const 섞임 = { conditions: [...해당없음('ui').conditions, ...결과('ui', 'ui-green').conditions] }
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([
+        { id: 'integration-design', expectAnyOf: [결과('ui', 'ui-green'), 섞임, 해당없음('integration')] },
+      ]),
+      [{ step: 'integration-design', layer: 'integration', previous: 'ui' }],
+    )
+  })
+  test('expect에서 앞 계층의 결과를 기다리면 묶음에 해당 없음이 있어도 짚는다', () => {
+    const expect = 결과('ui', 'ui-green').conditions
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([
+        { id: 'integration-design', expect, expectAnyOf: [해당없음('integration')] },
+        { id: 'integration-red', expect, expectAnyOf: [해당없음('ui'), 해당없음('integration')] },
+      ]),
+      [
+        { step: 'integration-design', layer: 'integration', previous: 'ui' },
+        { step: 'integration-red', layer: 'integration', previous: 'ui' },
+      ],
+    )
+  })
+  test('앞 계층의 해당 없음 묶음이 있으면 통과한다', () => {
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([
+        { id: 'integration-design', expectAnyOf: [결과('ui', 'ui-green'), 해당없음('ui'), 해당없음('integration')] },
+      ]),
+      [],
+    )
+  })
+  test('unit 결과와 자기 계층의 결과는 대상이 아니다', () => {
+    // unit은 판정 대상이 아니라 결과가 항상 있다. 자기 계층의 결과는 들어오는 길이 아니다.
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([
+        { id: 'ui-scaffold', expectAnyOf: [결과('unit', 'unit-green'), 해당없음('ui')] },
+        { id: 'e2e-design', expectAnyOf: [결과('e2e', 'e2e-red'), 해당없음('e2e')] },
+        { id: 'review', expectAnyOf: [결과('ui', 'ui-green')] },
+      ]),
+      [],
+    )
+  })
+  test('모양이 틀린 선언에서 죽지 않는다', () => {
+    assert.deepEqual(findLayerEntriesBlockedByPreviousLayer(undefined), [])
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([null, { id: 'ui-red', expectAnyOf: 'x' }, { id: 'e2e-red', expectAnyOf: [null, { conditions: 'x' }] }]),
+      [],
+    )
+  })
+  test('세 흐름 모두 앞 계층이 해당 없어도 다음 계층에 들어간다', () => {
+    for (const name of ['change', 'bugfix', 'review']) {
+      const { steps } = parseYaml(exFs.readFileSync(new URL(`../../workflows/${name}.yaml`, import.meta.url), 'utf8'))
+      assert.deepEqual(findLayerEntriesBlockedByPreviousLayer(steps), [], name)
+    }
+  })
+}
