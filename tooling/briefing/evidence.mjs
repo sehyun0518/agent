@@ -97,7 +97,7 @@ export function readEvidenceRecords(doc) {
  * "이 레코드는 어떤 `expect`에도 맞을 수 없다"뿐이다 — 필드 이름이 하나 다르면 대조는
  * 조용히 0건이 되고, 그 사실은 한 달 뒤에 99개를 한꺼번에 읽어야 드러났다 (ADR-0044).
  *
- * 프로파일이 삽입 단계로 넣은 네임스페이스 kind(`ns:kind`)는 어휘 밖이라 kind와
+ * 팩이 끼운 단계의 네임스페이스 kind(`ns:kind`)는 어휘 밖이라 kind와
  * status를 보지 않는다.
  *
  * @param {unknown} doc `evidence.yaml` 본문

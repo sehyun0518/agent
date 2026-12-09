@@ -3323,7 +3323,7 @@ test('kind가 문자열이 아니면 어휘 밖 kind로 짚는다', () => {
   )
 })
 
-// 프로파일이 삽입 단계로 넣은 kind는 어휘 밖이다. 그것을 틀렸다고 하면 삽입을 못 쓴다.
+// 팩이 끼운 단계의 kind는 어휘 밖이다. 그것을 틀렸다고 하면 삽입을 못 쓴다.
 test('네임스페이스 kind는 어휘로 보지 않는다', () => {
   assert.deepEqual(lintRecords([{ kind: 'fe:visual-diff', status: 'whatever', step: 'unit-green' }]), [])
 })
@@ -3347,6 +3347,7 @@ const {
   undeclaredKind: recUndeclared,
   appendRecord: recAppend,
   describeRefusal: recRefusal,
+  insertedStepNotice: recNotice,
 } = await import('../briefing/record.mjs')
 const { knownStepIds: recKnownSteps, insertedStep: recInserted } = await import('../briefing/step.mjs')
 const recFs = await import('node:fs')
@@ -3472,7 +3473,7 @@ test('덧붙일 수 없는 파일은 바꾸지 않고 이유를 말한다', () =
   }
 })
 
-test('프로파일이 끼워 넣은 단계도 이 흐름의 단계다', () => {
+test('팩이 끼운 단계도 이 흐름의 단계다', () => {
   const workflow = {
     id: 'change',
     steps: [
@@ -3507,6 +3508,37 @@ test('프로파일이 끼워 넣은 단계도 이 흐름의 단계다', () => {
   assert.deepEqual(recInserted(workflow, 'design', profiles).produces, ['fe:design.frozen'])
   assert.equal(recInserted(workflow, 'ghost', profiles), null)
   assert.equal(recInserted(workflow, 'other', profiles), null)
+})
+
+// 알림 한 줄 (C3). 문장은 record.mjs가 만들고 CLI는 빈 줄 뒤에 찍기만 한다.
+test('팩이 끼운 단계의 알림은 끼운 쪽 id를 괄호에 담는다', () => {
+  assert.equal(recNotice('accessibility', { profile: 'frontend' }), 'accessibility 는 팩이 끼운 단계다 (frontend).')
+})
+
+test('끼운 단계가 아니면 알림이 없다', () => {
+  assert.equal(recNotice('accessibility', null), null)
+  assert.equal(recNotice('accessibility', undefined), null)
+})
+
+test('끼운 쪽 id가 없으면 알림은 괄호를 뺀다', () => {
+  for (const inserted of [{}, { profile: '' }, { profile: 42 }]) {
+    const notice = recNotice('accessibility', inserted)
+    assert.equal(notice, 'accessibility 는 팩이 끼운 단계다.')
+    assert.ok(!notice.includes('undefined'))
+    assert.ok(!notice.includes('\n'))
+  }
+})
+
+test('알림의 id는 insertedStep이 돌려준 profile이다', () => {
+  const workflow = { id: 'change', steps: [{ id: 'specification', capability: 'specification' }] }
+  const profiles = [
+    {
+      id: 'fe',
+      workflowExtensions: [{ workflow: '*', insert: [{ id: 'design', anchorCapability: 'specification' }] }],
+    },
+  ]
+  assert.equal(recNotice('design', recInserted(workflow, 'design', profiles)), 'design 는 팩이 끼운 단계다 (fe).')
+  assert.equal(recNotice('specification', recInserted(workflow, 'specification', profiles)), null)
 })
 
 test('브리핑이 허용 status와 적는 명령을 낸다', () => {

@@ -80,6 +80,20 @@ export function undeclaredKind(record, declared) {
   return { kind: record.kind, declared: kinds }
 }
 
+/**
+ * 팩이 끼운 단계에 적었을 때의 알림 한 줄. 끼운 단계가 아니면 null.
+ *
+ * @param {string} stepId 명령줄의 단계 id
+ * @param {{profile?: string} | null | undefined} inserted `insertedStep`의 결과
+ * @returns {string | null}
+ */
+export function insertedStepNotice(stepId, inserted) {
+  if (inserted === null || inserted === undefined) return null
+  const id = inserted.profile
+  const by = typeof id === 'string' && id !== '' ? ` (${id})` : ''
+  return `${stepId} 는 팩이 끼운 단계다${by}.`
+}
+
 const recordsOf = (doc) => (Array.isArray(doc) ? doc : Array.isArray(doc?.evidence) ? doc.evidence : null)
 
 /**

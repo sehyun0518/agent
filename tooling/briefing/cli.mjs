@@ -144,7 +144,7 @@ if (run.ambiguous) {
 // 증거가 옳은지는 보지 않고, 어떤 expect에도 맞을 수 없는 모양인지만 본다 (ADR-0044).
 let problems = []
 if (!unreadable) {
-  // 프로파일이 끼워 넣은 단계도 이 흐름의 단계다. 워크플로 파일의 단계만 알면 그 단계의
+  // 팩이 끼운 단계도 이 흐름의 단계다. 워크플로 파일의 단계만 알면 그 단계의
   // 레코드를 전부 "없는 단계"라고 짚는다 (ADR-0052).
   problems = lintEvidenceRecords(evidence.doc, {
     evidenceVocabulary,

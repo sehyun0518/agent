@@ -256,7 +256,7 @@ step: specification
 
 ---
 
-## 6. accessibility — 프로파일이 끼워 넣은 단계
+## 6. accessibility — 팩이 끼운 단계
 
 ```text
 호출: accessibility   (화면 팩이 documentation 앞에 삽입)

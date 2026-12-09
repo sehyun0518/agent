@@ -7,9 +7,17 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { dirname, relative } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { stepIds, knownStepIds, insertedStep } from './step.mjs'
+import { knownStepIds, insertedStep } from './step.mjs'
 import { TREE_KINDS, workingTreeSha } from './tree.mjs'
-import { buildRecord, checkRecord, undeclaredKind, appendRecord, renderRecord, describeRefusal } from './record.mjs'
+import {
+  buildRecord,
+  checkRecord,
+  undeclaredKind,
+  insertedStepNotice,
+  appendRecord,
+  renderRecord,
+  describeRefusal,
+} from './record.mjs'
 import {
   readYaml,
   loadCapabilities,
@@ -174,6 +182,7 @@ if (stray) {
   console.log(`\n알림: ${stray.kind} 는 ${stepId} 단계가 남긴다고 선언한 증거가 아니다.`)
   console.log(`  선언된 것: ${stray.declared.join(' · ')}`)
 }
-if (!stepIds(workflow).includes(stepId) && inserted) {
-  console.log(`\n${stepId} 는 ${inserted.profile} 프로파일이 끼워 넣은 단계다.`)
+const notice = insertedStepNotice(stepId, inserted)
+if (notice !== null) {
+  console.log(`\n${notice}`)
 }
