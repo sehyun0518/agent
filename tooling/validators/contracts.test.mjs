@@ -4260,6 +4260,15 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
     blank.inserted.note = '   '
     assert.match(renderStepBriefing(blank), /팩 목록 frontend\)\n\n먼저 있어야 하는 것/)
   })
+  test('끼운 단계의 증거는 안 적으면 필수이고, 선택이라고 적은 것은 그대로다', () => {
+    const profiles = 끼움('before')
+    profiles[0].workflowExtensions[0].insert[0].evidence = [{ kind: 'a' }, { kind: 'b', required: false }, null]
+    const b = buildStepBriefing({ workflow: 흐름, stepId: 'accessibility', capabilities: new Map(), profiles })
+    assert.deepEqual(b.evidence, [{ kind: 'a', required: true }, { kind: 'b', required: false }])
+    const text = renderStepBriefing(b)
+    assert.match(text, /a {25}필수/)
+    assert.match(text, /b {25}선택/)
+  })
   test('워크플로에도 팩에도 없는 단계는 안내가 없다', () => {
     assert.equal(buildStepBriefing({ workflow: 흐름, stepId: 'nope', capabilities: new Map(), profiles: 끼움('before') }), null)
     // 앵커가 이 흐름에 없으면 끼워지지 않는다.

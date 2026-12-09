@@ -215,9 +215,15 @@ function insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evi
     matches: evidence ? matchExpectations(evidence, expects) : null,
     anyOfMatches: evidence ? expectAnyOf.map((g) => matchExpectations(evidence, g?.conditions)) : null,
     requires: [],
-    evidence: inserted.evidence.map((e) =>
-      e?.kind && evidenceVocabulary?.[e.kind]?.statuses ? { ...e, statuses: evidenceVocabulary[e.kind].statuses } : e,
-    ),
+    // 계약의 기본값은 필수다. 읽을 때 기본값을 채우지 않으므로 여기서 채운다 — 안 적은 것이
+    // 「선택」으로 보이면 완료 조건과 어긋난다 (#146 리뷰).
+    evidence: inserted.evidence
+      .filter((e) => e !== null && typeof e === 'object')
+      .map((e) => ({
+        ...e,
+        required: e.required ?? true,
+        ...(e.kind && evidenceVocabulary?.[e.kind]?.statuses ? { statuses: evidenceVocabulary[e.kind].statuses } : {}),
+      })),
     completion: inserted.completion,
     produces: inserted.produces,
     skippable: false,
