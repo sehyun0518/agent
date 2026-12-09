@@ -80,7 +80,7 @@
         },
         "producedBy": {
           "type": "string",
-          "description": "이 증거를 만든 역할. <capability>[#<variant>], 또는 프로파일이 끼운 단계면 그 runner."
+          "description": "이 증거를 만든 역할. <capability>[#<variant>], 또는 팩이 끼운 단계면 그 runner."
         }
       }
     },

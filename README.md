@@ -82,11 +82,13 @@ capabilities/                 작업 레이어의 단일 출처입니다.
   <id>/agents/                역할의 실행 지침을 보관합니다.
   <id>/hooks/ tests/ evals/   산출 검사와 평가 자료를 보관합니다.
 
-workflows/                    change, bugfix, review, rollout, investigate, decide, incident, performance 순서를 정의합니다.
+workflows/                    change, change-light, bugfix, review, rollout, investigate, decide, incident, performance 순서를 정의합니다.
   gates/                      레이어 사이의 이관 조건을 검사합니다.
 
-profiles/                     도메인별 도구와 규칙을 주입합니다.
-  frontend/                   프론트엔드 기본 프로파일을 제공합니다.
+.agent-harness/profile.yaml   하네스가 자기 흐름을 돌릴 때 쓰는 프로파일입니다.
+packs/                        저장소가 골라 쓰는 규칙과 도구를 제공합니다.
+  packs.yaml                  팩 목록과, 고르지 않아도 놓이는 것(base)을 선언합니다.
+  skills/ knowledge/          팩이 가리키는 스킬과 지식 문서를 보관합니다.
 
 packages/                     스키마, 어휘, 정책 계약, 조정자를 제공합니다.
 policies/                     권한과 데이터 처리 정책을 정의합니다.
@@ -118,14 +120,14 @@ docs/                         운영 문서, 결정 기록, 이관 문서를 보
 ### 워크플로만 순서를 정의합니다
 
 Capability는 자신의 입력과 출력만 압니다. 다음에 어떤 레이어가 실행되는지는
-`workflows/`가 정의합니다. 도메인 프로파일은 필요한 단계를 추가할 수 있지만 별도의 실행
+`workflows/`가 정의합니다. 팩은 필요한 단계를 추가할 수 있지만 별도의 실행
 순서를 만들지 않습니다.
 
-### 프로파일은 도메인 지식을 주입합니다
+### 팩이 저장소마다 다른 것을 주입합니다
 
 Capability는 프레임워크나 테스트 라이브러리를 직접 선택하지 않습니다.
-`profiles/frontend/profile.yaml`이 React 계열 규칙, 테스트 도구, 역할 로스터를
-주입합니다. 소비 저장소는 `.agent-harness/profile.yaml`에서 실행 명령과 파일 패턴을
+`packs/packs.yaml`의 팩이 React 계열 규칙, 테스트 도구, 끼워 넣는 단계를
+담고, 저장소가 고른 팩만 주입됩니다. 소비 저장소는 `.agent-harness/profile.yaml`에서 실행 명령과 파일 패턴을
 대체할 수 있습니다.
 
 ## 테스트 계층
@@ -183,9 +185,9 @@ npm run check
 
 | 커맨드 | 무엇 | 어디서 유도하나 |
 |---|---|---|
-| `/change` `/bugfix` `/review` `/rollout` `/investigate` `/decide` `/incident` `/performance` | 흐름 전체 | `workflows/*.yaml` |
+| `/change` `/change-light` `/bugfix` `/review` `/rollout` `/investigate` `/decide` `/incident` `/performance` | 흐름 전체 | `workflows/*.yaml` |
 | `/git-*` | Git 작업 하나씩 | `chaining.autoTriggerable: false`인 변형 |
-| `/project-*` | 프로젝트 상수 | 워크플로에 삽입되지 않은 프로파일 역할 |
+| `/project-design-*` `/design` | 프로젝트 상수 · 디자인 표준 | 사람이 부를 때만 도는 스킬(`run.manual`). 커맨드가 아니라 스킬 자체가 진입점입니다 |
 
 목록은 계약에서 유도하므로 따로 관리하지 않습니다. 새 변형이나 역할을 넣고 재생성하면
 커맨드도 함께 늘어납니다.
@@ -212,7 +214,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [작업 흐름 안내서](docs/walkthrough.md) | 요구사항부터 리뷰까지 전체 실행 예시가 필요할 때 사용합니다. |
 | [운영 안내서](docs/operations.md) | 게이트 조건과 실패 시 되돌릴 위치를 확인할 때 사용합니다. |
 | [통제 어휘](docs/vocabulary.md) | 신호, 아티팩트, 증거 이름을 확인할 때 사용합니다. |
-| [프로파일 안내서](profiles/README.md) | 도메인 바인딩 구조를 변경할 때 사용합니다. |
+| [팩 안내서](packs/README.md) | 팩 목록을 변경하거나 팩을 더할 때 사용합니다. |
 | [정책 안내서](policies/README.md) | 권한과 데이터 처리 정책을 확인할 때 사용합니다. |
 | [도구 안내서](tooling/README.md) | 검증기와 생성기의 검사 범위를 확인할 때 사용합니다. |
 
@@ -239,7 +241,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0014](docs/adr/0014-return-path.md) | 되돌림은 그래프 간선이 아니며 재개 규칙을 정합니다. |
 | [ADR-0015](docs/adr/0015-permission-projection.md) | 승인 선언을 플랫폼 permission 런타임으로 투영합니다. |
 | [ADR-0016](docs/adr/0016-vendoring-drift-check.md) | 벤더링 드리프트를 기록된 해시로 대조합니다. |
-| [ADR-0017](docs/adr/0017-insert-contract.md) | 프로파일 삽입 단계도 증거로 완료를 판정합니다. |
+| [ADR-0017](docs/adr/0017-insert-contract.md) | 팩이 끼운 단계도 증거로 완료를 판정합니다. |
 | [ADR-0018](docs/adr/0018-evidence-location.md) | 증거를 격리 밖에 남기고 지금은 승격하지 않습니다. |
 | [ADR-0019](docs/adr/0019-observability-placement.md) | 관측성 작업의 자리를 정하고 감사 역할은 미룹니다. |
 | [ADR-0020](docs/adr/0020-consumer-repo-placement.md) | 소비 저장소를 하네스 안에 두지 않고 격리의 뜻을 정합니다. |
@@ -262,6 +264,34 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0038](docs/adr/0038-layer-applicability.md) | 계층은 전부 필수이고, 해당 없음은 계약 고정 단계가 판정합니다. |
 | [ADR-0039](docs/adr/0039-setup-command.md) | 설정 커맨드는 뼈대를 놓고 채울 것을 알려줍니다. 탐지하지 않습니다. |
 | [ADR-0040](docs/adr/0040-consumer-mirror.md) | 생성물을 소비 저장소로 냅니다. 매니페스트에 적은 것만 지웁니다. |
+| [ADR-0041](docs/adr/0041-human-check-residual.md) | 러너가 있는 계층에서 사람이 확인하는 잔여분을 따로 둡니다. 전이를 막지 않습니다. |
+| [ADR-0042](docs/adr/0042-command-targets.md) | 명령 키 하나가 대상별 명령을 가질 수 있습니다. 대상은 계약 고정 단계가 고릅니다. |
+| [ADR-0043](docs/adr/0043-final-verification-and-verdict.md) | 판정 직전 트리에서 다시 검증하고, 판정을 상태로 남깁니다. 실패 판정인 채 PR이 나가지 않습니다. |
+| [ADR-0046](docs/adr/0046-tracked-specification-directory.md) | 계약과 테스트 계획은 커밋되는 자리에 둡니다. 실행 기록 폴더에 쓰지 않습니다. |
+| [ADR-0047](docs/adr/0047-short-returns-one-session.md) | 역할의 반환은 판정 · 경로 · 증거 · 정할 것만 담습니다. 흐름 하나에 세션 하나입니다. |
+| [ADR-0048](docs/adr/0048-inference-confirmation.md) | 묻지 않고 채운 요구사항은 사용자가 확인해야 넘어갑니다. 비고에 적는 것은 확인이 아닙니다. |
+| [ADR-0058](docs/adr/0058-profile-content-to-packs.md) | 프로파일의 내용을 팩으로 내립니다. 고르지 않으면 코어만 놓입니다. |
+| [ADR-0059](docs/adr/0059-drop-domain-profile-file.md) | 도메인 프로파일 파일을 없앱니다. 하네스 쪽 선언은 팩 목록 하나입니다. |
+| [ADR-0060](docs/adr/0060-enter-layer-after-not-applicable-layer.md) | 앞 계층이 해당 없어도 다음 계층에 들어갑니다. |
+| [ADR-0061](docs/adr/0061-layers-distinct-by-tool-or-files.md) | 계층은 도구나 파일로 갈립니다. |
+| [ADR-0062](docs/adr/0062-harness-own-profile.md) | 하네스가 자기 프로파일을 갖습니다. |
+| [ADR-0063](docs/adr/0063-roles-share-working-tree.md) | 코어 역할은 격리 없이 한 작업 폴더에서 차례로 돕니다. |
+| [ADR-0064](docs/adr/0064-tool-records-tree.md) | 트리는 기록 명령이 적고 단계 안내가 견줍니다. |
+| [ADR-0065](docs/adr/0065-briefing-says-pass-through.md) | 단계 안내가 넘어가는 단계를 넘어간다고 말합니다. |
+| [ADR-0066](docs/adr/0066-approval-surfaced-early.md) | 해당 없음 판정의 승인 요구를 판정 전에 알립니다. |
+| [ADR-0067](docs/adr/0067-judgement-blocks-flow-early.md) | 판정이 흐름과 어긋나면 난 자리에서 알립니다. |
+| [ADR-0070](docs/adr/0070-ui-approval-and-thrown-red.md) | 화면 해당 없음에는 승인을 묻지 않고, 단언 전에 던진 예외는 red로 인정하지 않습니다. |
+| [ADR-0069](docs/adr/0069-unattended-run-gaps.md) | 사람 없는 실행이 헛도는 안내 넷을 고칩니다. 프로파일이 선언한 사실은 추론이 아닙니다. |
+| [ADR-0068](docs/adr/0068-briefing-counts-without-git.md) | 단계 안내의 번호는 Git 단계를 빼고 팩이 끼운 단계를 넣어 셉니다. |
+| [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |
+| [ADR-0044](docs/adr/0044-evidence-record-lint.md) | 대조될 수 없는 증거 레코드를 브리핑이 짚습니다. 판정하지 않습니다. |
+| [ADR-0052](docs/adr/0052-evidence-record-command.md) | 증거 레코드를 명령으로 적습니다. 모양이 맞지 않으면 적지 않습니다. |
+| [ADR-0053](docs/adr/0053-data-layer-as-knowledge.md) | 데이터 레이어는 끼워 넣는 단계가 아니라 구현이 읽는 지식입니다. |
+| [ADR-0054](docs/adr/0054-design-step-to-visual-check.md) | 디자인은 끼워 넣는 단계가 아닙니다. 확인은 계약 고정이 하고, 새로 정할 때만 사람이 부릅니다. |
+| [ADR-0055](docs/adr/0055-step-without-role.md) | 단계를 역할 없이 돌립니다. 스킬이 따로 돌고, 실행자는 등급에서 생성됩니다. |
+| [ADR-0056](docs/adr/0056-moot-skips-noop-steps.md) | 첫 실행부터 통과한 계층은 빈 구현과 재실행을 넘어갑니다. |
+| [ADR-0051](docs/adr/0051-pack-catalog.md) | 실행 환경별 규칙 팩 · 도구 · 테스트 계층을 프로파일에서 빼 팩 목록에 둡니다. 저장소가 고른 팩만 주입되고 초기 설정이 의존성을 보고 제안합니다. |
+| [ADR-0045](docs/adr/0045-light-change-workflow.md) | 작은 변경용 흐름을 둡니다. unit · ui만 돌고, 쓸 수 있는지는 계약 고정이 판정합니다. |
 | [ADR-0049](docs/adr/0049-rollout-workflow.md) | 실제 환경을 바꾸는 일의 흐름을 둡니다. 승인된 계획만 적용하고 적용 뒤 읽은 값으로 끝냅니다. |
 | [ADR-0050](docs/adr/0050-remaining-loops.md) | 조사 · 결정 · 장애 대응 · 성능 흐름을 둡니다. 흐름마다 묻는 것이 다르고 게이트는 하나씩입니다. |
 

@@ -2,7 +2,7 @@
 description: 버그를 가장 낮은 책임 경계에서 먼저 재현하고 unit부터 E2E까지 필요한 계층을 red-green으로 진행한다. 기존 계약의 변경이 없어도 테스트 계획은 고정한다.
 ---
 
-`workflows/bugfix.yaml`를 읽고 그 순서대로 진행한다. 단계 27개다.
+`workflows/bugfix.yaml`를 읽고 그 순서대로 진행한다. 단계 23개다. 수동인 Git 단계 5개는 순서에 들지 않는다.
 
 각 step의 `expect`·`expectAnyOf`가 전이 조건이고, `gate`가 가리키는
 `workflows/gates/*.md`가 무엇을 봐야 하는지 정한다. 계층은 전부 필수다 —
@@ -11,12 +11,14 @@ description: 버그를 가장 낮은 책임 경계에서 먼저 재현하고 uni
 
 순서를 여기 옮겨 적지 않는다. 워크플로 파일이 단일 출처다.
 
-**워크플로 파일에 없는 단계가 3개 더 있다.**
+**워크플로 파일에 없는 단계가 1개 더 있다.**
 
-- `profiles/frontend/profile.yaml`의 `workflowExtensions` — `design` · `accessibility` · `state-data`
+- `packs/packs.yaml`의 팩이 `workflowExtensions`로 끼운다 — `accessibility`
 
-삽입 지점은 프로파일이 소유하므로 그 파일에서 읽는다. 워크플로 파일만 따르면
-도메인 단계가 통째로 빠지고, 아무것도 그것을 지적하지 않는다.
+삽입 지점은 팩이 소유하므로 그 파일에서 읽는다. 워크플로 파일만 따르면
+팩이 끼운 단계가 통째로 빠지고, 아무것도 그것을 지적하지 않는다.
+
+저장소가 그 팩을 켰을 때만 붙는다. 붙는지는 `npm run step`이 말한다.
 
 **자동이 아닌 것.** 이 저장소에는 워크플로 실행 엔진도 증거 저장소도 없다
 (ADR-0002). 단계 호출과 증거 기록은 사람 또는 메인 에이전트가 한다. 게이트가

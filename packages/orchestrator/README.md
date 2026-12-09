@@ -19,14 +19,14 @@
 | 완결성 게이트와 스펙 포맷 (`requirements-spec` 스킬) | 도메인 지식 (토큰·프레임워크·컨벤션) |
 | 실패 분류와 에스컬레이션 경로 | 어떤 명령으로 무엇을 돌리는지 |
 
-순서는 워크플로가, 실행자 이름은 활성 프로파일의 `roster`가, 도메인 단계의 삽입 지점은
-`workflowExtensions`가, 지적의 소유자는 `routing`이 정한다. 프로파일을 교체하면 같은
-오케스트레이터가 다른 도메인에서 돈다.
+순서는 워크플로가, 실행자 이름은 팩 목록의 `roster`가, 끼우는 단계의 삽입 지점은 팩의
+`workflowExtensions`가, 지적의 소유자는 `routing`이 정한다. 고르는 팩이 달라져도 같은
+오케스트레이터가 돈다.
 
 ## 이관 기록
 
 구 `agents/orchestration.md`의 §0~8이 이 문서다. §9 "프론트엔드 인스턴스화"는
-`profiles/frontend/profile.yaml`로 옮겨졌다.
+`profiles/frontend/profile.yaml`로 옮겨졌다가, 지금은 `packs/packs.yaml`의 `base`와 팩에 있다 (ADR-0059).
 
 분리 전에는 역할이 하나 늘 때마다 §9의 로스터·DAG·라우팅 세 곳을 고쳐야 했다.
 이제 Capability를 추가해도 이 문서는 바뀌지 않는다.

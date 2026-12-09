@@ -7,8 +7,8 @@
 | 영역 | 위치 |
 |---|---|
 | 작업 계약 | `capabilities/<id>/capability.yaml` |
-| 역할 본문 | `capabilities/<id>/agents/` · `profiles/<id>/agents/` |
-| 도메인 바인딩 | `profiles/<id>/profile.yaml` |
+| 역할 본문 | `capabilities/<id>/agents/` |
+| 팩 목록 · 스킬 | `packs/packs.yaml` · `packs/skills/` |
 | 조정자 | `packages/orchestrator/` |
 | 워크플로 | `workflows/` |
 | 정책 | `policies/` |
@@ -36,6 +36,7 @@ MCP가 필요한 작업은 해당 이름의 서브 에이전트로 호출한다.
 ## 워크플로
 
 - `bugfix` — 계층별 TDD 버그 수정
+- `change-light` — 작은 변경
 - `change` — 계층별 TDD 변경 작업
 - `decide` — 결정
 - `incident` — 장애 대응
@@ -46,7 +47,7 @@ MCP가 필요한 작업은 해당 이름의 서브 에이전트로 호출한다.
 
 ## 프로파일
 
-- `frontend` — 프론트엔드 도메인 프로파일
+- `frontend` — 팩 목록
 
 ## 운용 원칙
 

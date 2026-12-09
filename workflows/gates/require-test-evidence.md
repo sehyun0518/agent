@@ -4,7 +4,9 @@
 - 연결: 워크플로 step의 `gate: require-test-evidence`
 - blocking: 예.
 - 소비 증거: `test.unit.result` · `test.ui.result` · `test.integration.result` · `test.e2e.result` ·
-  `test.integration.manual-result` · `test.e2e.manual-result` · `test.<layer>.applicability`
+  `test.integration.manual-result` · `test.e2e.manual-result` · `test.e2e.human-check` ·
+  `test.final.result` ·
+  `test.<layer>.applicability` · `approval-record`
 
 ## 검사
 
@@ -12,18 +14,41 @@
 |---|---|
 | unit | `test.unit.result`가 존재한다. 생략 불가 |
 | ui | `test.ui.result`가 있거나, 계약 고정 단계가 `test.ui.applicability`를 `not-applicable`로 판정함 |
-| integration | `test.integration.result` 또는 `test.integration.manual-result`가 있거나, 계약 고정 단계가 `test.integration.applicability`를 `not-applicable`로 판정함 |
-| e2e | `test.e2e.result` 또는 `test.e2e.manual-result`가 있거나, 계약 고정 단계가 `test.e2e.applicability`를 `not-applicable`로 판정함 |
+| integration | `test.integration.result` 또는 `test.integration.manual-result`가 있거나, 계약 고정 단계가 `test.integration.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있음** |
+| e2e | `test.e2e.result` 또는 `test.e2e.manual-result`가 있거나, 계약 고정 단계가 `test.e2e.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있음** |
 
 증거가 없는데 **해당 없음 판정도 없으면** 차단한다. 판정은 계약 고정 단계가 내고 그
 사유를 담는다 — 실행 계층이 자기 일의 유무를 스스로 선언하지 않는다 (ADR-0038).
 
 `integration`·`e2e`의 `not-applicable`은 `approval-record: granted`와 함께 있어야 한다.
-계층 넷 중 둘을 통째로 건너뛰는 판정이라 비용이 크다 (ADR-0004).
+**`ui`의 `not-applicable`에는 승인을 요구하지 않는다** (ADR-0070). 화면이 있는지는 저장소의
+성격이고 프로파일이 선언한다 — 변경마다 사람에게 되묻지 않는다. 통합 · E2E는 변경마다
+달라지는 판단이라 사람이 본다.
+계층 넷 중 둘을 통째로 건너뛰는 판정이라 비용이 크다 (ADR-0004). 승인은 사람만 준다 —
+역할이 지어내지 않는다. 계약 고정 단계에 `npm run record -- <흐름> specification
+approval-record granted`로 적고, 그 계층의 단계 안내가 있는지 없는지를 말한다 (ADR-0066).
 
 **이 요구는 규약이지 장치가 아니다.** 전에는 `skippable.approvalRequired`가 선언에
 있었지만 그것도 어휘에 `approval-record`가 있는지만 봤을 뿐 실제 승인을 강제하지
 않았다. 강제 수준은 그대로이고 적히는 자리만 옮겼다.
+
+## 대상별 명령 — 계획이 지목한 대상마다 결과가 있어야 한다
+
+프로파일이 계층의 명령을 대상별로 선언할 수 있다 (`commands.test.<layer>.targets`,
+ADR-0042). 한 저장소가 플랫폼이나 앱마다 다른 러너 명령을 쓰는 경우다.
+
+| 상황 | 판정 |
+|---|---|
+| 계획이 지목한 대상마다 `target`이 적힌 결과가 있다 | 통과 |
+| 지목한 대상 중 하나라도 결과가 없다 | **차단.** 다른 대상의 통과가 대신하지 못한다 |
+| 명령이 대상별인데 계획에 대상이 없다 | **차단.** 계약 고정 단계로 되돌린다 |
+| 결과에 `target`이 없다 | **차단.** 어느 대상을 돌렸는지 알 수 없다 |
+
+대상을 고르는 것은 **계약 고정 단계**다. 실행 계층이 고르면 돌리기 쉬운 대상만 돌리고
+계층이 통과로 기록된다 — 계층 해당 여부와 같은 이유다 (ADR-0038).
+
+**이 요구는 규약이지 장치가 아니다.** 증거 대조 도구는 `kind` · `status` · `step`만 본다.
+대상별 누락은 판정 레이어가 계획과 증거를 나란히 읽어 잡는다.
 
 ## `manual-result` — 러너 없이 검증한 경우 (integration·e2e만)
 
@@ -52,6 +77,66 @@
 
 **`unit`·`ui`에는 없다.** 두 계층은 같은 프로세스 안에서 도므로 "러너를 둘 수 없다"가
 성립하지 않는다.
+
+## `human-check` — 러너가 판정하지 못하는 잔여분 (e2e만)
+
+러너가 있는 저장소에도 러너가 판정하지 못하는 것이 남는다 — 화면 낭독의 실제 청취,
+실기기 결제, 실제 푸시 수신. 프로파일이 `testing.layers.e2e.humanCheck`로 선언하고
+결과를 `test.e2e.human-check`로 남긴다 (ADR-0041).
+
+**이 게이트의 통과 조건이 아니다.**
+
+| 상황 | 판정 |
+|---|---|
+| `test.e2e.result` 있음, `human-check: pending` | 통과. 판정 레이어가 후속 항목으로 싣는다 |
+| `test.e2e.result` 있음, `human-check: failed` | 통과. 판정 레이어가 지적으로 싣는다 |
+| `test.e2e.result` 없음, `human-check: passed` | **차단.** 사람 확인은 러너 결과를 대신하지 못한다 |
+
+`pending`은 막지 않지만 지우지도 않는다. `review-findings`에 **후속 항목**으로 남아
+PR 본문에 나간다.
+
+`passed` · `failed`에는 `manual-result`의 세 조건이 붙는다. 조건 1의 문서는
+`testing.layers.e2e.manual.procedure`가 아니라 **`testing.layers.e2e.humanCheck.procedure`**
+가 가리키는 것이다 — 둘은 함께 둘 수 없으므로 `manual` 쪽을 그대로 읽으면 성립할 수
+없다. 누가 언제 확인했는지와 재현 가능성은 같다. 프로파일이
+`humanCheck`를 선언하지 않았으면 `human-check`는 무효다.
+
+**`manual`과 다른 점.** `manual`은 계층에 러너가 없다는 선언이고 그 결과가 계층을
+통과시킨다. `humanCheck`는 러너가 있다는 전제 위의 잔여분이고 계층을 통과시키지 않는다.
+검증기가 둘을 함께 두는 것을 막는다.
+
+## 최종 검증 — 판정이 읽는 트리에서 돈 증거
+
+계층별 green은 **그 계층을 구현한 직후의 트리**에서 난다. 뒤 계층의 구현이 앞 계층을
+깨도 앞 계층의 증거는 `passed`인 채 남는다. 그래서 판정 직전에 러너가 있는 계층을 전부
+다시 돌리고 `test.final.result`로 남긴다 (ADR-0043).
+
+| 상황 | 판정 |
+|---|---|
+| `test.final.result: passed`이고 그 `tree`가 판정 대상 트리와 같다 | 통과 |
+| `test.final.result`가 없다 | **차단** |
+| `failed` · `errored` | **차단.** 깨진 계층의 구현 단계로 되돌린다. `review`의 전이 조건이 채워지지 않으므로 판정 단계는 열리지 않는다 |
+| `tree`가 판정 대상 트리와 다르다 | **차단.** 최종 검증 뒤에 무엇인가 바뀌었다 |
+
+계층별 증거를 대신하지 않는다. red → green의 순서는 계층별 증거가 보이고, 최종 검증은
+그 결과가 끝까지 유지됐는지만 보인다.
+
+## 재판정 — 판정은 그 트리에만 유효하다
+
+`review-verdict`는 `passed` · `failed` 둘뿐이고 판정한 `tree`를 적는다.
+
+- `failed` 뒤에 고쳤으면 **최종 검증과 판정을 다시 거친다.** 고친 쪽의 "반영했다"는
+  판정이 아니다.
+- `passed` 뒤에 고쳐도 같다. 판정한 트리와 지금 트리가 다르면 그 판정은 낡았다.
+- `change` · `bugfix`의 `pr-create` · `pr-update`는 `review-verdict: passed`를 전이
+  조건으로 본다. 실패 판정인 채 PR이 나가지 않는다.
+
+**`tree`는 도구가 적고 도구가 견준다** (ADR-0064). `npm run record`가 `test.final.result`와
+`review-verdict`를 적을 때 지금 작업 트리의 트리 SHA를 넣고, 단계 안내가 그 증거에 기대는
+단계에서 지금 트리와 견줘 같다 · 다르다 · 없다를 말한다.
+
+**막지는 않는다.** 전이 조건의 대조는 여전히 `kind` · `status` · `step`만 본다. 다르다고
+나왔을 때 최종 검증으로 되돌리는 것은 사람 또는 메인 에이전트다.
 
 ## 왜 판정 레이어가 직접 돌리지 않는가
 

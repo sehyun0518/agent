@@ -14,8 +14,15 @@ steps:
     capability: specification
     trigger: automatic
     dependsOn: [requirements]
-    expect:
-      - { evidence: completeness-check, status: passed, from: requirements }
+    # 슬롯이 찼는가(completeness-check)와 묻지 않고 채운 값을 사용자가 확인했는가
+    # (inference-confirmation)를 둘 다 본다. 미확인을 뜻하는 값은 없다 (ADR-0048).
+    expectAnyOf:
+      - conditions:
+          - { evidence: completeness-check, status: passed, from: requirements }
+          - { evidence: inference-confirmation, status: none, from: requirements }
+      - conditions:
+          - { evidence: completeness-check, status: passed, from: requirements }
+          - { evidence: inference-confirmation, status: confirmed, from: requirements }
     produces: [specification.contract, specification.testids, specification.test-plan, specification.completed]
 
   # unit — 동작 변경 작업에서 생략할 수 없다.
@@ -132,6 +139,8 @@ steps:
     dependsOn: [ui-green]
     expectAnyOf:
       - conditions: [{ evidence: test.ui.result, status: passed, from: ui-green }]
+      # 앞 계층이 이 변경에 해당되지 않아 결과가 없는 경우. 넘어온 것이지 건너뛴 것이 아니다 (ADR-0060).
+      - conditions: [{ evidence: test.ui.applicability, status: not-applicable, from: specification }]
       - conditions: [{ evidence: test.integration.applicability, status: not-applicable, from: specification }]
     produces: [test-design.integration.suite, test-design.integration.completed]
 
@@ -155,6 +164,7 @@ steps:
       - conditions: [{ evidence: test.integration.red-proof, status: confirmed, from: integration-red }]
       # red가 관찰되지 않은 경우. 선행 계층이 이 협력을 이미 만들어 첫 실행부터 통과한다.
       # 생략이 아니다 — 테스트를 썼고 돌렸고 통과했다. 성립 조건은 게이트가 정한다 (ADR-0012).
+      # 만들 것이 없으므로 이 단계는 실행하지 않고 넘어간다 (ADR-0056).
       - conditions: [{ evidence: test.integration.red-proof, status: moot, from: integration-red }]
       - conditions: [{ evidence: test.integration.applicability, status: not-applicable, from: specification }]
     produces: [implementation.patch, implementation.summary, implementation.completed, implementation.integration.completed]
@@ -166,6 +176,10 @@ steps:
     dependsOn: [integration-implementation]
     expectAnyOf:
       - conditions: [{ evidence: changed-files, status: recorded, from: integration-implementation }]
+      # 첫 실행부터 전부 통과했다. 바뀐 코드가 없어 다시 돌려도 같은 실행이다 — 넘어간다.
+      # 그 실행의 결과는 integration-red가 `test.integration.result`로 함께 남기고, 뒤 단계와 판정
+      # 문지기가 그것을 본다 (ADR-0056).
+      - conditions: [{ evidence: test.integration.red-proof, status: moot, from: integration-red }]
       - conditions: [{ evidence: test.integration.applicability, status: not-applicable, from: specification }]
     produces: [test.integration.completed]
 
@@ -177,8 +191,14 @@ steps:
     dependsOn: [integration-green]
     expectAnyOf:
       - conditions: [{ evidence: test.integration.result, status: passed, from: integration-green }]
+      # integration이 첫 실행부터 통과해 green을 넘어간 경우. 결과는 red 단계의 실행이 남겼다 (ADR-0056).
+      - conditions:
+          - { evidence: test.integration.red-proof, status: moot, from: integration-red }
+          - { evidence: test.integration.result, status: passed, from: integration-red }
       # 러너 없이 문서화된 절차로 검증한 경우. 생략이 아니라 다른 방법의 검증이다 (ADR-0013).
       - conditions: [{ evidence: test.integration.manual-result, status: passed, from: integration-green }]
+      # 앞 계층이 이 변경에 해당되지 않아 결과가 없는 경우. 넘어온 것이지 건너뛴 것이 아니다 (ADR-0060).
+      - conditions: [{ evidence: test.integration.applicability, status: not-applicable, from: specification }]
       - conditions: [{ evidence: test.e2e.applicability, status: not-applicable, from: specification }]
     produces: [test-design.e2e.suite, test-design.e2e.completed]
 
@@ -202,6 +222,7 @@ steps:
       - conditions: [{ evidence: test.e2e.red-proof, status: confirmed, from: e2e-red }]
       # red가 관찰되지 않은 경우. 선행 계층이 이 협력을 이미 만들어 첫 실행부터 통과한다.
       # 생략이 아니다 — 테스트를 썼고 돌렸고 통과했다. 성립 조건은 게이트가 정한다 (ADR-0012).
+      # 만들 것이 없으므로 이 단계는 실행하지 않고 넘어간다 (ADR-0056).
       - conditions: [{ evidence: test.e2e.red-proof, status: moot, from: e2e-red }]
       - conditions: [{ evidence: test.e2e.applicability, status: not-applicable, from: specification }]
     produces: [implementation.patch, implementation.summary, implementation.completed, implementation.e2e.completed]
@@ -213,6 +234,10 @@ steps:
     dependsOn: [e2e-implementation]
     expectAnyOf:
       - conditions: [{ evidence: changed-files, status: recorded, from: e2e-implementation }]
+      # 첫 실행부터 전부 통과했다. 바뀐 코드가 없어 다시 돌려도 같은 실행이다 — 넘어간다.
+      # 그 실행의 결과는 e2e-red가 `test.e2e.result`로 함께 남기고, 뒤 단계와 판정
+      # 문지기가 그것을 본다 (ADR-0056).
+      - conditions: [{ evidence: test.e2e.red-proof, status: moot, from: e2e-red }]
       - conditions: [{ evidence: test.e2e.applicability, status: not-applicable, from: specification }]
     produces: [test.e2e.completed]
 
@@ -226,20 +251,28 @@ steps:
       - conditions: [{ evidence: documentation-impact, status: not-applicable, from: specification }]
     produces: [documentation.changeset, documentation.completed]
 
+  # 최종 검증 — 계층별 green은 그 계층 직후의 트리에서 났다. 판정이 읽을 트리에서
+  # 러너가 있는 계층을 전부 다시 돈다 (ADR-0043).
+  - id: final-verification
+    capability: test-execution
+    variant: final
+    trigger: automatic
+    dependsOn: [documentation]
+    expectAnyOf:
+      - conditions: [{ evidence: changed-files, status: recorded, from: documentation }]
+      - conditions: [{ evidence: documentation-impact, status: not-applicable, from: specification }]
+    produces: [test.final.completed]
+
   - id: review
     capability: review
     gate: [require-test-evidence, require-documentation-evidence]
     trigger: automatic
-    dependsOn: [documentation]
-    # 문서 단계는 생략될 수 있으므로 결과와 생략 기록 둘 다 전이 근거가 된다.
-    # unit 통과는 어느 쪽에서도 빠지지 않는다 — 생략할 수 없는 유일한 계층이다.
-    expectAnyOf:
-      - conditions:
-          - { evidence: test.unit.result, status: passed, from: unit-green }
-          - { evidence: changed-files, status: recorded, from: documentation }
-      - conditions:
-          - { evidence: test.unit.result, status: passed, from: unit-green }
-          - { evidence: documentation-impact, status: not-applicable, from: specification }
+    dependsOn: [final-verification]
+    # unit 통과는 빠지지 않는다 — 생략할 수 없는 유일한 계층이다. 최종 검증도 빠지지
+    # 않는다 — 판정이 읽는 트리에서 돈 유일한 증거다.
+    expect:
+      - { evidence: test.unit.result, status: passed, from: unit-green }
+      - { evidence: test.final.result, status: passed, from: final-verification }
     produces: [review.verdict, review.completed]
 
   # Git 작업은 전부 수동이며 서로 연쇄하지 않는다.
@@ -247,5 +280,23 @@ steps:
   - { id: commit, capability: git-operations, variant: commit, trigger: manual, produces: [git.commit-ref] }
   - { id: push, capability: git-operations, variant: push, trigger: manual, produces: [git.push-ref] }
   - { id: pr-preview, capability: git-operations, variant: pr-preview, trigger: manual, produces: [git.pr-preview] }
-  - { id: pr-create, capability: git-operations, variant: pr-create, trigger: manual, produces: [git.pr-ref] }
-  - { id: pr-update, capability: git-operations, variant: pr-update, trigger: manual, produces: [git.pr-ref] }
+  - id: pr-create
+    capability: git-operations
+    variant: pr-create
+    trigger: manual
+    dependsOn: [review]
+    # 실패 판정인 채 PR이 나가지 않게 한다. 판정 뒤에 고쳤으면 최종 검증과 판정을 다시
+    # 거쳐야 이 조건이 성립한다 (ADR-0043).
+    expect:
+      - { evidence: review-verdict, status: passed, from: review }
+    produces: [git.pr-ref]
+  - id: pr-update
+    capability: git-operations
+    variant: pr-update
+    trigger: manual
+    dependsOn: [review]
+    # 실패 판정인 채 PR이 나가지 않게 한다. 판정 뒤에 고쳤으면 최종 검증과 판정을 다시
+    # 거쳐야 이 조건이 성립한다 (ADR-0043).
+    expect:
+      - { evidence: review-verdict, status: passed, from: review }
+    produces: [git.pr-ref]

@@ -66,18 +66,18 @@ export function commandsFromProfile(profile) {
 }
 
 /**
- * 프로파일이 이 워크플로에 끼우는 단계.
+ * 고른 팩이 이 워크플로에 끼우는 단계.
  *
- * 순서의 단일 출처는 워크플로이고 삽입 지점은 프로파일이 소유한다
- * (`profile.schema.json`). 그 분리는 의도된 설계인데, 대가로 워크플로 파일만 읽는
- * 실행자에게 도메인 단계의 **존재 자체**가 전달되지 않았다. 실제로 `design`과
+ * 순서의 단일 출처는 워크플로이고 삽입 지점은 팩이 소유한다
+ * (`packs.schema.json`). 그 분리는 의도된 설계인데, 대가로 워크플로 파일만 읽는
+ * 실행자에게 끼운 단계의 **존재 자체**가 전달되지 않았다. 실제로 `design`과
  * `state-data`를 빠뜨린 실행이 있었다 (#52).
  *
  * 여기서 순서를 계산하지 않는다. 무엇이 이 흐름에 붙는지만 낸다 — 어디에 붙는지는
- * 프로파일이 계속 소유한다.
+ * 팩이 계속 소유한다.
  *
  * `workflow: "*"` 삽입이라도 앵커 capability가 그 흐름에 없으면 붙지 않는다.
- * 프로파일이 note에 적어 둔 동작이다 — "review 전용 흐름에는 계약 고정 단계가
+ * 팩이 note에 적어 둔 동작이다 — "review 전용 흐름에는 계약 고정 단계가
  * 없으므로 이 삽입은 건너뛰어진다".
  *
  * @returns {Array<{profile: string, id: string, runner: string}>}
@@ -174,9 +174,19 @@ export const TOOL_COMMANDS = [
     kind: 'tool',
     script: 'npm run step -- <workflow> <step> [--profile <경로>] [--run <runId>]',
     description:
-      '워크플로 단계 하나에 필요한 것을 한 화면으로 모은다 — 돌릴 명령·계층 규약·게이트·선행 증거·남길 증거·내는 토큰·프로파일 삽입.',
+      '워크플로 단계 하나에 필요한 것을 한 화면으로 모은다 — 돌릴 명령·계층 규약·게이트·선행 증거·남길 증거·내는 토큰·팩이 끼운 단계.',
     note:
       '출력은 선언에서 그때그때 조립된다. **실행하지 않는다** — 단계를 부르는 것도 증거를 남기는 것도 사람이 한다 (ADR-0002 · ADR-0032).',
+  },
+  {
+    name: 'record',
+    kind: 'tool',
+    script:
+      'npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>] [--profile <경로>] [--run <runId>]',
+    description:
+      '증거 레코드 한 건을 모양을 확인한 뒤 그 흐름의 증거 파일 끝에 덧붙인다. 맞지 않으면 적지 않는다.',
+    note:
+      '**판정하지 않는다** — 없는 단계 · 어휘에 없는 kind · 허용되지 않는 status · 빠진 원본 경로만 거절한다. 증거가 옳은지는 게이트와 사람이 본다 (ADR-0052).',
   },
   {
     name: 'init',
@@ -246,6 +256,9 @@ export function commandsFromWorkflows(workflows, profiles = []) {
     title: w.title ?? w.id,
     description: (w.description ?? '').trim(),
     stepCount: (w.steps ?? []).length,
+    // 수동이고 서로 연쇄하지 않아 진행 순서에 들지 않는 단계. 단계 안내의 번호는 이것을
+    // 뺀 개수로 센다 (ADR-0068) — 명령 본문이 다른 수를 말하면 어긋나 보인다.
+    gitStepCount: (w.steps ?? []).filter((step) => step?.capability === 'git-operations').length,
     insertions: insertionsForWorkflow(w, profiles),
   }))
 }
@@ -276,15 +289,22 @@ export function harnessPathFrom(into, root, relative) {
 /**
  * 도구 커맨드의 실행 줄.
  *
- * 하네스 자기 미러에서는 `npm run`만 적는다 — 이미 거기 서 있다. 소비 저장소로
- * 낼 때만 `cd`와 프로파일 경로를 붙인다.
+ * 하네스 자기 미러에서는 `cd` 없이 적는다 — 이미 거기 서 있다. 프로파일은 하네스 자신의
+ * 것을 가리킨다. 소비 저장소로 낼 때는 `cd`와 그 저장소의 프로파일 경로를 붙인다.
  *
  * @param {{script: string, name: string}} command
  * @param {string|null} harnessPath
  * @returns {string}
  */
+/** 하네스가 자기 흐름을 돌릴 때 쓰는 프로파일. 하네스 루트 기준이다. */
+export const OWN_PROFILE = '.agent-harness/profile.yaml'
+
 export function toolScript(command, harnessPath) {
-  if (!harnessPath || harnessPath === '.') return command.script
+  // 하네스 자신도 프로파일을 갖는다 (ADR-0062). 자리표시자로 두면 명령 · 계층 규약 없이
+  // 안내가 나오고, 증거가 어느 흐름의 것인지도 프로파일 없이 본다.
+  if (!harnessPath || harnessPath === '.') {
+    return command.script.replace('[--profile <경로>]', `--profile ${OWN_PROFILE}`)
+  }
   // `cd` 뒤에는 소비 저장소 기준 경로가 안 맞는다. 도구가 인자를 현재 위치에서
   // 푸므로, 읽는 사람이 알던 경로를 그대로 쓰면 **하네스 안을 가리킨다** (#106 리뷰).
   // 그래서 자리표시자를 하네스에서 본 경로로 바꿔 준다.
@@ -311,4 +331,43 @@ export function backTo(harnessPath) {
   const parts = harnessPath.split('/').filter((p) => p !== '' && p !== '.')
   if (parts.some((p) => p === '..')) return '<소비저장소 절대경로>'
   return parts.map(() => '..').join('/')
+}
+
+/**
+ * 워크플로 파일에 없는 단계가 있다는 사실을 알린다.
+ *
+ * 삽입 지점은 팩이 소유하므로 여기에 옮겨 적지 않는다. 무엇이 붙는지와 어디를 읽어야
+ * 하는지까지만 낸다 — 그것이 없으면 워크플로 파일을 충실히 따를수록 팩이 끼운 단계가
+ * 조용히 빠진다 (#52).
+ *
+ * @param {Array<{profile: string, id: string}>} insertions
+ * @param {string} catalogLabel 팩 목록의 경로
+ * @returns {string}
+ */
+export function renderInsertionNotice(insertions, catalogLabel) {
+  // 모양이 틀린 원소는 세지 않는다 — 죽거나 `undefined`를 찍지 않는다 (#145 리뷰).
+  const known = (Array.isArray(insertions) ? insertions : [])
+    .map((insertion) => insertion?.id)
+    .filter((id) => typeof id === 'string' && id.length > 0)
+  if (known.length === 0) return ''
+  const ids = known.map((id) => `\`${id}\``).join(' · ')
+  return (
+    `**워크플로 파일에 없는 단계가 ${known.length}개 더 있다.**\n\n` +
+    `- \`${catalogLabel}\`의 팩이 \`workflowExtensions\`로 끼운다 — ${ids}\n\n` +
+    `삽입 지점은 팩이 소유하므로 그 파일에서 읽는다. 워크플로 파일만 따르면\n` +
+    `팩이 끼운 단계가 통째로 빠지고, 아무것도 그것을 지적하지 않는다.\n\n` +
+    // 이 문서는 팩 목록에서 만든다. 팩을 켜지 않은 저장소에서도 같은 말이 나와, 없는
+    // 단계를 있다고 읽혔다 (ADR-0070).
+    `저장소가 그 팩을 켰을 때만 붙는다. 붙는지는 \`npm run step\`이 말한다.\n\n`
+  )
+}
+
+/**
+ * 명령 본문의 단계 수. 단계 안내의 번호와 같은 수를 말한다 — Git 단계를 뺀다 (ADR-0068 · ADR-0070).
+ */
+export function stepCountLine(command) {
+  const total = Number.isInteger(command?.stepCount) ? command.stepCount : 0
+  const git = Number.isInteger(command?.gitStepCount) ? command.gitStepCount : 0
+  if (git <= 0 || git > total) return `단계 ${total}개다.`
+  return `단계 ${total - git}개다. 수동인 Git 단계 ${git}개는 순서에 들지 않는다.`
 }

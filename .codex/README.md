@@ -9,5 +9,5 @@
 
 - `config.toml` — MCP 서버 설정. 하네스 관리 블록만 생성하며 나머지 설정은 보존한다.
 
-수정은 `capabilities/`·`profiles/`·`packages/orchestrator/`에서 하고
+수정은 `capabilities/`·`packs/`·`packages/orchestrator/`에서 하고
 `npm run generate`를 돌린다. CI가 재생성 결과와 커밋 상태를 대조한다.

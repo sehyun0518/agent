@@ -43,3 +43,33 @@ export function findUnisolatedBackgroundAgents(capabilities) {
   }
   return found
 }
+
+/**
+ * 격리된 역할이 맡은 단계인데 다음 단계가 거기에 기댄다 (ADR-0063).
+ *
+ * 흐름에는 커밋이 붙지 않는다. 격리 폴더는 마지막 커밋에서 갈라지고 거기 쓴 것은 주
+ * 작업 폴더에 없다 — 테스트를 격리 폴더에 쓰면 다음 단계의 러너가 돌릴 파일이 없다.
+ * 결과를 옮기는 절차가 선언에 없는 동안은 이 조합이 흐름을 4번째 단계에서 세운다.
+ *
+ * @param {Map<string, {steps?: Array<object>}>} workflows
+ * @param {Map<string, {entrypoints?: {agents?: Array<object>}}>} capabilities
+ * @returns {Array<{workflow: string, step: string, agent: string, next: string}>}
+ */
+export function findIsolatedRolesFeedingLaterSteps(workflows, capabilities) {
+  const found = []
+  for (const [id, workflow] of workflows ?? []) {
+    const steps = (workflow?.steps ?? []).filter((s) => s && typeof s.id === 'string')
+    for (const step of steps) {
+      // 변형도 역할을 가질 수 있다 (스키마가 허용한다). 어느 쪽이 돌지 여기서 고르지 않고
+      // 둘 다 본다 — 하나라도 격리돼 있으면 그 단계의 산출이 닿지 않을 수 있다 (#150 리뷰).
+      const capability = capabilities?.get?.(step.capability)
+      const variant = typeof step.variant === 'string' ? capability?.variants?.[step.variant] : null
+      const agents = [...(capability?.entrypoints?.agents ?? []), ...(variant?.entrypoints?.agents ?? [])]
+      const isolated = agents.find((a) => a && (a.isolation ?? 'none') !== 'none')
+      if (!isolated) continue
+      const next = steps.find((s) => Array.isArray(s.dependsOn) && s.dependsOn.includes(step.id))
+      if (next) found.push({ workflow: id, step: step.id, agent: isolated.id, next: next.id })
+    }
+  }
+  return found
+}
