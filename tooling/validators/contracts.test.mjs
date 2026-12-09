@@ -4913,6 +4913,11 @@ test('단계 안내가 최종 검증에 다시 돌릴 명령을 내고, 판정 �
   assert.match(build('review', { currentTree: 'def' }), /⚠ 지금 작업 트리와 다른 트리에서 나왔다/)
   // 지금 트리를 모르면 말하지 않는다.
   assert.doesNotMatch(build('review'), /작업 트리/)
+  // 구하려다 못 구했으면 이유를 말한다.
+  assert.match(
+    build('review', { currentTree: null, currentTreeError: 'not a git repository' }),
+    /⚠ 지금 작업 트리를 구하지 못해 대조하지 않았다 — not a git repository/,
+  )
   // tree 없이 적힌 옛 기록은 대조할 수 없다고 말한다.
   const old = buildStepBriefing({
     workflow: wf, stepId: 'review', capabilities: caps, profiles,

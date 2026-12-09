@@ -39,7 +39,12 @@ export function workingTreeSha(root) {
     const message = String(error?.stderr || error?.message || error).trim().split('\n')[0]
     return { error: message || 'git을 돌리지 못했다' }
   } finally {
-    if (dir) rmSync(dir, { recursive: true, force: true })
+    // 정리가 실패해도 위에서 낸 결과나 이유를 가리지 않는다.
+    try {
+      if (dir) rmSync(dir, { recursive: true, force: true })
+    } catch {
+      // 임시 폴더가 남는다. 결과에는 영향이 없다.
+    }
   }
 }
 

@@ -114,7 +114,12 @@ if (!briefing) {
 const treeRecords = [...(briefing.matches ?? []), ...(briefing.anyOfMatches ?? []).flat()]
   .map((match) => match?.found)
   .filter((record) => record && TREE_KINDS.includes(record.kind) && record.tree)
-if (treeRecords.length > 0) briefing.currentTree = workingTreeSha(evidenceBase).tree ?? null
+if (treeRecords.length > 0) {
+  const result = workingTreeSha(evidenceBase)
+  briefing.currentTree = result.tree ?? null
+  // 못 구했으면 왜인지 말한다. 조용히 넘어가면 "같았다"로 읽힌다.
+  if (result.error) briefing.currentTreeError = result.error
+}
 
 console.log(renderStepBriefing(briefing))
 

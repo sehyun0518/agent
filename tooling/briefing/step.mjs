@@ -483,6 +483,9 @@ export function renderStepBriefing(b) {
           out.push(bullet(['        ⚠ 지금 작업 트리와 다른 트리에서 나왔다 — 그 뒤에 무엇인가 바뀌었다. 그 단계부터 다시 한다 (ADR-0043)']))
         }
         if (tree === 'missing') out.push(bullet(['        ⚠ tree가 없다 — 어느 트리의 것인지 대조할 수 없다']))
+        if (tree === null && match.found.tree && b.currentTreeError) {
+          out.push(bullet([`        ⚠ 지금 작업 트리를 구하지 못해 대조하지 않았다 — ${b.currentTreeError}`]))
+        }
       } else if (match.superseded) out.push(bullet(['        ⚠ 있었는데 같은 단계의 나중 기록이 바꿨다']))
       else if (match.sameKind) out.push(bullet(['        ⚠ 그 kind는 있는데 status나 단계가 다르다']))
       else out.push(bullet(['        ⚠ 없다']))
