@@ -2,7 +2,7 @@
 //
 // 지금은 파일 다섯을 열어야 한다 — 워크플로(단계), capability(변형·증거·완료 조건),
 // 게이트(무엇을 보는지), 프로파일(삽입 단계), 어휘(토큰이 무슨 뜻인지). `change`는
-// 단계가 28개다.
+// 단계가 29개다.
 //
 // **실행하지 않는다.** 선언을 읽어 사람이 볼 것을 인쇄할 뿐이고, 단계를 부르지도
 // 증거를 남기지도 상태를 바꾸지도 않는다. 그 자리는 `execution-state`이고 승격
@@ -312,7 +312,8 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   return {
     workflow: workflow.id,
     step: step.id,
-    position: { index: index + 1, total: steps.length },
+    // Git 단계는 진행 순서에 없다 — 번호 없이 null (C3).
+    position: stepPosition(workflow, step.id, profiles),
     capability: step.capability ?? null,
     variant: step.variant ?? null,
     title: variant?.title ?? capability?.title ?? null,
@@ -378,7 +379,7 @@ function insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evi
   return {
     workflow: workflow.id,
     step: inserted.id,
-    position: null,
+    position: stepPosition(workflow, inserted.id, profiles),
     inserted: { by: inserted.profile, mode: inserted.mode ?? null, anchor: anchor.id, runner: inserted.runner ?? null, note: inserted.note ?? null },
     capability: null,
     variant: null,
@@ -436,6 +437,69 @@ export function knownStepIds(workflow, profiles) {
 }
 
 /**
+ * 진행 순서 — 단계 id의 목록. 팩이 끼운 단계를 넣고 Git 단계를 뺀다.
+ *
+ * Git 단계는 수동이고 서로 연쇄하지 않아 흐름의 진행 순서에 속하지 않는다 (ADR-0043).
+ * 끼운 단계는 앵커가 Git 단계여도 빠지지 않는다. 어느 삽입이 걸리는지는 생성기와 같은
+ * 판정(`extensionApplies` · `anchoredAt`)을 쓴다.
+ */
+function progressOrder(workflow, profiles) {
+  const steps = Array.isArray(workflow?.steps) ? workflow.steps : []
+  // 앵커 단계(첫 번째로 맞는 것)별로 끼운 단계를 선언 순서대로 모은다. 같은 id는 한 번만.
+  const before = new Map()
+  const after = new Map()
+  const placed = new Set()
+  const own = new Set(steps.map((step) => step?.id))
+  for (const profile of Array.isArray(profiles) ? profiles : []) {
+    for (const extension of profile?.workflowExtensions ?? []) {
+      if (!extensionApplies(extension, workflow?.id)) continue
+      for (const insert of extension?.insert ?? []) {
+        if (typeof insert?.id !== 'string' || !insert.id || placed.has(insert.id)) continue
+        // 흐름에 이미 있는 id면 세지 않는다. 그 id의 안내는 흐름의 단계를 고르므로, 여기서
+        // 세면 Git 단계가 번호를 받거나 흐름의 단계가 앞으로 당겨진다 (#159 리뷰).
+        if (own.has(insert.id)) continue
+        const anchor = steps.find((step) => step && anchoredAt(step, insert))
+        if (!anchor) continue
+        placed.add(insert.id)
+        const bucket = insert.mode === 'before' ? before : after
+        if (!bucket.has(anchor)) bucket.set(anchor, [])
+        bucket.get(anchor).push(insert.id)
+      }
+    }
+  }
+  const order = []
+  const seen = new Set()
+  const push = (id) => {
+    if (seen.has(id)) return
+    seen.add(id)
+    order.push(id)
+  }
+  for (const step of steps) {
+    if (!step) continue
+    for (const id of before.get(step) ?? []) push(id)
+    if (typeof step.id === 'string' && step.capability !== 'git-operations') push(step.id)
+    for (const id of after.get(step) ?? []) push(id)
+  }
+  return order
+}
+
+/**
+ * 진행 순서에서 단계의 자리.
+ *
+ * Git 단계이거나 워크플로에도 끼운 단계에도 없는 id면 null. 던지지 않는다.
+ *
+ * @param {object} workflow
+ * @param {string} stepId
+ * @param {object[]} [profiles]
+ * @returns {{ index: number, total: number } | null}
+ */
+export function stepPosition(workflow, stepId, profiles) {
+  const order = progressOrder(workflow, profiles)
+  const at = order.indexOf(stepId)
+  return at === -1 ? null : { index: at + 1, total: order.length }
+}
+
+/**
  * 끼워 넣은 단계 하나의 선언. 워크플로의 단계가 아니면 여기서 찾는다.
  *
  * @returns {{id: string, evidence: object[], produces: string[], runner?: string, profile: string, mode?: string, anchor: object, completion: object|null, note?: string}|null}
@@ -482,13 +546,16 @@ export function renderStepBriefing(b) {
 
   if (b.inserted) {
     const where = { before: '앞', after: '뒤', 'parallel-with': '와 함께' }[b.inserted.mode] ?? b.inserted.mode ?? '?'
-    out.push(`단계  ${b.step}   (${b.workflow} · 팩이 끼운 단계 — ${b.inserted.anchor} ${where})`)
+    const number = b.position ? ` ${b.position.index}/${b.position.total}` : ''
+    out.push(`단계  ${b.step}   (${b.workflow}${number} · 팩이 끼운 단계 — ${b.inserted.anchor} ${where})`)
     out.push(`실행자  ${b.inserted.runner ?? '?'}   (팩 목록 ${b.inserted.by})`)
     // 공백뿐인 메모는 빈 줄로 찍힌다 (#146 리뷰).
     const note = b.inserted.note?.trim().split('\n')[0]
     if (note) out.push(bullet([note]))
   } else {
-    out.push(`단계  ${b.step}   (${b.workflow} ${b.position.index}/${b.position.total})`)
+    // 렌더는 Git 단계인지 다시 계산하지 않는다. position이 null인지만 본다.
+    const place = b.position ? ` ${b.position.index}/${b.position.total}` : ' · Git 단계'
+    out.push(`단계  ${b.step}   (${b.workflow}${place})`)
   }
   if (b.capability) {
     const what = b.variant ? `${b.capability} / ${b.variant}` : b.capability
