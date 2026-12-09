@@ -39,7 +39,7 @@ import {
 } from '../vendoring/vendored-files.mjs'
 import { findMissingMootBranches } from './workflow-red-proof.mjs'
 import { findMissingScaffolds } from './workflow-scaffold.mjs'
-import { findUnisolatedBackgroundAgents } from './background-isolation.mjs'
+import { findUnisolatedBackgroundAgents, findIsolatedRolesFeedingLaterSteps } from './background-isolation.mjs'
 import { writesFilesystem, toolRequirement } from './tools.mjs'
 import { findEscalationCycles, findDanglingEscalations } from './escalation.mjs'
 import {
@@ -4698,4 +4698,49 @@ test('판정 값은 passed · failed 둘뿐이다', async () => {
     readFileSync(new URL('../../packages/manifest-contracts/vocabulary.json', import.meta.url), 'utf8'),
   )
   assert.deepEqual(vocabulary.evidence['review-verdict'].statuses, ['passed', 'failed'])
+})
+
+// ---------------------------------------------------------------- 역할은 한 작업 폴더에서 (ADR-0063)
+// 코어 역할을 따로 돌려 본 두 번 모두 흐름이 4번째 단계를 넘지 못했다. 테스트를 쓰는
+// 역할은 격리 폴더에 쓰고, 다음 단계의 러너는 주 작업 폴더에서 돌았다.
+test('격리된 역할의 단계에 다음 단계가 기대면 검출한다', () => {
+  const caps = new Map([
+    ['test-design', { entrypoints: { agents: [{ id: 'tester', isolation: 'worktree' }] } }],
+    ['test-execution', { entrypoints: { agents: [{ id: 'test-runner' }] } }],
+  ])
+  const flow = (steps) => new Map([['change', { steps }]])
+  const chained = [
+    { id: 'unit-design', capability: 'test-design' },
+    { id: 'unit-red', capability: 'test-execution', dependsOn: ['unit-design'] },
+  ]
+  assert.deepEqual(findIsolatedRolesFeedingLaterSteps(flow(chained), caps), [
+    { workflow: 'change', step: 'unit-design', agent: 'tester', next: 'unit-red' },
+  ])
+  // 아무도 기대지 않는 끝 단계는 대상이 아니다.
+  assert.deepEqual(findIsolatedRolesFeedingLaterSteps(flow([chained[0]]), caps), [])
+  // 격리하지 않았으면 통과한다. none이라고 적어도 같다.
+  for (const isolation of [undefined, 'none']) {
+    const open = new Map([...caps, ['test-design', { entrypoints: { agents: [{ id: 'tester', isolation }] } }]])
+    assert.deepEqual(findIsolatedRolesFeedingLaterSteps(flow(chained), open), [])
+  }
+  // 깨진 선언에서 던지지 않는다.
+  assert.deepEqual(findIsolatedRolesFeedingLaterSteps(flow([null, { id: 3 }, { id: 'x' }]), caps), [])
+  assert.deepEqual(findIsolatedRolesFeedingLaterSteps(undefined, undefined), [])
+})
+
+test('코어 역할은 백그라운드도 격리도 선언하지 않는다', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs')
+  const root = new URL('../../capabilities/', import.meta.url)
+  for (const name of readdirSync(root)) {
+    let doc
+    try {
+      doc = parseYaml(readFileSync(new URL(`${name}/capability.yaml`, root), 'utf8'))
+    } catch {
+      continue
+    }
+    for (const agent of doc?.entrypoints?.agents ?? []) {
+      assert.equal(agent.background ?? false, false, `${name}/${agent.id}: background`)
+      assert.equal(agent.isolation ?? 'none', 'none', `${name}/${agent.id}: isolation`)
+    }
+  }
 })

@@ -500,7 +500,7 @@ export function renderStepBriefing(b) {
   out.push(
     '',
     '자동 아님 — 단계 호출과 증거 기록은 사람이 한다 (ADR-0002). 기록은 npm run record로 적는다 (ADR-0052).',
-    '증거는 격리 밖 주 체크아웃에 쓴다 (ADR-0018 · operations.md §1.4.2).',
+    '증거는 주 체크아웃에 쓴다 (ADR-0018 · operations.md §1.4.2).',
   )
   return out.join('\n')
 }

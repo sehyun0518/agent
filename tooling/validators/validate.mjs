@@ -31,7 +31,7 @@ import {
   findUnproducedVerdicts,
 } from './layer-applicability.mjs'
 import { findMissingScaffolds } from './workflow-scaffold.mjs'
-import { findUnisolatedBackgroundAgents } from './background-isolation.mjs'
+import { findUnisolatedBackgroundAgents, findIsolatedRolesFeedingLaterSteps } from './background-isolation.mjs'
 import { toolRequirement, writesFilesystem } from './tools.mjs'
 import { runSkills, findReaderWriteTools, findManualInserts } from '../generators/executors.mjs'
 import { findEscalationCycles, findDanglingEscalations } from './escalation.mjs'
@@ -1311,6 +1311,15 @@ for (const { capability, agent } of findUnisolatedBackgroundAgents(CAPABILITIES)
     join(ROOT, 'capabilities', capability, 'capability.yaml'),
     `역할 '${agent}'이 background: true인데 isolation이 없다. 쓰기 도구를 가진 역할이 ` +
       `부른 쪽과 같은 작업 트리에서 동시에 돈다 — isolation: worktree를 선언하라. (ADR-0028)`,
+  )
+}
+
+// 격리된 역할의 산출은 다음 단계에 닿지 않는다. 흐름에는 커밋이 붙지 않는다.
+for (const { workflow, step, agent, next } of findIsolatedRolesFeedingLaterSteps(WORKFLOWS, CAPABILITIES)) {
+  fail(
+    join(ROOT, 'workflows', `${workflow}.yaml`),
+    `단계 '${step}'의 역할 '${agent}'이 격리돼 도는데 '${next}'가 그 단계에 기댄다. ` +
+      `격리 폴더에 쓴 것은 주 작업 폴더에 없어 다음 단계가 읽지 못한다 — 역할의 isolation을 뺀다. (ADR-0063)`,
   )
 }
 
