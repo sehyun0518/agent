@@ -5853,7 +5853,8 @@ test('끼운 단계의 id가 흐름의 단계 id와 겹쳐도 Git 단계는 번�
   })
 
   test('명령 본문의 단계 수는 Git 단계를 뺀 수다', async () => {
-    const { stepCountLine } = await import('../generators/generate.mjs')
+    // 생성기 스크립트(generate.mjs)를 불러오면 생성이 통째로 돈다. 부작용 없는 쪽에서 가져온다.
+    const { stepCountLine } = await import('../generators/commands.mjs')
     assert.equal(stepCountLine({ stepCount: 29, gitStepCount: 6 }), '단계 23개다. 수동인 Git 단계 6개는 순서에 들지 않는다.')
     assert.equal(stepCountLine({ stepCount: 3, gitStepCount: 0 }), '단계 3개다.')
     // 모양이 틀려도 던지지 않는다.

@@ -361,3 +361,13 @@ export function renderInsertionNotice(insertions, catalogLabel) {
     `저장소가 그 팩을 켰을 때만 붙는다. 붙는지는 \`npm run step\`이 말한다.\n\n`
   )
 }
+
+/**
+ * 명령 본문의 단계 수. 단계 안내의 번호와 같은 수를 말한다 — Git 단계를 뺀다 (ADR-0068 · ADR-0070).
+ */
+export function stepCountLine(command) {
+  const total = Number.isInteger(command?.stepCount) ? command.stepCount : 0
+  const git = Number.isInteger(command?.gitStepCount) ? command.gitStepCount : 0
+  if (git <= 0 || git > total) return `단계 ${total}개다.`
+  return `단계 ${total - git}개다. 수동인 Git 단계 ${git}개는 순서에 들지 않는다.`
+}
