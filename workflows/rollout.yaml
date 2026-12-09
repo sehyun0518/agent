@@ -1,0 +1,60 @@
+id: rollout
+title: 실환경 적용
+description: >-
+  저장소 밖의 실제 환경을 바꾸는 일을 대상 확인 → 계획 → 승인된 적용 → 적용 뒤 실측 →
+  기록 순서로 진행한다. 판정 기준이 "계약대로 구현됐는가"가 아니라 "실제 환경에 맞게
+  적용됐는가"이고, 머지가 아니라 적용 뒤 확인에서 끝난다 (ADR-0049).
+
+steps:
+  - id: inspect
+    capability: rollout
+    variant: inspect
+    trigger: manual
+    produces: [rollout.target]
+    note: 읽기 전용. 무엇을 어디에 적용하는지와 그 환경의 현재 상태를 적는다.
+
+  - id: plan
+    capability: rollout
+    variant: plan
+    trigger: automatic
+    dependsOn: [inspect]
+    expect:
+      - { evidence: rollout-target, status: recorded, from: inspect }
+    produces: [rollout.plan]
+
+  # 사람이 시작한다. 승인은 이 단계 앞에서 받고, 승인한 것은 plan이 남긴 그 계획이다.
+  - id: apply
+    capability: rollout
+    variant: apply
+    gate: require-rollout-approval
+    trigger: manual
+    dependsOn: [plan]
+    expect:
+      - { evidence: rollout-plan, status: recorded, from: plan }
+      # 승인은 사람이 남기고 어느 단계의 산출도 아니라 from을 두지 않는다.
+      - { evidence: approval-record, status: granted }
+    produces: [rollout.result]
+
+  # 적용이 실패했거나 되돌렸어도 확인은 한다 — 환경이 지금 어떤 상태인지는 그때 더
+  # 알아야 한다.
+  - id: verify
+    capability: rollout
+    variant: verify
+    trigger: automatic
+    dependsOn: [apply]
+    expectAnyOf:
+      - conditions: [{ evidence: rollout-result, status: applied, from: apply }]
+      - conditions: [{ evidence: rollout-result, status: failed, from: apply }]
+      - conditions: [{ evidence: rollout-result, status: rolled-back, from: apply }]
+    produces: [rollout.verification]
+
+  - id: record
+    capability: rollout
+    variant: record
+    gate: require-rollout-verification
+    trigger: automatic
+    dependsOn: [verify]
+    expectAnyOf:
+      - conditions: [{ evidence: rollout-verification, status: passed, from: verify }]
+      - conditions: [{ evidence: rollout-verification, status: failed, from: verify }]
+    produces: [rollout.record]

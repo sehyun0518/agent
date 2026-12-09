@@ -79,6 +79,11 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | `git.push-ref` | 푸시된 원격 ref | `git-operations#push` |
 | `git.pr-preview` | 게시 전 PR 본문 미리보기 | `git-operations#pr-preview` |
 | `git.pr-ref` | 생성/갱신된 PR 번호 | `git-operations#pr-create`·`#pr-update` |
+| `rollout.target` | 적용 대상과 그 환경의 현재 상태 | `rollout#inspect` |
+| `rollout.plan` | 실행할 명령 · 되돌리는 방법 · 적용 뒤 확인 항목 | `rollout#plan` |
+| `rollout.result` | 적용 명령의 실행 출력 | `rollout#apply` |
+| `rollout.verification` | 적용된 대상에서 읽은 값 | `rollout#verify` |
+| `rollout.record` | 무엇을 적용했고 무엇이 남았는지 | `rollout#record` |
 
 ## 3. 증거 (evidence) — 전이 판정과 감사 기록
 
@@ -106,6 +111,11 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | `review-verdict` | 최종 판정과 판정한 트리 | `passed` · `failed` |
 | `policy-decision` | 정책 판정 기록 (허용/거부 + 근거 정책 id) | `allowed` · `denied` |
 | `approval-record` | 파괴적 작업에 대한 사람의 승인 기록 | `granted` · `refused` |
+| `rollout-target` | 적용 대상과 현재 상태를 읽어 적음 (ADR-0049) | `recorded` |
+| `rollout-plan` | 적용 계획을 적음. 되돌리는 방법과 확인 항목이 들어 있어야 한다 | `recorded` |
+| `rollout-result` | 적용 명령이 끝난 결과. `applied`는 명령이 끝났다는 뜻이지 환경이 맞게 바뀌었다는 뜻이 아니다 | `applied` · `failed` · `rolled-back` |
+| `rollout-verification` | 적용된 대상에서 읽은 값이 계획의 확인 항목과 맞는가 | `passed` · `failed` |
+| `rollout-followup` | 남은 일. 확인이 실패했으면 `none`일 수 없다 | `none` · `recorded` |
 
 `moot`는 **red가 애초에 존재하지 않았던** 경우다 — 그 계층이 검증하려는 것을 선행 계층이
 이미 만들어놔서 첫 실행부터 전부 통과한다. 실패가 0건이므로 `confirmed`도 `rejected`도

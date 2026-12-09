@@ -128,6 +128,21 @@
     },
     "git.inspection": {
       "producedBy": "git-operations#inspect"
+    },
+    "rollout.target": {
+      "producedBy": "rollout#inspect"
+    },
+    "rollout.plan": {
+      "producedBy": "rollout#plan"
+    },
+    "rollout.result": {
+      "producedBy": "rollout#apply"
+    },
+    "rollout.verification": {
+      "producedBy": "rollout#verify"
+    },
+    "rollout.record": {
+      "producedBy": "rollout#record"
     }
   },
   "evidence": {
@@ -284,6 +299,35 @@
       "statuses": [
         "granted",
         "refused"
+      ]
+    },
+    "rollout-target": {
+      "statuses": [
+        "recorded"
+      ]
+    },
+    "rollout-plan": {
+      "statuses": [
+        "recorded"
+      ]
+    },
+    "rollout-result": {
+      "statuses": [
+        "applied",
+        "failed",
+        "rolled-back"
+      ]
+    },
+    "rollout-verification": {
+      "statuses": [
+        "passed",
+        "failed"
+      ]
+    },
+    "rollout-followup": {
+      "statuses": [
+        "none",
+        "recorded"
       ]
     }
   }

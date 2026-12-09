@@ -2,6 +2,9 @@
   "$comment": "하네스의 승인 선언을 플랫폼 permission 런타임으로 투영하는 표. 무엇이 승인 대상인지는 capability.yaml의 requiresApproval이 정하고 여기는 플랫폼마다 그것을 어떤 문법으로 쓰는지만 안다. 생성기가 양방향으로 대조한다 — 선언에 있는데 여기 없으면 투영이 빠진 것이고, 여기 있는데 선언에 없으면 고아다. 투영하지 않는 플랫폼은 unprojected에 사유와 함께 적는다. 조용히 빠지지 않게 하려는 것이다.",
   "$notABoundary": "이 목록은 경계가 아니라 가드레일이다. 접두사 패턴이라 같은 일을 하는 다른 표기는 빠져나간다 — `git -C <경로> reset --hard`, `git push origin +main`, `find . -delete`, 명령을 담은 스크립트 실행. 전부 열거하는 것은 불가능하고, 열거하려 들면 목록이 완전하다는 잘못된 인상만 준다. 실수로 파괴적 명령이 나가는 것을 늦추는 것이 목적이고, 작정한 우회를 막는 수단이 아니다. 진짜 경계는 훅 런타임(ADR-0002)이 생겨야 만들 수 있다.",
   "unprojected": {},
+  "approvalUnprojectable": {
+    "rollout#apply": "실행할 명령을 미리 알 수 없다. 빌드 · 마이그레이션 · 설정 올리기는 저장소마다 명령이 다르고 그때의 계획이 정한다. 승인은 require-rollout-approval 게이트가 보는 규약이고 플랫폼 런타임에는 닿지 않는다 (ADR-0049)."
+  },
   "approvalRequired": {
     "git-operations#push": {
       "claude": [

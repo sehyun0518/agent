@@ -628,7 +628,9 @@ for (const [platform, config] of Object.entries(platforms)) {
     errors.push(
       problem === 'unprojected'
         ? `${key}: requiresApproval인데 permissions.json에 "${platform}" 명령 패턴이 없다. 선언이 그 플랫폼의 런타임에 도달하지 않는다.`
-        : `permissions.json의 "${key}": 그런 변형이 없거나 승인을 요구하지 않는다. 표가 오래됐다.`,
+        : problem === 'both'
+          ? `permissions.json의 "${key}": approvalRequired와 approvalUnprojectable 둘 다에 있다. 하나만 둔다.`
+          : `permissions.json의 "${key}": 그런 변형이 없거나 승인을 요구하지 않는다. 표가 오래됐다.`,
     )
   }
   try {

@@ -614,7 +614,9 @@ export function renderStepBriefing(b) {
         out.push('             도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다')
       }
       if (agent.readOnly && b.evidence.some((e) => e?.artifactRequired)) {
-        out.push('             읽기 전용이다 — 파일을 쓰지 않는다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다')
+        // 「읽기 전용이다」라고 했더니 실제 환경을 바꾸는 역할의 적용 단계에도 그 말이 나왔다.
+        // 도구에서 아는 것만 말한다.
+        out.push('             파일을 쓰는 도구(Write · Edit)가 없다 — 증거 원본 파일을 남기지 못하면 부른 쪽이 반환을 그대로 옮겨 적는다')
       }
     }
   }
@@ -825,6 +827,8 @@ export function renderStepBriefing(b) {
       const flags = [
         e.required ? '필수' : '선택',
         e.artifactRequired && 'artifact 필수',
+        // 역할에게 넘기는 목록에 승인이 섞여 나온다. 역할이 지어내면 승인이 아니다 (ADR-0066).
+        e.kind === 'approval-record' && '사람이 준다 — 역할이 만들지 않는다',
         // 다른 길이 없는 조건으로 보면 선언이 「선택」이어도 그 단계는 이것 없이 열리지 않는다.
         neededBy?.steps?.length &&
           (!e.required && neededBy.hard.length

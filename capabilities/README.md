@@ -16,6 +16,7 @@ Capability는 하네스가 수행하는 하나의 작업 유형입니다. 이 �
 | `documentation` | 변경 때문에 낡은 문서를 갱신합니다. | [Documentation](documentation/README.md) |
 | `review` | 계약과 증거를 바탕으로 최종 판정을 내립니다. | [Review](review/README.md) |
 | `git-operations` | Git과 GitHub 작업을 수동으로 수행합니다. | [Git Operations](git-operations/README.md) |
+| `rollout` | 실제 환경을 바꾸는 일을 승인과 실측 확인으로 수행합니다. | [Rollout](rollout/README.md) |
 
 ## 디렉터리를 읽는 순서
 

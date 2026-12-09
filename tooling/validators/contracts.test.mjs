@@ -5790,13 +5790,13 @@ test('끼운 단계의 id가 흐름의 단계 id와 겹쳐도 Git 단계는 번�
     const cap = (tools) => new Map([['review', { entrypoints: { agents: [{ id: 'review', tools }] }, evidence: [{ kind: 'review-verdict', required: true, artifactRequired: true }] }]])
     const wf = { id: 'change', steps: [{ id: 'review', capability: 'review' }] }
     const brief = (tools) => renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'review', capabilities: cap(tools) }))
-    assert.match(brief(['Read', 'Grep', 'Bash']), /읽기 전용이다 — 파일을 쓰지 않는다\. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다/)
-    assert.doesNotMatch(brief(['Read', 'Write']), /읽기 전용이다/)
+    assert.match(brief(['Read', 'Grep', 'Bash']), /파일을 쓰는 도구\(Write · Edit\)가 없다 — 증거 원본 파일을 남기지 못하면 부른 쪽이 반환을 그대로 옮겨 적는다/)
+    assert.doesNotMatch(brief(['Read', 'Write']), /파일을 쓰는 도구/)
     // 도구가 아예 없는 역할은 전부터 있던 줄만 나온다.
-    assert.doesNotMatch(brief([]), /읽기 전용이다/)
+    assert.doesNotMatch(brief([]), /파일을 쓰는 도구/)
     assert.match(brief([]), /도구가 없다/)
     // 도구를 선언하지 않은 역할로는 말하지 않는다.
-    assert.doesNotMatch(brief(undefined), /읽기 전용이다|도구가 없다/)
+    assert.doesNotMatch(brief(undefined), /파일을 쓰는 도구|도구가 없다/)
   })
 
   test('실제 판정 역할이 읽기 전용으로 나오고 본문도 그렇게 말한다', async () => {
@@ -5880,3 +5880,100 @@ test('끼운 단계의 id가 흐름의 단계 id와 겹쳐도 Git 단계는 번�
     assert.equal(renderInsertionNotice([], 'packs/packs.yaml'), '')
   })
 }
+// ---------------------------------------------------------------- 실환경 적용 (ADR-0049)
+// 사고는 변경 흐름 밖에서 났다. 값 없이 나간 빌드, 적용되지 않고 남은 마이그레이션.
+// 이 흐름에서 승인이나 적용 뒤 확인이 빠지면 "적용했다"는 자기신고만 남는다.
+{
+  const { readFileSync } = await import('node:fs')
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const workflow = parseYaml(read('workflows/rollout.yaml'))
+  const capability = parseYaml(read('capabilities/rollout/capability.yaml'))
+  const step = (id) => workflow.steps.find((s) => s.id === id)
+
+  test('rollout의 순서는 확인 → 계획 → 적용 → 실측 → 기록이다', () => {
+    assert.deepEqual(
+      workflow.steps.map((s) => s.id),
+      ['inspect', 'plan', 'apply', 'verify', 'record'],
+    )
+    assert.deepEqual(step('plan').dependsOn, ['inspect'])
+    assert.deepEqual(step('apply').dependsOn, ['plan'])
+    assert.deepEqual(step('verify').dependsOn, ['apply'])
+    assert.deepEqual(step('record').dependsOn, ['verify'])
+  })
+
+  test('적용은 사람이 시작하고 승인과 계획을 전이 조건으로 본다', () => {
+    const apply = step('apply')
+    assert.equal(apply.trigger, 'manual')
+    assert.equal(apply.gate, 'require-rollout-approval')
+    assert.ok(apply.expect.some((c) => c.evidence === 'approval-record' && c.status === 'granted'))
+    assert.ok(apply.expect.some((c) => c.evidence === 'rollout-plan' && c.from === 'plan'))
+    const variant = capability.variants.apply
+    assert.equal(variant.requiresApproval, true)
+    assert.equal(variant.permissions.destructive, true)
+    assert.equal(variant.completion.expectedStatus['approval-record'], 'granted')
+  })
+
+  // 읽기만 하는 변형이 무엇인가를 바꿀 수 있으면 "확인"이 적용이 된다.
+  test('확인하는 변형은 읽기 전용이다', () => {
+    for (const name of ['inspect', 'plan', 'verify']) {
+      const { permissions } = capability.variants[name]
+      assert.equal(permissions.filesystem, 'read', name)
+      assert.equal(permissions.destructive, false, name)
+    }
+  })
+
+  // 적용이 실패했거나 되돌렸어도 확인은 한다.
+  test('적용 결과가 무엇이든 실측으로 간다', () => {
+    const statuses = step('verify').expectAnyOf.flatMap((g) => g.conditions.map((c) => c.status))
+    assert.deepEqual(statuses.sort(), ['applied', 'failed', 'rolled-back'])
+    assert.equal(step('record').gate, 'require-rollout-verification')
+  })
+}
+
+test('명령을 미리 알 수 없는 승인 변형은 사유가 있어야 인정된다', () => {
+  const capabilities = new Map([['rollout', { variants: { apply: { requiresApproval: true } } }]])
+  const mismatches = (table) => findPermissionMismatches(capabilities, table, 'claude')
+  assert.deepEqual(mismatches({}), [{ key: 'rollout#apply', problem: 'unprojected' }])
+  assert.deepEqual(mismatches({ approvalUnprojectable: { 'rollout#apply': '  ' } }), [
+    { key: 'rollout#apply', problem: 'unprojected' },
+  ])
+  assert.deepEqual(mismatches({ approvalUnprojectable: { 'rollout#apply': '명령이 저장소마다 다르다' } }), [])
+  // 없는 변형의 사유는 고아다.
+  assert.deepEqual(mismatches({ approvalUnprojectable: { 'rollout#apply': 'x', 'rollout#gone': 'y' } }), [
+    { key: 'rollout#gone', problem: 'orphan' },
+  ])
+  // 없는 변형이 패턴과 사유 둘 다에 있어도 한 번만 보고한다.
+  assert.deepEqual(
+    mismatches({
+      approvalRequired: { 'rollout#gone': { claude: ['Bash(x:*)'] } },
+      approvalUnprojectable: { 'rollout#apply': 'x', 'rollout#gone': 'y' },
+    }),
+    [{ key: 'rollout#gone', problem: 'orphan' }],
+  )
+  // 패턴과 사유가 함께 있으면 어느 쪽이 맞는지 알 수 없다.
+  assert.deepEqual(
+    mismatches({
+      approvalRequired: { 'rollout#apply': { claude: ['Bash(x:*)'] } },
+      approvalUnprojectable: { 'rollout#apply': 'y' },
+    }),
+    [{ key: 'rollout#apply', problem: 'both' }],
+  )
+})
+
+// 승인은 사람이 준다. 역할에게 넘기는 증거 목록에 섞여 나와도 그렇게 읽혀야 한다 (ADR-0066).
+test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의 적용 단계에서도', async () => {
+  const { readFileSync } = await import('node:fs')
+  const read = (path) => parseYaml(readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8'))
+  const text = renderStepBriefing(
+    buildStepBriefing({
+      workflow: read('workflows/rollout.yaml'),
+      stepId: 'apply',
+      capabilities: new Map([['rollout', read('capabilities/rollout/capability.yaml')]]),
+    }),
+  )
+  assert.match(text, /approval-record\s+필수 · artifact 필수 · 사람이 준다 — 역할이 만들지 않는다/)
+  assert.doesNotMatch(text, /rollout-result[^\n]*사람이 준다/)
+  // 실제 환경을 바꾸는 단계에 「읽기 전용」이라는 말이 나오지 않는다.
+  assert.doesNotMatch(text, /읽기 전용이다/)
+  assert.match(text, /\(rollout 3\/5\)/)
+})
