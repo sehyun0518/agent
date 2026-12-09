@@ -112,3 +112,37 @@ test('I2: 소비 저장소로 낸 /step 명령의 설명이 「팩이 끼운 단
     assert.doesNotMatch(description, /프로파일 삽입/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+// 기록 명령이 실제 팩 목록을 읽어 끼운 단계에 적을 때 알림 문장을 낸다.
+// 옛 문장이 없다는 단언은 낡은 말의 주어를 글자로 적지 않으려고 뒷부분만 본다.
+function recordInto(dir, args) {
+  const profile = join(dir, '.agent-harness/profile.yaml')
+  return spawnSync(process.execPath,
+    ['tooling/briefing/record-cli.mjs', 'change', ...args, '--run', 'r1', '--profile', profile, '--dry-run'],
+    { cwd: root, encoding: 'utf8' })
+}
+
+test('I3: 기록 명령이 팩이 끼운 단계에 적으면 「<단계> 는 팩이 끼운 단계다 (<id>).」를 낸다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-record-notice-'))
+  try {
+    mkdirSync(join(dir, '.agent-harness'))
+    writeFileSync(join(dir, '.agent-harness/profile.yaml'), 'id: demo\nkind: repository\npacks: [ui]\n')
+    const r = recordInto(dir, ['accessibility', 'review-findings', 'recorded', '--artifact', 'x.md'])
+    assert.equal(r.status, 0, r.stderr)
+    // <id>는 끼운 팩의 id(ui)가 아니라 팩 목록의 namespace다.
+    assert.match(r.stdout, /^accessibility 는 팩이 끼운 단계다 \(frontend\)\.$/m)
+    assert.doesNotMatch(r.stdout, /끼워 넣은 단계다/)
+    assert.doesNotMatch(r.stderr, /팩이 끼운 단계다/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I4: 기록 명령이 워크플로 파일의 단계에 적으면 팩이 끼운 단계 알림을 내지 않는다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-record-no-notice-'))
+  try {
+    mkdirSync(join(dir, '.agent-harness'))
+    writeFileSync(join(dir, '.agent-harness/profile.yaml'), 'id: demo\nkind: repository\npacks: [ui]\n')
+    const r = recordInto(dir, ['unit-red', 'test.unit.result', 'failed', '--artifact', 'x.log'])
+    assert.equal(r.status, 0, r.stderr)
+    assert.doesNotMatch(r.stdout, /팩이 끼운 단계다/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
