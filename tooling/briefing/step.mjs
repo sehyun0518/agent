@@ -122,7 +122,42 @@ export function approvalOf(passThrough, evidence) {
 }
 
 /**
+ * 계층 해당 여부 판정이 이 흐름의 뒤 단계와 어긋나는 곳 (ADR-0067).
+ *
+ * 가벼운 흐름은 통합 · E2E가 해당 없음이어야 판정으로 간다. 계약 고정이 「해당 있음」을
+ * 냈는데 다음 단계의 안내는 정상처럼 보였고, 열네 번째 단계에 가서야 조건이 안 맞는다고
+ * 나왔다. 판정은 다시 돌려 바뀌는 증거가 아니다 — 난 자리에서 알린다.
+ *
+ * 묶음 중 하나만 성립하면 되는 조건(`expectAnyOf`)은 보지 않는다. 다른 길이 있다.
+ *
+ * @returns {Array<{step: string, evidence: string, wanted: string, actual: string, from?: string}>}
+ */
+export function blockedByJudgement(steps, evidence) {
+  const records = Array.isArray(evidence) ? evidence : []
+  const found = []
+  for (const step of steps ?? []) {
+    if (!step) continue
+    for (const condition of Array.isArray(step.expect) ? step.expect : []) {
+      if (typeof condition?.evidence !== 'string' || !/\.applicability$/.test(condition.evidence)) continue
+      let actual = null
+      for (const record of records) {
+        if (record?.kind !== condition.evidence) continue
+        if (condition.from && record.step !== condition.from) continue
+        actual = record.status
+      }
+      if (actual === null || actual === condition.status) continue
+      found.push({ step: step.id, evidence: condition.evidence, wanted: condition.status, actual, from: condition.from })
+    }
+  }
+  return found
+}
+
+/**
  * 이 단계가 남기는 증거를 전이 조건으로 보는 뒤 단계들. kind → 단계 id 목록.
+ *
+ * `steps`는 보는 단계 전부, `hard`는 그 가운데 다른 길이 없는 조건(`expect`)으로 보는 단계다.
+ *
+ * @returns {Record<string, {steps: string[], hard: string[]}>}
  */
 function neededByOf(steps, stepId) {
   const found = {}
@@ -130,10 +165,13 @@ function neededByOf(steps, stepId) {
     // 고치는 중의 선언도 읽는다. 배열이 아닌 것이 와도 던지지 않는다.
     const list = (value) => (Array.isArray(value) ? value : [])
     const conditions = [...list(later?.expect), ...list(later?.expectAnyOf).flatMap((g) => list(g?.conditions))]
+    const hard = new Set(list(later?.expect))
     for (const condition of conditions) {
       if (condition?.from !== stepId || typeof condition.evidence !== 'string') continue
-      const ids = (found[condition.evidence] ??= [])
-      if (typeof later.id === 'string' && !ids.includes(later.id)) ids.push(later.id)
+      if (typeof later?.id !== 'string') continue
+      const entry = (found[condition.evidence] ??= { steps: [], hard: [] })
+      if (!entry.steps.includes(later.id)) entry.steps.push(later.id)
+      if (hard.has(condition) && !entry.hard.includes(later.id)) entry.hard.push(later.id)
     }
   }
   return found
@@ -306,6 +344,8 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     passThrough,
     approval: approvalOf(passThrough, evidence),
     neededBy: neededByOf(steps, step.id),
+    blocked: blockedByJudgement(steps, evidence),
+    assumed: Array.isArray(workflow.assumes) ? workflow.assumes : [],
     requires: variant?.requires ?? capability?.requires ?? [],
     // 허용 status를 함께 낸다. kind만 보이면 값은 지어내게 된다 — 판정 하나에 표기가
     // 열두 가지로 적혔다 (ADR-0052).
@@ -464,6 +504,19 @@ export function renderStepBriefing(b) {
   }
   if (b.trigger) out.push(`실행  ${b.trigger}${b.skippable ? ' · 생략 가능 (사유를 증거로)' : ''}`)
 
+  // 판정이 이 흐름의 뒤 단계와 어긋난다. 어느 단계의 안내에서든 맨 위에 말한다.
+  if (b.blocked?.length) {
+    out.push('', '⚠ 이 흐름으로는 끝까지 갈 수 없다')
+    for (const block of b.blocked) {
+      out.push(
+        bullet([
+          `${block.evidence} 가 ${block.actual} 로 판정됐는데 ${block.step} 단계는 ${block.wanted} 여야 열린다`,
+        ]),
+      )
+    }
+    out.push(bullet(['판정을 굽히지 않는다. 여기서 멈추고 그 계층의 단계가 있는 흐름으로 옮긴다 (ADR-0045 · ADR-0067).']))
+  }
+
   if (b.passThrough) {
     const why =
       b.passThrough.reason === 'not-applicable'
@@ -585,7 +638,17 @@ export function renderStepBriefing(b) {
           out.push(bullet([`        ⚠ 지금 작업 트리를 구하지 못해 대조하지 않았다 — ${b.currentTreeError}`]))
         }
       } else if (match.superseded) out.push(bullet(['        ⚠ 있었는데 같은 단계의 나중 기록이 바꿨다']))
-      else if (match.sameKind) out.push(bullet(['        ⚠ 그 kind는 있는데 status나 단계가 다르다']))
+      else if (match.sameKind) {
+        // 기록 실수처럼 읽히면 안 된다. 판정이 달라서 안 맞는 것이면 그 값을 말한다.
+        const block = (b.blocked ?? []).find((x) => x.step === b.step && x.evidence === e.evidence)
+        out.push(
+          bullet([
+            block
+              ? `        ⚠ ${block.actual} 로 판정됐다 — 이 조건은 성립하지 않는다`
+              : '        ⚠ 그 kind는 있는데 status나 단계가 다르다',
+          ]),
+        )
+      }
       else out.push(bullet(['        ⚠ 없다']))
     }
     // 바깥 배열이 OR이고 각 묶음의 conditions가 AND다 (workflow.schema.json).
@@ -616,7 +679,8 @@ export function renderStepBriefing(b) {
 
   if (b.requires.length) {
     out.push('', '요구 토큰')
-    out.push(bullet(b.requires))
+    // 이 흐름에 그 토큰을 내는 단계가 없으면 없는 것을 요구하는 것처럼 읽힌다.
+    out.push(bullet(b.requires.map((token) => (b.assumed?.includes(token) ? `${token}   (흐름 밖에서 충족된 전제 — assumes)` : token))))
   }
 
   if (b.evidence.length && !b.passThrough) {
@@ -628,7 +692,11 @@ export function renderStepBriefing(b) {
       const flags = [
         e.required ? '필수' : '선택',
         e.artifactRequired && 'artifact 필수',
-        neededBy?.length && `${neededBy.join(' · ')} 단계가 본다`,
+        // 다른 길이 없는 조건으로 보면 선언이 「선택」이어도 그 단계는 이것 없이 열리지 않는다.
+        neededBy?.steps?.length &&
+          (!e.required && neededBy.hard.length
+            ? `${neededBy.hard.join(' · ')} 단계는 이것이 있어야 열린다`
+            : `${neededBy.steps.join(' · ')} 단계가 본다`),
       ]
         .filter(Boolean)
         .join(' · ')

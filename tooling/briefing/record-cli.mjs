@@ -84,8 +84,8 @@ if (!known.includes(stepId)) {
   process.exit(2)
 }
 
-// 이 단계가 남긴다고 선언한 증거. 워크플로의 단계면 capability에서, 끼워 넣은 단계면
-// 프로파일에서 온다.
+// 이 단계가 남긴다고 선언한 증거. 워크플로의 단계면 capability에서, 팩이 끼운 단계면
+// 팩 목록에서 온다.
 const step = (workflow?.steps ?? []).find((s) => s?.id === stepId)
 const capability = step ? loadCapabilities().get(step.capability) : null
 const variant = capability?.variants?.[step?.variant]

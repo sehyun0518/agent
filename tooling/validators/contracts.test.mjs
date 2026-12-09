@@ -5272,7 +5272,15 @@ test('뒤 단계가 전이 조건으로 보는 증거는 선택이어도 그렇�
     ],
   }
   const text = renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'unit-red', capabilities: caps }))
-  assert.match(text, /test\.unit\.red-proof\s+선택 · artifact 필수 · logic · other 단계가 본다/)
+  // 다른 길이 없는 조건(expect)으로 보는 단계가 있으면 그것을 말한다 — 선언은 선택이어도
+  // 그 단계는 이것 없이 열리지 않는다.
+  assert.match(text, /test\.unit\.red-proof\s+선택 · artifact 필수 · logic 단계는 이것이 있어야 열린다/)
+  // 묶음 조건으로만 보면 「본다」다.
+  const soft = { id: 'change', steps: [wf.steps[0], wf.steps[2]] }
+  assert.match(
+    renderStepBriefing(buildStepBriefing({ workflow: soft, stepId: 'unit-red', capabilities: caps })),
+    /test\.unit\.red-proof\s+선택 · artifact 필수 · other 단계가 본다/,
+  )
   assert.match(text, /test\.unit\.result\s+필수 · artifact 필수$/m)
   // 뒤 단계의 선언이 깨져 있어도 던지지 않는다.
   const broken = { id: 'change', steps: [wf.steps[0], null, { id: 'a', expect: 'x', expectAnyOf: { conditions: 1 } }, { id: 'b', expectAnyOf: [{ conditions: 'y' }, null] }] }
@@ -5351,3 +5359,89 @@ test('계약 고정 단계가 승인 기록을 남길 수 있다고 선언하고
     )
   })
 }
+
+// ---------------------------------------------------------------- 판정이 흐름과 어긋나면 난 자리에서 알린다 (ADR-0067)
+// 가벼운 흐름에서 통합 계층이 「해당 있음」으로 판정됐는데, 다음 단계의 안내는 정상처럼
+// 보였고 열네 번째 단계에 가서야 조건이 안 맞는다고 나왔다.
+const { blockedByJudgement } = await import('../briefing/step.mjs')
+
+test('해당 여부 판정이 뒤 단계의 조건과 어긋나면 검출한다', () => {
+  const steps = [
+    { id: 'specification' },
+    { id: 'logic', expect: [{ evidence: 'contract-diff', status: 'recorded', from: 'specification' }] },
+    {
+      id: 'review',
+      expect: [
+        { evidence: 'test.integration.applicability', status: 'not-applicable', from: 'specification' },
+        { evidence: 'test.e2e.applicability', status: 'not-applicable', from: 'specification' },
+        { evidence: 'test.unit.result', status: 'passed', from: 'unit-green' },
+      ],
+      // 묶음 조건은 보지 않는다. 다른 길이 있다.
+      expectAnyOf: [{ conditions: [{ evidence: 'test.ui.applicability', status: 'not-applicable', from: 'specification' }] }],
+    },
+    null,
+  ]
+  const evidence = [
+    { kind: 'test.integration.applicability', status: 'applicable', step: 'specification' },
+    { kind: 'test.e2e.applicability', status: 'not-applicable', step: 'specification' },
+    { kind: 'test.ui.applicability', status: 'applicable', step: 'specification' },
+    // 다시 돌려 바뀌는 증거는 대상이 아니다.
+    { kind: 'test.unit.result', status: 'failed', step: 'unit-green' },
+  ]
+  assert.deepEqual(blockedByJudgement(steps, evidence), [
+    { step: 'review', evidence: 'test.integration.applicability', wanted: 'not-applicable', actual: 'applicable', from: 'specification' },
+  ])
+  // 판정을 정정하면 마지막 기록을 본다.
+  assert.deepEqual(
+    blockedByJudgement(steps, [...evidence, { kind: 'test.integration.applicability', status: 'not-applicable', step: 'specification' }]),
+    [],
+  )
+  // 아직 판정이 없으면 말하지 않는다. 증거를 대조하지 않았을 때도.
+  assert.deepEqual(blockedByJudgement(steps, []), [])
+  assert.deepEqual(blockedByJudgement(steps, undefined), [])
+  assert.deepEqual(blockedByJudgement(undefined, evidence), [])
+})
+
+test('실제 change-light에서 통합이 해당 있음이면 모든 단계의 안내가 맨 위에 알린다', async () => {
+  const { readFileSync } = await import('node:fs')
+  const wf = parseYaml(readFileSync(new URL('../../workflows/change-light.yaml', import.meta.url), 'utf8'))
+  const evidence = [{ kind: 'test.integration.applicability', status: 'applicable', step: 'specification' }]
+  const brief = (stepId, records) =>
+    renderStepBriefing(buildStepBriefing({ workflow: wf, stepId, capabilities: new Map(), evidence: records }))
+  for (const stepId of ['specification', 'logic-scaffold', 'ui-green', 'review']) {
+    const text = brief(stepId, evidence)
+    assert.match(text, /⚠ 이 흐름으로는 끝까지 갈 수 없다\n\s+test\.integration\.applicability 가 applicable 로 판정됐는데 review 단계는 not-applicable 여야 열린다/, stepId)
+  }
+  // 판정 단계의 조건 줄은 기록 실수가 아니라 판정 값이라고 말한다.
+  assert.match(brief('review', evidence), /⚠ applicable 로 판정됐다 — 이 조건은 성립하지 않는다/)
+  // 해당 없음이면 알림이 없다.
+  const ok = [{ kind: 'test.integration.applicability', status: 'not-applicable', step: 'specification' }]
+  assert.doesNotMatch(brief('logic-scaffold', ok), /끝까지 갈 수 없다/)
+  // change는 통합 단계가 있다. 해당 있음이 막힘이 아니다.
+  const full = parseYaml(readFileSync(new URL('../../workflows/change.yaml', import.meta.url), 'utf8'))
+  assert.deepEqual(buildStepBriefing({ workflow: full, stepId: 'logic', capabilities: new Map(), evidence }).blocked, [])
+})
+
+test('뒤 단계가 보는 증거는 보는 단계와 다른 길 없이 보는 단계를 따로 싣는다', () => {
+  const wf = {
+    id: 'w',
+    steps: [
+      { id: 'a' },
+      // 같은 조건을 두 번 적어도 단계는 한 번만 실린다.
+      { id: 'b', expect: [{ evidence: 'k', status: 'x', from: 'a' }, { evidence: 'k', status: 'y', from: 'a' }] },
+      { id: 'c', expectAnyOf: [{ conditions: [{ evidence: 'k', status: 'x', from: 'a' }] }] },
+    ],
+  }
+  const briefing = buildStepBriefing({ workflow: wf, stepId: 'a', capabilities: new Map() })
+  assert.deepEqual(briefing.neededBy, { k: { steps: ['b', 'c'], hard: ['b'] } })
+  // 직렬화해도 잃지 않는다.
+  assert.deepEqual(JSON.parse(JSON.stringify(briefing.neededBy)), briefing.neededBy)
+})
+
+test('흐름 밖에서 충족된 전제 토큰은 그렇다고 표시한다', () => {
+  const caps = new Map([['specification', { requires: ['requirements.spec', 'other.token'] }]])
+  const wf = { id: 'change-light', assumes: ['requirements.spec'], steps: [{ id: 'specification', capability: 'specification' }] }
+  const text = renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'specification', capabilities: caps }))
+  assert.match(text, /requirements\.spec\s+\(흐름 밖에서 충족된 전제 — assumes\)/)
+  assert.match(text, /^\s+other\.token$/m)
+})
