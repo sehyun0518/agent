@@ -5242,6 +5242,9 @@ test('뒤 단계가 전이 조건으로 보는 증거는 선택이어도 그렇�
   const text = renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'unit-red', capabilities: caps }))
   assert.match(text, /test\.unit\.red-proof\s+선택 · artifact 필수 · logic · other 단계가 본다/)
   assert.match(text, /test\.unit\.result\s+필수 · artifact 필수$/m)
+  // 뒤 단계의 선언이 깨져 있어도 던지지 않는다.
+  const broken = { id: 'change', steps: [wf.steps[0], null, { id: 'a', expect: 'x', expectAnyOf: { conditions: 1 } }, { id: 'b', expectAnyOf: [{ conditions: 'y' }, null] }] }
+  assert.doesNotThrow(() => buildStepBriefing({ workflow: broken, stepId: 'unit-red', capabilities: caps }))
   // 원본이 전부 필수면 선택처럼 적지 않는다. 흐름과 프로파일 인자도 낸다.
   assert.match(text, /--summary "<한 줄>" --artifact <경로> \[--profile <경로>\] \[--run <runId>\]/)
 })

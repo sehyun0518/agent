@@ -127,11 +127,13 @@ export function approvalOf(passThrough, evidence) {
 function neededByOf(steps, stepId) {
   const found = {}
   for (const later of steps ?? []) {
-    const conditions = [...(later?.expect ?? []), ...(later?.expectAnyOf ?? []).flatMap((g) => g?.conditions ?? [])]
+    // 고치는 중의 선언도 읽는다. 배열이 아닌 것이 와도 던지지 않는다.
+    const list = (value) => (Array.isArray(value) ? value : [])
+    const conditions = [...list(later?.expect), ...list(later?.expectAnyOf).flatMap((g) => list(g?.conditions))]
     for (const condition of conditions) {
       if (condition?.from !== stepId || typeof condition.evidence !== 'string') continue
-      const list = (found[condition.evidence] ??= [])
-      if (typeof later.id === 'string' && !list.includes(later.id)) list.push(later.id)
+      const ids = (found[condition.evidence] ??= [])
+      if (typeof later.id === 'string' && !ids.includes(later.id)) ids.push(later.id)
     }
   }
   return found
