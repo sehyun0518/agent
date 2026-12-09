@@ -498,8 +498,17 @@
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "command"
+        "anyOf": [
+          {
+            "required": [
+              "command"
+            ]
+          },
+          {
+            "required": [
+              "targets"
+            ]
+          }
         ],
         "properties": {
           "command": {
@@ -510,6 +519,34 @@
           },
           "description": {
             "type": "string"
+          },
+          "targets": {
+            "type": "object",
+            "minProperties": 1,
+            "description": "한 키가 대상마다 다른 명령을 쓸 때. 어느 대상을 돌릴지는 실행자가 아니라 계약 고정 단계가 테스트 계획에 적는다 (ADR-0042).",
+            "propertyNames": {
+              "pattern": "^[a-z][a-z0-9-]*$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "command"
+              ],
+              "properties": {
+                "command": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "cwd": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string",
+                  "description": "이 대상이 무엇을 덮는가. 계약 고정 단계가 이것을 보고 고른다."
+                }
+              }
+            }
           }
         }
       },
@@ -702,9 +739,30 @@
               "description": "왜 러너를 두지 않는가. \"환경 비용\" 수준이 아니라 무엇이 필요한데 왜 없는지."
             }
           }
+        },
+        "humanCheck": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "procedure",
+            "reason"
+          ],
+          "description": "러너가 있는 계층에서 러너가 판정할 수 없어 사람이 확인하는 잔여분. 증거는 test.<layer>.human-check로 남고 전이를 막지 않는다 (ADR-0041). manual과 함께 둘 수 없다.",
+          "properties": {
+            "procedure": {
+              "type": "string",
+              "minLength": 1,
+              "description": "따라야 할 흐름 문서의 경로 또는 glob."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "description": "러너가 왜 이것을 판정할 수 없는가. 사람만 확인할 수 있는 것이 무엇인지."
+            }
+          }
         }
       },
-      "description": "계층 하나의 검증 수단. 러너를 두거나(libraries), 러너를 둘 수 없어 문서화된 수동 절차로 검증하거나(manual) 둘 중 하나다. 둘 다 적는 것은 모순이다 — 러너가 있으면 그것을 쓴다 (ADR-0013).",
+      "description": "계층 하나의 검증 수단. 러너를 두거나(libraries), 러너를 둘 수 없어 문서화된 수동 절차로 검증하거나(manual) 둘 중 하나다. 둘 다 적는 것은 모순이다 — 러너가 있으면 그것을 쓴다 (ADR-0013). 러너가 있는 계층은 러너가 판정하지 못하는 잔여분을 humanCheck로 따로 선언할 수 있다 (ADR-0041).",
       "anyOf": [
         {
           "required": [
@@ -714,6 +772,11 @@
         {
           "required": [
             "manual"
+          ]
+        },
+        {
+          "required": [
+            "humanCheck"
           ]
         }
       ]

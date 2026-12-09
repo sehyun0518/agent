@@ -4,7 +4,8 @@
 - 연결: 워크플로 step의 `gate: require-test-evidence`
 - blocking: 예.
 - 소비 증거: `test.unit.result` · `test.ui.result` · `test.integration.result` · `test.e2e.result` ·
-  `test.integration.manual-result` · `test.e2e.manual-result` · `test.<layer>.applicability`
+  `test.integration.manual-result` · `test.e2e.manual-result` · `test.e2e.human-check` ·
+  `test.<layer>.applicability`
 
 ## 검사
 
@@ -24,6 +25,24 @@
 **이 요구는 규약이지 장치가 아니다.** 전에는 `skippable.approvalRequired`가 선언에
 있었지만 그것도 어휘에 `approval-record`가 있는지만 봤을 뿐 실제 승인을 강제하지
 않았다. 강제 수준은 그대로이고 적히는 자리만 옮겼다.
+
+## 대상별 명령 — 계획이 지목한 대상마다 결과가 있어야 한다
+
+프로파일이 계층의 명령을 대상별로 선언할 수 있다 (`commands.test.<layer>.targets`,
+ADR-0042). 한 저장소가 플랫폼이나 앱마다 다른 러너 명령을 쓰는 경우다.
+
+| 상황 | 판정 |
+|---|---|
+| 계획이 지목한 대상마다 `target`이 적힌 결과가 있다 | 통과 |
+| 지목한 대상 중 하나라도 결과가 없다 | **차단.** 다른 대상의 통과가 대신하지 못한다 |
+| 명령이 대상별인데 계획에 대상이 없다 | **차단.** 계약 고정 단계로 되돌린다 |
+| 결과에 `target`이 없다 | **차단.** 어느 대상을 돌렸는지 알 수 없다 |
+
+대상을 고르는 것은 **계약 고정 단계**다. 실행 계층이 고르면 돌리기 쉬운 대상만 돌리고
+계층이 통과로 기록된다 — 계층 해당 여부와 같은 이유다 (ADR-0038).
+
+**이 요구는 규약이지 장치가 아니다.** 증거 대조 도구는 `kind` · `status` · `step`만 본다.
+대상별 누락은 판정 레이어가 계획과 증거를 나란히 읽어 잡는다.
 
 ## `manual-result` — 러너 없이 검증한 경우 (integration·e2e만)
 
@@ -52,6 +71,33 @@
 
 **`unit`·`ui`에는 없다.** 두 계층은 같은 프로세스 안에서 도므로 "러너를 둘 수 없다"가
 성립하지 않는다.
+
+## `human-check` — 러너가 판정하지 못하는 잔여분 (e2e만)
+
+러너가 있는 저장소에도 러너가 판정하지 못하는 것이 남는다 — 화면 낭독의 실제 청취,
+실기기 결제, 실제 푸시 수신. 프로파일이 `testing.layers.e2e.humanCheck`로 선언하고
+결과를 `test.e2e.human-check`로 남긴다 (ADR-0041).
+
+**이 게이트의 통과 조건이 아니다.**
+
+| 상황 | 판정 |
+|---|---|
+| `test.e2e.result` 있음, `human-check: pending` | 통과. 판정 레이어가 후속 항목으로 싣는다 |
+| `test.e2e.result` 있음, `human-check: failed` | 통과. 판정 레이어가 지적으로 싣는다 |
+| `test.e2e.result` 없음, `human-check: passed` | **차단.** 사람 확인은 러너 결과를 대신하지 못한다 |
+
+`pending`은 막지 않지만 지우지도 않는다. `review-findings`에 **후속 항목**으로 남아
+PR 본문에 나간다.
+
+`passed` · `failed`에는 `manual-result`의 세 조건이 붙는다. 조건 1의 문서는
+`testing.layers.e2e.manual.procedure`가 아니라 **`testing.layers.e2e.humanCheck.procedure`**
+가 가리키는 것이다 — 둘은 함께 둘 수 없으므로 `manual` 쪽을 그대로 읽으면 성립할 수
+없다. 누가 언제 확인했는지와 재현 가능성은 같다. 프로파일이
+`humanCheck`를 선언하지 않았으면 `human-check`는 무효다.
+
+**`manual`과 다른 점.** `manual`은 계층에 러너가 없다는 선언이고 그 결과가 계층을
+통과시킨다. `humanCheck`는 러너가 있다는 전제 위의 잔여분이고 계층을 통과시키지 않는다.
+검증기가 둘을 함께 두는 것을 막는다.
 
 ## 왜 판정 레이어가 직접 돌리지 않는가
 

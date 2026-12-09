@@ -196,6 +196,13 @@
         "failed"
       ]
     },
+    "test.e2e.human-check": {
+      "statuses": [
+        "passed",
+        "failed",
+        "pending"
+      ]
+    },
     "test.unit.red-proof": {
       "statuses": [
         "confirmed",
