@@ -38,6 +38,7 @@ import {
   harnessPathFrom,
   toolScript,
   findDuplicateCommands,
+  stepCountLine,
 } from './commands.mjs'
 import { collectExecutors, withForkFrontmatter } from './executors.mjs'
 
@@ -365,7 +366,7 @@ function renderCommand(command) {
     const source = `workflows/${command.workflow}.yaml`
     return (
       `---\n${stringifyYaml(front, { lineWidth: 0 })}---\n\n` +
-      `\`${source}\`를 읽고 그 순서대로 진행한다. 단계 ${command.stepCount}개다.\n\n` +
+      `\`${source}\`를 읽고 그 순서대로 진행한다. ${stepCountLine(command)}\n\n` +
       `각 step의 \`expect\`·\`expectAnyOf\`가 전이 조건이고, \`gate\`가 가리키는\n` +
       `\`workflows/gates/*.md\`가 무엇을 봐야 하는지 정한다. 계층은 전부 필수다 —\n` +
       `건너뛰는 것이 아니라 계약 고정 단계의 \`test.<layer>.applicability\` 판정이\n` +

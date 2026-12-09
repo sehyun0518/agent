@@ -5831,3 +5831,52 @@ test('끼운 단계의 id가 흐름의 단계 id와 겹쳐도 Git 단계는 번�
     assert.doesNotMatch(brief('logic', []), /아래는 참고다|이 흐름에서는 남기지 않는다/)
   })
 }
+
+// ---------------------------------------------------------------- 게이트의 뜻 둘과 명령 본문 (ADR-0070)
+{
+  const { readFileSync } = await import('node:fs')
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+
+  test('화면 계층의 해당 없음에는 승인을 요구하지 않는다고 게이트 문서 둘이 같이 말한다', () => {
+    assert.match(read('workflows/gates/require-test-evidence.md'), /`ui`의 `not-applicable`에는 승인을 요구하지 않는다/)
+    const red = read('workflows/gates/require-red-evidence.md')
+    assert.match(red, /통합 · E2E 계층이면 사람의 승인이 필요하다\(화면 계층은 필요 없다/)
+    // 계층 구분 없이 승인이 필요하다고 말하던 문장이 남아 있지 않다.
+    assert.doesNotMatch(red, /않은 것이고 승인이 필요하다/)
+  })
+
+  test('단언 전에 던진 예외는 red가 아니라고 실행 역할과 테스트 설계 역할이 같이 말한다', () => {
+    const runner = read('capabilities/test-execution/agents/test-runner.md')
+    assert.match(runner, /단언에 닿기 전에 던진 예외/)
+    assert.match(runner, /하나라도\*\* 3에 걸리면 `rejected`다/)
+    assert.match(read('capabilities/test-design/agents/tester.md'), /단언에 닿기 전에 터지는 테스트도 같습니다/)
+  })
+
+  test('명령 본문의 단계 수는 Git 단계를 뺀 수다', async () => {
+    // 생성기 스크립트(generate.mjs)를 불러오면 생성이 통째로 돈다. 부작용 없는 쪽에서 가져온다.
+    const { stepCountLine } = await import('../generators/commands.mjs')
+    assert.equal(stepCountLine({ stepCount: 29, gitStepCount: 6 }), '단계 23개다. 수동인 Git 단계 6개는 순서에 들지 않는다.')
+    assert.equal(stepCountLine({ stepCount: 3, gitStepCount: 0 }), '단계 3개다.')
+    // 모양이 틀려도 던지지 않는다.
+    assert.equal(stepCountLine({ stepCount: 3 }), '단계 3개다.')
+    assert.equal(stepCountLine({ stepCount: 2, gitStepCount: 5 }), '단계 2개다.')
+    assert.equal(stepCountLine(undefined), '단계 0개다.')
+  })
+
+  test('생성된 명령 본문의 단계 수가 단계 안내의 분모와 같다', () => {
+    for (const name of ['change', 'change-light', 'bugfix', 'review']) {
+      const wf = parseYaml(read(`workflows/${name}.yaml`))
+      const first = wf.steps.find((s) => s.capability !== 'git-operations')
+      const { total } = buildStepBriefing({ workflow: wf, stepId: first.id, capabilities: new Map() }).position
+      const git = wf.steps.length - total
+      assert.ok(git > 0, name)
+      assert.ok(read(`.claude/commands/${name}.md`).includes(`단계 ${total}개다. 수동인 Git 단계 ${git}개는 순서에 들지 않는다.`), name)
+    }
+  })
+
+  test('끼운 단계의 알림이 팩을 켰을 때만 붙는다고 말한다', async () => {
+    const { renderInsertionNotice } = await import('../generators/commands.mjs')
+    assert.match(renderInsertionNotice([{ profile: 'p', id: 'accessibility' }], 'packs/packs.yaml'), /저장소가 그 팩을 켰을 때만 붙는다\. 붙는지는 `npm run step`이 말한다\./)
+    assert.equal(renderInsertionNotice([], 'packs/packs.yaml'), '')
+  })
+}
