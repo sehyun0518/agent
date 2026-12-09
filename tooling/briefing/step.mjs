@@ -362,6 +362,7 @@ export function renderStepBriefing(b) {
       const match = b.matches?.[i]
       if (!match) continue
       if (match.found) out.push(bullet([`        ✓ 있다${match.found.summary ? ` — ${match.found.summary}` : ''}`]))
+      else if (match.superseded) out.push(bullet(['        ⚠ 있었는데 같은 단계의 나중 기록이 바꿨다']))
       else if (match.sameKind) out.push(bullet(['        ⚠ 그 kind는 있는데 status나 단계가 다르다']))
       else out.push(bullet(['        ⚠ 없다']))
     }
