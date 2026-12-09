@@ -56,7 +56,7 @@ import {
   extensionApplies,
   anchoredAt,
 } from '../generators/commands.mjs'
-import { buildStepBriefing, renderStepBriefing, parseGateHeader, stepIds } from '../briefing/step.mjs'
+import { buildStepBriefing, renderStepBriefing, parseGateHeader, stepIds, stepPosition } from '../briefing/step.mjs'
 import { walk } from '../walk.mjs'
 import { matchExpectations, readEvidenceRecords } from '../briefing/evidence.mjs'
 import { findUnansweredReviews, findPendingChecks, reviewers } from '../briefing/reviews.mjs'
@@ -4470,7 +4470,8 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
   })
   test('끼운 단계의 안내는 어디에 누가 끼웠는지와 적는 법을 보여 준다', () => {
     const text = renderStepBriefing(안내('before'))
-    assert.match(text, /^단계 {2}accessibility {3}\(change · 팩이 끼운 단계 — documentation 앞\)/)
+    // 끼운 단계도 진행 순서에 들어가 자기 번호를 받는다: build, accessibility, documentation.
+    assert.match(text, /^단계 {2}accessibility {3}\(change 2\/3 · 팩이 끼운 단계 — documentation 앞\)/)
     assert.match(text, /실행자 {2}accessibility-audit {3}\(팩 목록 frontend\)/)
     assert.match(text, /지적만 낸다\./)
     assert.doesNotMatch(text, /둘째 줄/)
@@ -4502,6 +4503,234 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
     const found = insertedStep(흐름, 'a', profiles)
     assert.deepEqual([found.evidence, found.produces, found.note, found.anchor.id], [[], [], undefined, 'documentation'])
     assert.doesNotThrow(() => renderStepBriefing(buildStepBriefing({ workflow: 흐름, stepId: 'a', capabilities: new Map(), profiles })))
+  })
+}
+
+// ---------------------------------------------------------------- 안내의 머리줄은 Git 단계를 빼고 센다
+// Git 단계는 수동이고 서로 연쇄하지 않아 진행 순서에 속하지 않는다. 팩이 끼운 단계는 속한다.
+// 계약: docs/specs/briefing-step-count.md (C1 · C2 · C3 · C4 · C5)
+{
+  const { readFileSync } = await import('node:fs')
+  const impl = (id) => ({ id, capability: 'implementation' })
+  const doc = (id = 'documentation') => ({ id, capability: 'documentation' })
+  const git = (id) => ({ id, capability: 'git-operations' })
+  const flow = (...steps) => ({ id: 'change', steps })
+  const insertion = (over = {}) => ({
+    id: 'accessibility',
+    runner: 'accessibility-audit',
+    mode: 'before',
+    anchorCapability: 'documentation',
+    ...over,
+  })
+  const pack = (inserts, workflow = '*') => [{ id: 'frontend', workflowExtensions: [{ workflow, insert: inserts }] }]
+  const at = (workflow, id, profiles) => stepPosition(workflow, id, profiles)
+
+  // U1
+  test('stepPosition: Git 단계가 없는 흐름은 선언 순서의 자리와 개수를 낸다', () => {
+    assert.deepEqual(at(워크플로, 'logic'), { index: 2, total: 2 })
+    assert.deepEqual(at(워크플로, 'spec'), { index: 1, total: 2 })
+  })
+
+  // U2
+  test('stepPosition: Git 단계는 순서에서 빠지고 그 뒤의 단계는 Git을 뺀 자리를 받는다', () => {
+    const f = flow(impl('a'), git('g1'), impl('b'), git('g2'), impl('c'))
+    assert.deepEqual(at(f, 'a'), { index: 1, total: 3 })
+    assert.deepEqual(at(f, 'b'), { index: 2, total: 3 })
+    assert.deepEqual(at(f, 'c'), { index: 3, total: 3 })
+    assert.equal(at(f, 'g1'), null)
+    assert.equal(at(f, 'g2'), null)
+  })
+
+  // U3
+  test('stepPosition: 앞에 끼운 단계는 앵커의 자리를 받고 앵커는 하나 밀린다', () => {
+    const f = flow(impl('build'), doc(), git('commit'))
+    const profiles = pack([insertion()])
+    assert.deepEqual(at(f, 'build', profiles), { index: 1, total: 3 })
+    assert.deepEqual(at(f, 'accessibility', profiles), { index: 2, total: 3 })
+    assert.deepEqual(at(f, 'documentation', profiles), { index: 3, total: 3 })
+    // 팩이 없으면 개수에 들지 않는다.
+    assert.deepEqual(at(f, 'documentation', []), { index: 2, total: 2 })
+    assert.equal(at(f, 'accessibility', []), null)
+  })
+
+  test('stepPosition: 한 자리에 여럿이 끼면 프로파일 → 확장 → insert 선언 순서다', () => {
+    const f = flow(impl('build'), doc())
+    const profiles = [
+      { id: 'p1', workflowExtensions: [{ workflow: '*', insert: [insertion({ id: 'one' }), insertion({ id: 'two' })] }, { workflow: 'change', insert: [insertion({ id: 'three' })] }] },
+      { id: 'p2', workflowExtensions: [{ workflow: '*', insert: [insertion({ id: 'four' })] }] },
+    ]
+    const order = ['one', 'two', 'three', 'four'].map((id) => at(f, id, profiles).index)
+    assert.deepEqual(order, [2, 3, 4, 5])
+    assert.deepEqual(at(f, 'documentation', profiles), { index: 6, total: 6 })
+  })
+
+  // U4
+  test('stepPosition: after · parallel-with로 끼운 단계는 앵커 바로 다음 자리다', () => {
+    for (const mode of ['after', 'parallel-with']) {
+      const f = flow(impl('build'), doc(), impl('final'))
+      const profiles = pack([insertion({ mode })])
+      assert.deepEqual(at(f, 'documentation', profiles), { index: 2, total: 4 }, mode)
+      assert.deepEqual(at(f, 'accessibility', profiles), { index: 3, total: 4 }, mode)
+      assert.deepEqual(at(f, 'final', profiles), { index: 4, total: 4 }, mode)
+    }
+  })
+
+  test('stepPosition: mode가 없거나 모르는 값이면 뒤에 놓는다', () => {
+    const f = flow(impl('build'), doc())
+    for (const mode of [undefined, 'sideways']) {
+      const profiles = pack([insertion({ mode })])
+      assert.deepEqual(at(f, 'accessibility', profiles), { index: 3, total: 3 }, String(mode))
+    }
+  })
+
+  // U5
+  test('stepPosition: workflow "*" 삽입은 센다. 다른 흐름에만 걸리는 삽입은 세지 않는다', () => {
+    const f = flow(impl('build'), doc())
+    assert.deepEqual(at(f, 'documentation', pack([insertion()], '*')), { index: 3, total: 3 })
+    assert.deepEqual(at(f, 'documentation', pack([insertion()], 'change')), { index: 3, total: 3 })
+    const other = pack([insertion()], 'bugfix')
+    assert.deepEqual(at(f, 'documentation', other), { index: 2, total: 2 })
+    assert.equal(at(f, 'accessibility', other), null)
+  })
+
+  // U6
+  test('stepPosition: 앵커 조건에 단계 둘이 맞아도 한 번만 세고 첫 앵커 앞에 놓는다', () => {
+    const f = flow(impl('s1'), impl('s2'))
+    const profiles = pack([insertion({ id: 'x', anchorCapability: 'implementation' })])
+    assert.deepEqual(at(f, 'x', profiles), { index: 1, total: 3 })
+    assert.deepEqual(at(f, 's1', profiles), { index: 2, total: 3 })
+    assert.deepEqual(at(f, 's2', profiles), { index: 3, total: 3 })
+    // anchorStep이 있으면 그 단계에만 붙는다.
+    const pinned = pack([insertion({ id: 'x', anchorCapability: 'implementation', anchorStep: 's2' })])
+    assert.deepEqual(at(f, 's1', pinned), { index: 1, total: 3 })
+    assert.deepEqual(at(f, 'x', pinned), { index: 2, total: 3 })
+    assert.deepEqual(at(f, 's2', pinned), { index: 3, total: 3 })
+  })
+
+  test('stepPosition: 같은 id의 삽입은 먼저 나온 것만 세고, id 없는 삽입은 세지 않는다', () => {
+    const f = flow(impl('build'), doc())
+    const profiles = pack([insertion({ id: 'x' }), insertion({ id: 'x', mode: 'after' }), insertion({ id: undefined })])
+    assert.deepEqual(at(f, 'x', profiles), { index: 2, total: 3 })
+    assert.deepEqual(at(f, 'documentation', profiles), { index: 3, total: 3 })
+  })
+
+  // U7
+  test('stepPosition: Git 단계를 앵커로 끼운 단계는 번호를 받고 개수에 들어간다', () => {
+    const f = flow(impl('build'), git('commit'))
+    const profiles = pack([insertion({ id: 'x', anchorCapability: 'git-operations' })])
+    assert.deepEqual(at(f, 'x', profiles), { index: 2, total: 2 })
+    assert.deepEqual(at(f, 'build', profiles), { index: 1, total: 2 })
+    assert.equal(at(f, 'commit', profiles), null)
+    const afterGit = pack([insertion({ id: 'y', mode: 'after', anchorCapability: 'git-operations' })])
+    assert.deepEqual(at(f, 'y', afterGit), { index: 2, total: 2 })
+  })
+
+  // U8
+  test('stepPosition: 없는 id는 null이고, 입력이 비어도 던지지 않는다', () => {
+    const f = flow(impl('build'), doc())
+    assert.equal(at(f, '없다'), null)
+    assert.equal(at(f, '없다', pack([insertion()])), null)
+    assert.deepEqual(at(f, 'build', null), at(f, 'build', undefined))
+    assert.doesNotThrow(() => at(undefined, 'build'))
+    assert.doesNotThrow(() => at(null, 'build', null))
+    assert.doesNotThrow(() => at({ id: 'change' }, 'build', null))
+    assert.doesNotThrow(() => at({ id: 'change', steps: null }, 'build', [null, {}]))
+    assert.equal(at(undefined, 'build'), null)
+    assert.equal(at({ id: 'change' }, 'build'), null)
+  })
+
+  // U9
+  test('stepPosition: 실제 워크플로의 개수는 팩 없이 Git 단계를 뺀 수다', () => {
+    const load = (name) => parseYaml(readFileSync(new URL(`../../workflows/${name}.yaml`, import.meta.url), 'utf8'))
+    const expected = { 'change-light': 14, change: 23, bugfix: 23, review: 5 }
+    for (const [name, total] of Object.entries(expected)) {
+      const wf = load(name)
+      const rest = wf.steps.filter((s) => s.capability !== 'git-operations')
+      assert.equal(rest.length, total, `${name}의 Git 아닌 단계 수`)
+      rest.forEach((s, i) => assert.deepEqual(at(wf, s.id, []), { index: i + 1, total }, `${name}/${s.id}`))
+      for (const s of wf.steps.filter((x) => x.capability === 'git-operations')) {
+        assert.equal(at(wf, s.id, []), null, `${name}/${s.id}는 Git 단계다`)
+      }
+    }
+    assert.deepEqual(at(load('change-light'), 'logic-scaffold', []), { index: 2, total: 14 })
+    assert.deepEqual(at(load('change-light'), 'review', []), { index: 14, total: 14 })
+    assert.deepEqual(at(load('change'), 'review', []), { index: 23, total: 23 })
+  })
+
+  // 브리핑과 머리줄 공통 픽스처 — build, documentation, commit(Git)
+  const 흐름셋 = flow(impl('build'), doc(), git('commit'))
+  const 브리핑 = (stepId, profiles) => buildStepBriefing({ workflow: 흐름셋, stepId, capabilities: new Map(), profiles })
+
+  // U11
+  test('buildStepBriefing: Git 단계의 position은 null이고 나머지 안내는 그대로 채운다', () => {
+    const b = 브리핑('commit')
+    assert.equal(b.position, null)
+    assert.equal(b.capability, 'git-operations')
+    assert.equal(b.workflow, 'change')
+    assert.equal(b.step, 'commit')
+    assert.ok(Array.isArray(b.agents) && Array.isArray(b.evidence) && Array.isArray(b.insertions))
+    assert.equal('inserted' in b, false)
+  })
+
+  test('buildStepBriefing: Git 단계가 아닌 워크플로 단계는 Git을 뺀 자리를 받는다', () => {
+    assert.deepEqual(브리핑('documentation').position, { index: 2, total: 2 })
+    assert.deepEqual(브리핑('documentation', pack([insertion()])).position, { index: 3, total: 3 })
+  })
+
+  // U12
+  test('buildStepBriefing: 끼운 단계의 position은 { index, total } 둘뿐이다', () => {
+    const b = 브리핑('accessibility', pack([insertion()]))
+    assert.deepEqual(b.position, { index: 2, total: 3 })
+    assert.deepEqual(Object.keys(b.position).sort(), ['index', 'total'])
+    assert.equal(b.inserted.anchor, 'documentation')
+    assert.equal(b.capability, null)
+  })
+
+  // U13
+  test('renderStepBriefing: Git 단계가 아닌 단계의 첫 줄은 「흐름 index/total」이다', () => {
+    const b = buildStepBriefing({ workflow: 워크플로, stepId: 'logic', capabilities: 역량 })
+    assert.match(renderStepBriefing(b), /^단계 {2}logic {3}\(change 2\/2\)$/m)
+  })
+
+  // U14
+  test('renderStepBriefing: Git 단계의 첫 줄은 번호 없이 「흐름 · Git 단계」다', () => {
+    const text = renderStepBriefing(브리핑('commit'))
+    assert.equal(text.split('\n')[0], '단계  commit   (change · Git 단계)')
+    const headers = text.split('\n').filter((l) => l.startsWith('단계 '))
+    assert.equal(headers.length, 1)
+    assert.doesNotMatch(headers[0], /\d+\/\d+\)/)
+  })
+
+  test('renderStepBriefing: 렌더는 position이 null인지만 본다', () => {
+    const b = { ...브리핑('build'), position: null }
+    assert.equal(renderStepBriefing(b).split('\n')[0], '단계  build   (change · Git 단계)')
+  })
+
+  // U15 (기존 「끼운 단계의 안내는 …」의 단언은 번호를 넣은 모양으로 고쳤다)
+  test('renderStepBriefing: 끼운 단계의 첫 줄은 번호와 「팩이 끼운 단계」를 함께 보인다', () => {
+    const profiles = pack([insertion()])
+    assert.equal(
+      renderStepBriefing(브리핑('accessibility', profiles)).split('\n')[0],
+      '단계  accessibility   (change 2/3 · 팩이 끼운 단계 — documentation 앞)',
+    )
+    const after = pack([insertion({ mode: 'after' })])
+    assert.equal(
+      renderStepBriefing(브리핑('accessibility', after)).split('\n')[0],
+      '단계  accessibility   (change 3/3 · 팩이 끼운 단계 — documentation 뒤)',
+    )
+    const parallel = pack([insertion({ mode: 'parallel-with' })])
+    assert.equal(
+      renderStepBriefing(브리핑('accessibility', parallel)).split('\n')[0],
+      '단계  accessibility   (change 3/3 · 팩이 끼운 단계 — documentation 와 함께)',
+    )
+  })
+
+  // U16
+  test('renderStepBriefing: position이 null인 끼운 단계 객체도 던지지 않고 번호 없이 낸다', () => {
+    const b = { ...브리핑('accessibility', pack([insertion()])), position: null }
+    let text
+    assert.doesNotThrow(() => { text = renderStepBriefing(b) })
+    assert.equal(text.split('\n')[0], '단계  accessibility   (change · 팩이 끼운 단계 — documentation 앞)')
   })
 }
 

@@ -146,3 +146,36 @@ test('I4: 기록 명령이 워크플로 파일의 단계에 적으면 팩이 끼
     assert.doesNotMatch(r.stdout, /팩이 끼운 단계다/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+// 안내의 머리줄 숫자는 Git 단계를 빼고 팩이 끼운 단계를 넣어 센다.
+// 실제 팩 목록 → 프로파일 읽기 → 안내 조립 → CLI 첫 줄을 거친다.
+function headline(packs, flow, stepId) {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-step-count-'))
+  try {
+    mkdirSync(join(dir, '.agent-harness'))
+    const profile = join(dir, '.agent-harness/profile.yaml')
+    writeFileSync(profile, `id: demo\nkind: repository\npacks: [${packs}]\n`)
+    const r = spawnSync(process.execPath,
+      ['tooling/briefing/cli.mjs', flow, stepId, '--profile', profile],
+      { cwd: root, encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    return r.stdout.split('\n')[0]
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+}
+
+test('I5: 화면 팩을 고르면 documentation의 머리줄이 끼운 단계를 센 24개 중 22번째다', () => {
+  assert.equal(headline('ui', 'change', 'documentation'), '단계  documentation   (change 22/24)')
+})
+
+test('I6: 화면 팩이 끼운 accessibility의 머리줄이 자기 번호와 끼운 자리를 보여 준다', () => {
+  assert.equal(headline('ui', 'change', 'accessibility'),
+    '단계  accessibility   (change 21/24 · 팩이 끼운 단계 — documentation 앞)')
+})
+
+test('I7: Git 단계의 머리줄은 번호 없이 Git 단계라고 적는다', () => {
+  assert.equal(headline('ui', 'change', 'commit'), '단계  commit   (change · Git 단계)')
+})
+
+test('I8: 팩이 없으면 끼운 단계가 개수에 들지 않는다', () => {
+  assert.equal(headline('', 'change', 'documentation'), '단계  documentation   (change 21/23)')
+})
