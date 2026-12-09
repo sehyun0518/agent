@@ -4419,6 +4419,81 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
     assert.equal(own.commands['test.ui'], undefined)
   })
 }
+// ---------------------------------------------------------------- 역할의 반환 (ADR-0047)
+// 역할을 나눠 불러도 부른 쪽 컨텍스트는 줄지 않았다. 스무 개의 반환이 전부 쌓였고,
+// 역할 문서는 무엇을 넣지 않는지 말하지 않았다. 새 역할을 추가하면서 이 절을 빠뜨리면
+// 그 역할의 반환만 다시 길어진다.
+test('모든 역할 문서에 반환 규칙이 있다', async () => {
+  const { readFileSync, readdirSync, existsSync } = await import('node:fs')
+  const root = new URL('../../capabilities/', import.meta.url)
+  // 사용자와 대화하는 역할이고 반환하는 스펙 문서가 산출 전체다 (ADR-0047 결정 2).
+  const exempt = new Set(['requirements/agents/discussion.md'])
+  const missing = []
+  let seen = 0
+  for (const capability of readdirSync(root)) {
+    const dir = new URL(`${capability}/agents/`, root)
+    if (!existsSync(dir)) continue
+    for (const name of readdirSync(dir).filter((n) => n.endsWith('.md'))) {
+      const key = `${capability}/agents/${name}`
+      if (exempt.has(key)) continue
+      seen += 1
+      const text = readFileSync(new URL(name, dir), 'utf8')
+      if (!/^## 반환 — .*\(ADR-0047\)\r?$/m.test(text) || !text.includes('넣지 않는 것:')) missing.push(key)
+    }
+  }
+  assert.ok(seen >= 7, `역할 문서를 ${seen}개만 찾았다`)
+  assert.deepEqual(missing, [])
+})
+// ---------------------------------------------------------------- 추론 확인 (ADR-0048)
+// 완결성 검사는 89번 통과하고 한 번도 실패하지 않았다. 미확인 추론을 비고에 적으면
+// 통과하는 절이 있었다. 그 절이 돌아오거나, 미확인을 뜻하는 값이 생기면 문이 다시 열린다.
+{
+  const { readFileSync } = await import('node:fs')
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+
+  test('미확인 추론을 뜻하는 status가 없다', () => {
+    const { evidence } = JSON.parse(read('packages/manifest-contracts/vocabulary.json'))
+    assert.deepEqual(evidence['inference-confirmation'].statuses, ['none', 'confirmed'])
+  })
+
+  test('요구사항 단계는 추론 확인 증거 없이 끝나지 않는다', () => {
+    const capability = parseYaml(read('capabilities/requirements/capability.yaml'))
+    assert.ok(capability.completion.requiresEvidence.includes('inference-confirmation'))
+    assert.ok(capability.evidence.some((e) => e.kind === 'inference-confirmation' && e.required))
+  })
+
+  test('change · bugfix의 specification은 추론 확인을 전이 조건으로 본다', () => {
+    for (const name of ['change', 'bugfix']) {
+      const step = parseYaml(read(`workflows/${name}.yaml`)).steps.find((s) => s.id === 'specification')
+      assert.equal(step.expect, undefined, `${name}: expect만으로는 추론 확인을 못 본다`)
+      const statuses = []
+      for (const { conditions } of step.expectAnyOf) {
+        assert.ok(
+          conditions.some((c) => c.evidence === 'completeness-check' && c.status === 'passed'),
+          `${name}: 완결성 검사를 보지 않는 분기가 있다`,
+        )
+        const confirmation = conditions.find((c) => c.evidence === 'inference-confirmation')
+        assert.ok(confirmation, `${name}: 추론 확인을 보지 않는 분기가 있다`)
+        assert.equal(confirmation.from, 'requirements')
+        statuses.push(confirmation.status)
+      }
+      assert.deepEqual(statuses.sort(), ['confirmed', 'none'])
+    }
+  })
+
+  // 단일 출처와 그것을 요약하는 문서가 갈라져 있었다. 실행은 문구를 따랐다.
+  test('비고에 적으면 통과한다는 절이 어디에도 없다', () => {
+    for (const path of [
+      'packages/boundary-contracts/requirements-spec/SKILL.md',
+      'capabilities/requirements/hooks/completeness-gate.md',
+      'capabilities/requirements/agents/discussion.md',
+    ]) {
+      const text = read(path)
+      assert.doesNotMatch(text, /확인을 받았거나/, path)
+      assert.doesNotMatch(text, /확인됐거나/, path)
+    }
+  })
+}
 // ---------------------------------------------------------------- 계약을 두는 곳 (ADR-0046)
 // 계약 123개가 무시되는 실행 폴더에 쌓였다. 역할 문서의 "기존 폴더 구조에 맞춘다"가
 // 그렇게 풀렸다. 자리를 선언하게 하고, 커밋되지 않는 자리는 선언에서 막는다.
