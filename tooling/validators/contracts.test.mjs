@@ -4404,7 +4404,9 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
   test('자기 프로파일의 명령이 가리키는 테스트 파일이 있다', () => {
     for (const layer of ['unit', 'integration', 'e2e']) {
       const command = own.commands[`test.${layer}`].command
-      const file = command.split(' ').pop()
+      // 마지막 인자가 아니라 테스트 파일을 찾는다. 뒤에 옵션이 붙어도 본다 (#149 리뷰).
+      const file = command.split(' ').find((arg) => arg.endsWith('.mjs'))
+      assert.ok(file, command)
       assert.ok(exFs.existsSync(new URL(`../../${file}`, import.meta.url)), command)
     }
   })
