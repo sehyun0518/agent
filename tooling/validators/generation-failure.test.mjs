@@ -50,3 +50,30 @@ test('소비 저장소 MCP 오류는 설정·역할·고아·매니페스트를 
     }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+// 끼운 단계 안내는 팩이 끼운다고 적는다. 프로파일 파일은 없다 (ADR-0059).
+test('소비 저장소로 낸 흐름 명령이 끼운 단계를 팩의 것으로 알린다', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-insertion-notice-'))
+  const generate = () => spawnSync(process.execPath,
+    ['tooling/generators/generate.mjs', '--into', dir], { cwd: root, encoding: 'utf8' })
+  try {
+    mkdirSync(join(dir, '.agent-harness'))
+    const profile = join(dir, '.agent-harness/profile.yaml')
+    // 화면 팩이 접근성 점검 단계를 끼운다.
+    writeFileSync(profile, 'id: demo\nkind: repository\npacks: [ui]\n')
+    const first = generate()
+    assert.equal(first.status, 0, first.stderr)
+    for (const name of ['change', 'bugfix']) {
+      const text = readFileSync(join(dir, `.claude/commands/${name}.md`), 'utf8')
+      assert.match(text, /워크플로 파일에 없는 단계가 1개 더 있다/, name)
+      assert.match(text, /`accessibility`/, name)
+      assert.match(text, /삽입 지점은 팩이 소유하므로 그 파일에서 읽는다/, name)
+      assert.doesNotMatch(text, /삽입 지점은 프로파일이|도메인 단계가/, name)
+    }
+    // 팩을 고르지 않으면 끼운 단계도 안내도 없다.
+    writeFileSync(profile, 'id: demo\nkind: repository\npacks: []\n')
+    const second = generate()
+    assert.equal(second.status, 0, second.stderr)
+    assert.doesNotMatch(readFileSync(join(dir, '.claude/commands/change.md'), 'utf8'), /워크플로 파일에 없는 단계/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

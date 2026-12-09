@@ -30,6 +30,7 @@ import {
   findUnmanagedFiles,
 } from './consumer-mirror.mjs'
 import {
+  renderInsertionNotice,
   commandsFromCapabilities,
   commandsFromProfile,
   commandsFromWorkflows,
@@ -354,33 +355,6 @@ function ownerLabel(agent) {
  * 수동 실행 대상의 진입점. 본문은 얇은 래퍼다 — 절차를 여기 요약하면 소스가 바뀔 때
  * 함께 안 바뀌어 조용히 틀린 문서가 된다(ADR-0006).
  */
-/**
- * 워크플로 파일에 없는 단계가 있다는 사실을 알린다.
- *
- * 삽입 지점은 프로파일이 소유하므로 여기에 옮겨 적지 않는다. 무엇이 붙는지와 어디를
- * 읽어야 하는지까지만 낸다 — 그것이 없으면 워크플로 파일을 충실히 따를수록 도메인
- * 단계가 조용히 빠진다 (#52).
- */
-function renderInsertions(insertions) {
-  if (!insertions || insertions.length === 0) return ''
-  const byProfile = new Map()
-  for (const { profile, id } of insertions) {
-    if (!byProfile.has(profile)) byProfile.set(profile, [])
-    byProfile.get(profile).push(id)
-  }
-  const lines = [...byProfile].map(
-    ([, ids]) =>
-      `- \`${CATALOG_LABEL}\`의 팩이 \`workflowExtensions\`로 끼운다 — ` +
-      ids.map((id) => `\`${id}\``).join(' · '),
-  )
-  return (
-    `**워크플로 파일에 없는 단계가 ${insertions.length}개 더 있다.**\n\n` +
-    `${lines.join('\n')}\n\n` +
-    `삽입 지점은 프로파일이 소유하므로 그 파일에서 읽는다. 워크플로 파일만 따르면\n` +
-    `도메인 단계가 통째로 빠지고, 아무것도 그것을 지적하지 않는다.\n\n`
-  )
-}
-
 const HARNESS_PATH = harnessPathFrom(INTO, ROOT, relative)
 
 function renderCommand(command) {
@@ -397,7 +371,7 @@ function renderCommand(command) {
       `건너뛰는 것이 아니라 계약 고정 단계의 \`test.<layer>.applicability\` 판정이\n` +
       `\`not-applicable\`일 때 넘어간다 (ADR-0038).\n\n` +
       `순서를 여기 옮겨 적지 않는다. 워크플로 파일이 단일 출처다.\n\n` +
-      renderInsertions(command.insertions) +
+      renderInsertionNotice(command.insertions, CATALOG_LABEL) +
       `**자동이 아닌 것.** 이 저장소에는 워크플로 실행 엔진도 증거 저장소도 없다\n` +
       `(ADR-0002). 단계 호출과 증거 기록은 사람 또는 메인 에이전트가 한다. 게이트가\n` +
       `증거를 본다고 돼 있으면 그 증거를 실제로 남겼는지 직접 확인해야 한다.\n\n` +
