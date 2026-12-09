@@ -93,10 +93,10 @@ export function passThroughOf(step, anyOfMatches) {
   for (const group of anyOfMatches) {
     if (!Array.isArray(group) || group.length === 0 || !group.every((m) => m?.found)) continue
     for (const { expectation } of group) {
-      if (expectation?.evidence === `test.${layer}.applicability` && expectation.status === 'not-applicable') {
+      if (expectation?.evidence === `test.${layer}.applicability` && expectation?.status === 'not-applicable') {
         return { reason: 'not-applicable', layer }
       }
-      if (expectation?.evidence === `test.${layer}.red-proof` && expectation.status === 'moot') reason = 'moot'
+      if (expectation?.evidence === `test.${layer}.red-proof` && expectation?.status === 'moot') reason = 'moot'
     }
   }
   return reason ? { reason, layer } : null
