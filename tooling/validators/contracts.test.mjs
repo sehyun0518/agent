@@ -2190,7 +2190,7 @@ test('렌더가 선언에 없는 것을 지어내지 않는다', () => {
   assert.doesNotMatch(text, /요구 토큰/)
   assert.doesNotMatch(text, /^팩이 끼운 단계$/m)
   assert.doesNotMatch(text, /프로파일 삽입/)
-  assert.match(text, /자동 아님/)
+  assert.match(text, /하네스가 단계를 스스로 부르지 않는다/)
 })
 
 // 계약 C1: 앵커 단계의 안내가 끼운 단계를 「팩이 끼운 단계」 제목 아래 보여 준다.
@@ -5214,4 +5214,78 @@ test('도구 없는 역할의 단계는 원본 파일을 누가 쓰는지 안내
   // 도구가 있거나 선언하지 않았으면 말하지 않는다.
   assert.doesNotMatch(brief(['Read', 'Write']), /도구가 없다/)
   assert.doesNotMatch(brief(undefined), /도구가 없다/)
+})
+
+// ---------------------------------------------------------------- 승인 요구를 일찍 알린다 (ADR-0066)
+// e2e를 해당 없음으로 판정한 흐름이 스무 단계를 지나 판정에 가서야 승인 기록이 없다고
+// 멈췄다. 그 요구는 게이트 본문에만 있었다.
+const { approvalOf, APPROVAL_LAYERS } = await import('../briefing/step.mjs')
+
+test('통합 · E2E의 해당 없음에는 승인이 필요하고, 있는지 없는지를 가린다', () => {
+  assert.deepEqual(APPROVAL_LAYERS, ['integration', 'e2e'])
+  const na = (layer) => ({ reason: 'not-applicable', layer })
+  assert.equal(approvalOf(na('e2e'), []), 'missing')
+  assert.equal(approvalOf(na('integration'), [{ kind: 'approval-record', status: 'granted' }]), 'granted')
+  // 마지막 기록을 본다. 거절로 바뀌었으면 없는 것이다.
+  assert.equal(
+    approvalOf(na('e2e'), [{ kind: 'approval-record', status: 'granted' }, { kind: 'approval-record', status: 'refused' }]),
+    'missing',
+  )
+  // 화면 계층과 「처음부터 통과」는 승인 대상이 아니다.
+  assert.equal(approvalOf(na('ui'), []), null)
+  assert.equal(approvalOf({ reason: 'moot', layer: 'e2e' }, []), null)
+  assert.equal(approvalOf(null, []), null)
+})
+
+test('넘어가는 단계의 안내가 승인이 없으면 없다고, 있으면 있다고 말한다', () => {
+  const wf = {
+    id: 'change',
+    steps: [{
+      id: 'e2e-design',
+      capability: 'test-design',
+      expectAnyOf: [{ conditions: [{ evidence: 'test.e2e.applicability', status: 'not-applicable', from: 'specification' }] }],
+    }],
+  }
+  const na = { kind: 'test.e2e.applicability', status: 'not-applicable', step: 'specification' }
+  const brief = (evidence) => renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'e2e-design', capabilities: new Map(), evidence }))
+  const missing = brief([na])
+  assert.match(missing, /⚠ 사람의 승인 기록이 없다/)
+  assert.match(missing, /npm run record -- change specification approval-record granted/)
+  const granted = brief([na, { kind: 'approval-record', status: 'granted', step: 'specification' }])
+  assert.match(granted, /✓ 사람의 승인 기록이 있다/)
+  assert.doesNotMatch(granted, /승인 기록이 없다/)
+})
+
+test('뒤 단계가 전이 조건으로 보는 증거는 선택이어도 그렇다고 표시한다', () => {
+  const caps = new Map([['test-execution', {
+    evidence: [
+      { kind: 'test.unit.result', required: true, artifactRequired: true },
+      { kind: 'test.unit.red-proof', required: false, artifactRequired: true },
+    ],
+  }]])
+  const wf = {
+    id: 'change',
+    steps: [
+      { id: 'unit-red', capability: 'test-execution' },
+      { id: 'logic', capability: 'implementation', expect: [{ evidence: 'test.unit.red-proof', status: 'confirmed', from: 'unit-red' }] },
+      { id: 'other', capability: 'x', expectAnyOf: [{ conditions: [{ evidence: 'test.unit.red-proof', status: 'moot', from: 'unit-red' }] }] },
+    ],
+  }
+  const text = renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'unit-red', capabilities: caps }))
+  assert.match(text, /test\.unit\.red-proof\s+선택 · artifact 필수 · logic · other 단계가 본다/)
+  assert.match(text, /test\.unit\.result\s+필수 · artifact 필수$/m)
+  // 뒤 단계의 선언이 깨져 있어도 던지지 않는다.
+  const broken = { id: 'change', steps: [wf.steps[0], null, { id: 'a', expect: 'x', expectAnyOf: { conditions: 1 } }, { id: 'b', expectAnyOf: [{ conditions: 'y' }, null] }] }
+  assert.doesNotThrow(() => buildStepBriefing({ workflow: broken, stepId: 'unit-red', capabilities: caps }))
+  // 원본이 전부 필수면 선택처럼 적지 않는다. 흐름과 프로파일 인자도 낸다.
+  assert.match(text, /--summary "<한 줄>" --artifact <경로> \[--profile <경로>\] \[--run <runId>\]/)
+})
+
+test('계약 고정 단계가 승인 기록을 남길 수 있다고 선언하고, 게이트가 그것을 본다고 적는다', async () => {
+  const { readFileSync } = await import('node:fs')
+  const doc = parseYaml(readFileSync(new URL('../../capabilities/specification/capability.yaml', import.meta.url), 'utf8'))
+  const approval = doc.evidence.find((e) => e.kind === 'approval-record')
+  assert.deepEqual(approval, { kind: 'approval-record', required: false, artifactRequired: true })
+  const gate = parseGateHeader(readFileSync(new URL('../../workflows/gates/require-test-evidence.md', import.meta.url), 'utf8'))
+  assert.ok(gate.consumes.includes('approval-record'))
 })

@@ -88,6 +88,14 @@
    `required`입니다. 내부 구현만 바뀌고 외부에서 관찰되는 계약이 그대로면
    `not-applicable`일 수 있습니다.
 
+   **테스트 계층의 해당 여부도 여기서 판정합니다** (ADR-0038). `test.ui.applicability` ·
+   `test.integration.applicability` · `test.e2e.applicability`를 각각 `applicable` 또는
+   `not-applicable`로 남기고 사유를 적습니다.
+
+   **통합 · E2E를 해당 없음으로 판정하면 사람의 승인이 있어야 판정 단계를 통과합니다**
+   (ADR-0066). 승인을 지어내지 않습니다. 반환의 「정할 것」에 어느 계층의 승인이 필요한지
+   올리고, 부른 쪽이 사람에게 받아 `approval-record: granted`로 적습니다.
+
 5. 계약 고정 요약 — 최종 메시지로 오케스트레이터에 반환
    - 작성한 파일 경로 목록
    - 핵심 인터페이스 이름과 한 줄 설명

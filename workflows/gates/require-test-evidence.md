@@ -6,7 +6,7 @@
 - 소비 증거: `test.unit.result` · `test.ui.result` · `test.integration.result` · `test.e2e.result` ·
   `test.integration.manual-result` · `test.e2e.manual-result` · `test.e2e.human-check` ·
   `test.final.result` ·
-  `test.<layer>.applicability`
+  `test.<layer>.applicability` · `approval-record`
 
 ## 검사
 
@@ -14,14 +14,16 @@
 |---|---|
 | unit | `test.unit.result`가 존재한다. 생략 불가 |
 | ui | `test.ui.result`가 있거나, 계약 고정 단계가 `test.ui.applicability`를 `not-applicable`로 판정함 |
-| integration | `test.integration.result` 또는 `test.integration.manual-result`가 있거나, 계약 고정 단계가 `test.integration.applicability`를 `not-applicable`로 판정함 |
-| e2e | `test.e2e.result` 또는 `test.e2e.manual-result`가 있거나, 계약 고정 단계가 `test.e2e.applicability`를 `not-applicable`로 판정함 |
+| integration | `test.integration.result` 또는 `test.integration.manual-result`가 있거나, 계약 고정 단계가 `test.integration.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있음** |
+| e2e | `test.e2e.result` 또는 `test.e2e.manual-result`가 있거나, 계약 고정 단계가 `test.e2e.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있음** |
 
 증거가 없는데 **해당 없음 판정도 없으면** 차단한다. 판정은 계약 고정 단계가 내고 그
 사유를 담는다 — 실행 계층이 자기 일의 유무를 스스로 선언하지 않는다 (ADR-0038).
 
 `integration`·`e2e`의 `not-applicable`은 `approval-record: granted`와 함께 있어야 한다.
-계층 넷 중 둘을 통째로 건너뛰는 판정이라 비용이 크다 (ADR-0004).
+계층 넷 중 둘을 통째로 건너뛰는 판정이라 비용이 크다 (ADR-0004). 승인은 사람만 준다 —
+역할이 지어내지 않는다. 계약 고정 단계에 `npm run record -- <흐름> specification
+approval-record granted`로 적고, 그 계층의 단계 안내가 있는지 없는지를 말한다 (ADR-0066).
 
 **이 요구는 규약이지 장치가 아니다.** 전에는 `skippable.approvalRequired`가 선언에
 있었지만 그것도 어휘에 `approval-record`가 있는지만 봤을 뿐 실제 승인을 강제하지
