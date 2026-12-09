@@ -54,7 +54,7 @@ export function findLayerStepsWithoutEscape(steps) {
 /**
  * 앞 계층이 해당 없음일 때 들어갈 수 없는 계층 단계.
  *
- * 계층의 첫 단계는 앞 계층의 결과(`test.<앞>.result`)를 전이 근거로 갖는다. 앞 계층이
+ * 계층의 첫 단계는 앞 계층의 결과(`test.<앞>.result` · `test.<앞>.manual-result`)를 전이 근거로 갖는다. 앞 계층이
  * 해당 없음이면 그 결과가 영영 없으므로, 같은 단계에 `test.<앞>.applicability =
  * not-applicable` 묶음이 있어야 한다. 없으면 **화면은 없고 통합은 있는 변경**에서 흐름이
  * 통합 설계 앞에서 막힌다 — 첫 실제 실행이 거기서 섰다 (ADR-0060).
@@ -75,7 +75,8 @@ export function findLayerEntriesBlockedByPreviousLayer(steps) {
     const previous = new Set()
     for (const conditions of groups) {
       for (const c of conditions) {
-        const match = /^test\.([a-z0-9]+)\.result$/.exec(c?.evidence ?? '')
+        // 수동 검증 결과(`manual-result`, ADR-0013)만 기다려도 같은 자리에서 선다 (#144 리뷰).
+        const match = /^test\.([a-z0-9]+)\.(?:manual-)?result$/.exec(c?.evidence ?? '')
         if (match && match[1] !== layer && JUDGED_LAYERS.includes(match[1])) previous.add(match[1])
       }
     }

@@ -4087,6 +4087,17 @@ test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual �
       [{ step: 'integration-design', layer: 'integration', previous: 'ui' }],
     )
   })
+  test('앞 계층의 수동 검증 결과만 기다려도 짚는다', () => {
+    const 수동 = { conditions: [{ evidence: 'test.integration.manual-result', status: 'passed', from: 'integration-green' }] }
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([{ id: 'e2e-design', expectAnyOf: [수동, 해당없음('e2e')] }]),
+      [{ step: 'e2e-design', layer: 'e2e', previous: 'integration' }],
+    )
+    assert.deepEqual(
+      findLayerEntriesBlockedByPreviousLayer([{ id: 'e2e-design', expectAnyOf: [수동, 해당없음('integration'), 해당없음('e2e')] }]),
+      [],
+    )
+  })
   test('앞 계층의 해당 없음 묶음이 있으면 통과한다', () => {
     assert.deepEqual(
       findLayerEntriesBlockedByPreviousLayer([
