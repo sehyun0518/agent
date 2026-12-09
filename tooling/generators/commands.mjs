@@ -66,18 +66,18 @@ export function commandsFromProfile(profile) {
 }
 
 /**
- * 프로파일이 이 워크플로에 끼우는 단계.
+ * 고른 팩이 이 워크플로에 끼우는 단계.
  *
- * 순서의 단일 출처는 워크플로이고 삽입 지점은 프로파일이 소유한다
- * (`profile.schema.json`). 그 분리는 의도된 설계인데, 대가로 워크플로 파일만 읽는
- * 실행자에게 도메인 단계의 **존재 자체**가 전달되지 않았다. 실제로 `design`과
+ * 순서의 단일 출처는 워크플로이고 삽입 지점은 팩이 소유한다
+ * (`packs.schema.json`). 그 분리는 의도된 설계인데, 대가로 워크플로 파일만 읽는
+ * 실행자에게 끼운 단계의 **존재 자체**가 전달되지 않았다. 실제로 `design`과
  * `state-data`를 빠뜨린 실행이 있었다 (#52).
  *
  * 여기서 순서를 계산하지 않는다. 무엇이 이 흐름에 붙는지만 낸다 — 어디에 붙는지는
- * 프로파일이 계속 소유한다.
+ * 팩이 계속 소유한다.
  *
  * `workflow: "*"` 삽입이라도 앵커 capability가 그 흐름에 없으면 붙지 않는다.
- * 프로파일이 note에 적어 둔 동작이다 — "review 전용 흐름에는 계약 고정 단계가
+ * 팩이 note에 적어 둔 동작이다 — "review 전용 흐름에는 계약 고정 단계가
  * 없으므로 이 삽입은 건너뛰어진다".
  *
  * @returns {Array<{profile: string, id: string, runner: string}>}
@@ -321,4 +321,30 @@ export function backTo(harnessPath) {
   const parts = harnessPath.split('/').filter((p) => p !== '' && p !== '.')
   if (parts.some((p) => p === '..')) return '<소비저장소 절대경로>'
   return parts.map(() => '..').join('/')
+}
+
+/**
+ * 워크플로 파일에 없는 단계가 있다는 사실을 알린다.
+ *
+ * 삽입 지점은 팩이 소유하므로 여기에 옮겨 적지 않는다. 무엇이 붙는지와 어디를 읽어야
+ * 하는지까지만 낸다 — 그것이 없으면 워크플로 파일을 충실히 따를수록 팩이 끼운 단계가
+ * 조용히 빠진다 (#52).
+ *
+ * @param {Array<{profile: string, id: string}>} insertions
+ * @param {string} catalogLabel 팩 목록의 경로
+ * @returns {string}
+ */
+export function renderInsertionNotice(insertions, catalogLabel) {
+  // 모양이 틀린 원소는 세지 않는다 — 죽거나 `undefined`를 찍지 않는다 (#145 리뷰).
+  const known = (Array.isArray(insertions) ? insertions : [])
+    .map((insertion) => insertion?.id)
+    .filter((id) => typeof id === 'string' && id.length > 0)
+  if (known.length === 0) return ''
+  const ids = known.map((id) => `\`${id}\``).join(' · ')
+  return (
+    `**워크플로 파일에 없는 단계가 ${known.length}개 더 있다.**\n\n` +
+    `- \`${catalogLabel}\`의 팩이 \`workflowExtensions\`로 끼운다 — ${ids}\n\n` +
+    `삽입 지점은 팩이 소유하므로 그 파일에서 읽는다. 워크플로 파일만 따르면\n` +
+    `팩이 끼운 단계가 통째로 빠지고, 아무것도 그것을 지적하지 않는다.\n\n`
+  )
 }

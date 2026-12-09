@@ -14,7 +14,7 @@ import { findForeignNamespaceTokens, insertTokens } from './profile-namespace.mj
 import { findUndeclaredNestedRepos, submodulePathsFrom } from './nested-repo.mjs'
 import { findWidenedHosts, findUnfilledAllowlist } from './network-scope.mjs'
 import { adrNumbers, findAdrIndexDrift } from './adr-index.mjs'
-import { harnessPathFrom, toolScript, backTo } from '../generators/commands.mjs'
+import { harnessPathFrom, toolScript, backTo, renderInsertionNotice } from '../generators/commands.mjs'
 import { shellArg } from '../shell.mjs'
 import {
   CONVENTION_KEYS,
@@ -545,9 +545,9 @@ test('evidence가 없어도 터지지 않는다', () => {
   assert.deepEqual(findEvidenceWithoutArtifact(undefined), [])
 })
 
-// ---------------------------------------------------------------- 프로파일 삽입
-// 순서의 단일 출처는 워크플로이고 삽입 지점은 프로파일이 소유한다. 그 분리 때문에
-// 워크플로 파일만 읽는 실행자에게 도메인 단계의 존재가 전달되지 않았다 (#52).
+// ---------------------------------------------------------------- 팩이 끼운 단계
+// 순서의 단일 출처는 워크플로이고 삽입 지점은 팩이 소유한다. 그 분리 때문에
+// 워크플로 파일만 읽는 실행자에게 끼운 단계의 존재가 전달되지 않았다 (#52).
 
 const 프로파일 = [
   {
@@ -4153,3 +4153,29 @@ test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual �
     }
   })
 }
+// ---------------------------------------------------------------- 끼운 단계 안내
+// 흐름 명령이 워크플로 파일에 없는 단계를 알린다. 그 단계는 팩이 끼운다 (ADR-0059).
+test('끼운 단계가 없으면 안내를 내지 않는다', () => {
+  for (const none of [[], undefined, null]) assert.equal(renderInsertionNotice(none, 'packs/packs.yaml'), '')
+})
+test('모양이 틀린 원소는 세지 않고 죽지 않는다', () => {
+  assert.equal(renderInsertionNotice([null, {}, { id: '' }, { id: 3 }], 'packs/packs.yaml'), '')
+  const text = renderInsertionNotice([null, { profile: 'frontend', id: 'accessibility' }, {}], 'packs/packs.yaml')
+  assert.ok(text.startsWith('**워크플로 파일에 없는 단계가 1개 더 있다.**'))
+  assert.doesNotMatch(text, /undefined/)
+})
+test('끼운 단계의 개수 · 팩 목록 경로 · id를 입력 순서대로 적는다', () => {
+  const text = renderInsertionNotice(
+    [{ profile: 'frontend', id: 'accessibility' }, { profile: 'frontend', id: 'visual' }],
+    'packs/packs.yaml',
+  )
+  assert.ok(text.startsWith('**워크플로 파일에 없는 단계가 2개 더 있다.**\n\n'))
+  assert.ok(text.includes('- `packs/packs.yaml`의 팩이 `workflowExtensions`로 끼운다 — `accessibility` · `visual`\n\n'))
+  assert.ok(text.endsWith('\n\n'))
+})
+test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도메인이라는 말을 쓰지 않는다', () => {
+  const text = renderInsertionNotice([{ profile: 'frontend', id: 'accessibility' }], 'packs/packs.yaml')
+  assert.match(text, /삽입 지점은 팩이 소유하므로 그 파일에서 읽는다/)
+  assert.match(text, /팩이 끼운 단계가 통째로 빠지고/)
+  assert.doesNotMatch(text, /프로파일|도메인/)
+})
