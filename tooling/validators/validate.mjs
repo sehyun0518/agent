@@ -1335,7 +1335,7 @@ const GATE_HEADERS = walk(join(ROOT, 'workflows', 'gates'), (p) => p.endsWith('.
   relative(join(ROOT, 'workflows', 'gates'), p).replace(/\.md$/, ''),
   parseGateHeader(readFileSync(p, 'utf8')),
 ])
-for (const { gate, name } of findUnknownGateEvidence(GATE_HEADERS, readJson(join(ROOT, 'packages', 'manifest-contracts', 'vocabulary.json')).evidence)) {
+for (const { gate, name } of findUnknownGateEvidence(GATE_HEADERS, vocabulary.evidence)) {
   fail(
     join(ROOT, 'workflows', 'gates', `${gate}.md`),
     `소비 증거 '${name}'은 어휘에 없는 증거다. 산출물 토큰이 아니라 단계가 남기는 증거의 이름을 적는다.`,
