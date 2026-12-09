@@ -299,7 +299,9 @@ export function renderStepBriefing(b) {
     const where = { before: '앞', after: '뒤', 'parallel-with': '와 함께' }[b.inserted.mode] ?? b.inserted.mode ?? '?'
     out.push(`단계  ${b.step}   (${b.workflow} · 팩이 끼운 단계 — ${b.inserted.anchor} ${where})`)
     out.push(`실행자  ${b.inserted.runner ?? '?'}   (팩 목록 ${b.inserted.by})`)
-    if (b.inserted.note) out.push(bullet([b.inserted.note.trim().split('\n')[0]]))
+    // 공백뿐인 메모는 빈 줄로 찍힌다 (#146 리뷰).
+    const note = b.inserted.note?.trim().split('\n')[0]
+    if (note) out.push(bullet([note]))
   } else {
     out.push(`단계  ${b.step}   (${b.workflow} ${b.position.index}/${b.position.total})`)
   }

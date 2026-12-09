@@ -4255,6 +4255,10 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
     assert.match(text, /먼저 있어야 하는 것 {2}\(documentation 단계와 같다\)/)
     assert.match(text, /npm run record -- change accessibility <kind> <status>/)
     assert.match(renderStepBriefing(안내('after')), /documentation 뒤\)/)
+    // 공백뿐인 메모는 줄을 만들지 않는다.
+    const blank = 안내('before')
+    blank.inserted.note = '   '
+    assert.match(renderStepBriefing(blank), /팩 목록 frontend\)\n\n먼저 있어야 하는 것/)
   })
   test('워크플로에도 팩에도 없는 단계는 안내가 없다', () => {
     assert.equal(buildStepBriefing({ workflow: 흐름, stepId: 'nope', capabilities: new Map(), profiles: 끼움('before') }), null)
