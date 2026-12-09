@@ -2,7 +2,7 @@
 //
 // 지금은 파일 다섯을 열어야 한다 — 워크플로(단계), capability(변형·증거·완료 조건),
 // 게이트(무엇을 보는지), 프로파일(삽입 단계), 어휘(토큰이 무슨 뜻인지). `change`는
-// 단계가 28개다.
+// 단계가 29개다.
 //
 // **실행하지 않는다.** 선언을 읽어 사람이 볼 것을 인쇄할 뿐이고, 단계를 부르지도
 // 증거를 남기지도 상태를 바꾸지도 않는다. 그 자리는 `execution-state`이고 승격
@@ -449,11 +449,15 @@ function progressOrder(workflow, profiles) {
   const before = new Map()
   const after = new Map()
   const placed = new Set()
+  const own = new Set(steps.map((step) => step?.id))
   for (const profile of Array.isArray(profiles) ? profiles : []) {
     for (const extension of profile?.workflowExtensions ?? []) {
       if (!extensionApplies(extension, workflow?.id)) continue
       for (const insert of extension?.insert ?? []) {
         if (typeof insert?.id !== 'string' || !insert.id || placed.has(insert.id)) continue
+        // 흐름에 이미 있는 id면 세지 않는다. 그 id의 안내는 흐름의 단계를 고르므로, 여기서
+        // 세면 Git 단계가 번호를 받거나 흐름의 단계가 앞으로 당겨진다 (#159 리뷰).
+        if (own.has(insert.id)) continue
         const anchor = steps.find((step) => step && anchoredAt(step, insert))
         if (!anchor) continue
         placed.add(insert.id)

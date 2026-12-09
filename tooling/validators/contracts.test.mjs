@@ -5674,3 +5674,36 @@ test('흐름 밖에서 충족된 전제 토큰은 그렇다고 표시한다', ()
   assert.match(text, /requirements\.spec\s+\(흐름 밖에서 충족된 전제 — assumes\)/)
   assert.match(text, /^\s+other\.token$/m)
 })
+
+// 끼운 단계의 id가 흐름의 단계 id와 겹치면 흐름의 단계가 이긴다 (#159 리뷰).
+test('끼운 단계의 id가 흐름의 단계 id와 겹쳐도 Git 단계는 번호를 받지 않고 순서가 바뀌지 않는다', async () => {
+  const { stepPosition } = await import('../briefing/step.mjs')
+  const wf = {
+    id: 'w',
+    steps: [
+      { id: 'a', capability: 'x' },
+      { id: 'b', capability: 'x' },
+      { id: 'commit', capability: 'git-operations' },
+    ],
+  }
+  const profiles = [
+    {
+      workflowExtensions: [
+        {
+          workflow: 'w',
+          insert: [
+            { id: 'commit', mode: 'before', anchorCapability: 'x', anchorStep: 'a' },
+            { id: 'b', mode: 'before', anchorCapability: 'x', anchorStep: 'a' },
+            { id: 'extra', mode: 'after', anchorCapability: 'git-operations', anchorStep: 'commit' },
+          ],
+        },
+      ],
+    },
+  ]
+  const at = (id) => stepPosition(wf, id, profiles)
+  // 삽입이 실제로 걸리는 선언인지 먼저 본다 — 걸리지 않으면 아래 단언이 공허하다.
+  assert.deepEqual(at('extra'), { index: 3, total: 3 })
+  assert.equal(at('commit'), null)
+  assert.deepEqual(at('a'), { index: 1, total: 3 })
+  assert.deepEqual(at('b'), { index: 2, total: 3 })
+})
