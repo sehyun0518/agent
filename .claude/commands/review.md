@@ -2,7 +2,7 @@
 description: 이미 만들어진 변경을 판정만 한다. 구현하지 않으므로 red 게이트가 없다. 대신 **테스트 증거가 없으면 판정하지 않는다** — 없는 증거를 review가 대신 만들지 않는다.
 ---
 
-`workflows/review.yaml`를 읽고 그 순서대로 진행한다. 단계 7개다.
+`workflows/review.yaml`를 읽고 그 순서대로 진행한다. 단계 5개다. 수동인 Git 단계 2개는 순서에 들지 않는다.
 
 각 step의 `expect`·`expectAnyOf`가 전이 조건이고, `gate`가 가리키는
 `workflows/gates/*.md`가 무엇을 봐야 하는지 정한다. 계층은 전부 필수다 —

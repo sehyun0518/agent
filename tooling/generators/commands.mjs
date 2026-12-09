@@ -256,6 +256,9 @@ export function commandsFromWorkflows(workflows, profiles = []) {
     title: w.title ?? w.id,
     description: (w.description ?? '').trim(),
     stepCount: (w.steps ?? []).length,
+    // 수동이고 서로 연쇄하지 않아 진행 순서에 들지 않는 단계. 단계 안내의 번호는 이것을
+    // 뺀 개수로 센다 (ADR-0068) — 명령 본문이 다른 수를 말하면 어긋나 보인다.
+    gitStepCount: (w.steps ?? []).filter((step) => step?.capability === 'git-operations').length,
     insertions: insertionsForWorkflow(w, profiles),
   }))
 }
@@ -352,6 +355,9 @@ export function renderInsertionNotice(insertions, catalogLabel) {
     `**워크플로 파일에 없는 단계가 ${known.length}개 더 있다.**\n\n` +
     `- \`${catalogLabel}\`의 팩이 \`workflowExtensions\`로 끼운다 — ${ids}\n\n` +
     `삽입 지점은 팩이 소유하므로 그 파일에서 읽는다. 워크플로 파일만 따르면\n` +
-    `팩이 끼운 단계가 통째로 빠지고, 아무것도 그것을 지적하지 않는다.\n\n`
+    `팩이 끼운 단계가 통째로 빠지고, 아무것도 그것을 지적하지 않는다.\n\n` +
+    // 이 문서는 팩 목록에서 만든다. 팩을 켜지 않은 저장소에서도 같은 말이 나와, 없는
+    // 단계를 있다고 읽혔다 (ADR-0070).
+    `저장소가 그 팩을 켰을 때만 붙는다. 붙는지는 \`npm run step\`이 말한다.\n\n`
   )
 }

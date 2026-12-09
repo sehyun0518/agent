@@ -21,6 +21,9 @@
 사유를 담는다 — 실행 계층이 자기 일의 유무를 스스로 선언하지 않는다 (ADR-0038).
 
 `integration`·`e2e`의 `not-applicable`은 `approval-record: granted`와 함께 있어야 한다.
+**`ui`의 `not-applicable`에는 승인을 요구하지 않는다** (ADR-0070). 화면이 있는지는 저장소의
+성격이고 프로파일이 선언한다 — 변경마다 사람에게 되묻지 않는다. 통합 · E2E는 변경마다
+달라지는 판단이라 사람이 본다.
 계층 넷 중 둘을 통째로 건너뛰는 판정이라 비용이 크다 (ADR-0004). 승인은 사람만 준다 —
 역할이 지어내지 않는다. 계약 고정 단계에 `npm run record -- <흐름> specification
 approval-record granted`로 적고, 그 계층의 단계 안내가 있는지 없는지를 말한다 (ADR-0066).

@@ -365,7 +365,7 @@ function renderCommand(command) {
     const source = `workflows/${command.workflow}.yaml`
     return (
       `---\n${stringifyYaml(front, { lineWidth: 0 })}---\n\n` +
-      `\`${source}\`를 읽고 그 순서대로 진행한다. 단계 ${command.stepCount}개다.\n\n` +
+      `\`${source}\`를 읽고 그 순서대로 진행한다. ${stepCountLine(command)}\n\n` +
       `각 step의 \`expect\`·\`expectAnyOf\`가 전이 조건이고, \`gate\`가 가리키는\n` +
       `\`workflows/gates/*.md\`가 무엇을 봐야 하는지 정한다. 계층은 전부 필수다 —\n` +
       `건너뛰는 것이 아니라 계약 고정 단계의 \`test.<layer>.applicability\` 판정이\n` +
@@ -759,4 +759,14 @@ if (CHECK_ONLY) {
   if (written.length === 0 && orphans.length === 0) console.log('변경 없음.')
   for (const path of written) console.log(`  wrote   ${path}`)
   for (const path of orphans) console.log(`  removed ${path}`)
+}
+
+/**
+ * 명령 본문의 단계 수. 단계 안내의 번호와 같은 수를 말한다 — Git 단계를 뺀다 (ADR-0068 · ADR-0070).
+ */
+export function stepCountLine(command) {
+  const total = Number.isInteger(command?.stepCount) ? command.stepCount : 0
+  const git = Number.isInteger(command?.gitStepCount) ? command.gitStepCount : 0
+  if (git <= 0 || git > total) return `단계 ${total}개다.`
+  return `단계 ${total - git}개다. 수동인 Git 단계 ${git}개는 순서에 들지 않는다.`
 }
