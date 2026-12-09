@@ -4552,4 +4552,10 @@ test('브리핑은 계약을 쓰는 단계와 읽는 단계에 자리를 낸다'
   // 끝에 슬래시를 붙여 적어도 두 번 찍지 않는다.
   const trailing = [{ id: 'app', kind: 'repository', specification: { directory: 'docs/specs/' } }]
   assert.doesNotMatch(brief('spec', trailing), /specs\/\//)
+
+  // 검증을 거치지 않은 선언도 읽는다. 커밋되지 않는 자리는 권하지 않고 틀렸다고 말한다.
+  const bad = [{ id: 'app', kind: 'repository', specification: { directory: '.harness/specs' } }]
+  assert.match(brief('spec', bad), /정할 수 없다 — app의 specification\.directory "\.harness\/specs"는 쓸 수 없는 자리다 \(untracked-root\)/)
+  assert.doesNotMatch(brief('spec', bad), /커밋되는 자리다/)
+  assert.match(brief('impl', bad), /계약이 있는 곳\n\s+정할 수 없다/)
 })

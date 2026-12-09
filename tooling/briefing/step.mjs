@@ -13,7 +13,7 @@
 
 import { extensionApplies, anchoredAt } from '../generators/commands.mjs'
 import { matchExpectations } from './evidence.mjs'
-import { DEFAULT_SPECIFICATION_DIRECTORY } from '../validators/profile-specification.mjs'
+import { DEFAULT_SPECIFICATION_DIRECTORY, findSpecificationDirectoryProblem } from '../validators/profile-specification.mjs'
 
 /** `gate:`가 문자열일 수도 배열일 수도 있다. */
 const gateNames = (gate) => (Array.isArray(gate) ? gate : gate ? [gate] : [])
@@ -136,7 +136,11 @@ function specificationFor(capability, variant, profiles) {
     for (const profile of profiles ?? []) {
       if (profile?.kind !== kind) continue
       const directory = profile?.specification?.directory
-      if (typeof directory === 'string' && directory) return { directory, from: profile.id, writes }
+      if (typeof directory !== 'string' || !directory) continue
+      // 브리핑은 검증을 거치지 않은 선언도 읽는다. 커밋되지 않는 자리를 「커밋되는 자리」라고
+      // 권하면 안 된다 — 권하지 않고 무엇이 틀렸는지 말한다 (#130 리뷰).
+      const problem = findSpecificationDirectoryProblem(directory)
+      return { directory, from: profile.id, writes, ...(problem ? { problem } : {}) }
     }
   }
   return { directory: DEFAULT_SPECIFICATION_DIRECTORY, from: null, writes }
@@ -344,7 +348,15 @@ export function renderStepBriefing(b) {
   }
   if (b.trigger) out.push(`실행  ${b.trigger}${b.skippable ? ' · 생략 가능 (사유를 증거로)' : ''}`)
 
-  if (b.specification) {
+  if (b.specification?.problem) {
+    out.push('', b.specification.writes ? '계약을 둘 곳' : '계약이 있는 곳')
+    out.push(
+      bullet([
+        `정할 수 없다 — ${b.specification.from}의 specification.directory "${b.specification.directory}"는 쓸 수 없는 자리다 (${b.specification.problem}).`,
+        '프로파일을 저장소가 추적하는 상대 경로로 고친다. 그 전에는 계약을 쓰지 않는다 (ADR-0046).',
+      ]),
+    )
+  } else if (b.specification) {
     out.push('', b.specification.writes ? '계약을 둘 곳' : '계약이 있는 곳')
     out.push(
       bullet([
