@@ -2379,6 +2379,51 @@ test('다른 단계의 증거로 통과하지 않는다', () => {
   assert.equal(m.sameKind, true)
 })
 
+// 정정은 덧붙인다. 같은 단계의 같은 kind는 마지막 것만 본다 (ADR-0033).
+// 첫 실제 실행에서 「해당 없음」을 「해당」으로 정정했는데 두 묶음이 함께 성립한다고 나왔다.
+test('같은 단계의 나중 기록이 앞 기록을 바꾼다', () => {
+  const 판정 = (status, summary) => ({ kind: 'documentation-impact', status, step: 'specification', summary })
+  const records = [판정('not-applicable', '처음'), 판정('required', '정정')]
+  const [옛, 새] = matchExpectations(records, [
+    { evidence: 'documentation-impact', status: 'not-applicable', from: 'specification' },
+    { evidence: 'documentation-impact', status: 'required', from: 'specification' },
+  ])
+  assert.equal(옛.found, null)
+  assert.equal(옛.superseded.summary, '처음')
+  assert.equal(옛.sameKind, true)
+  assert.equal(새.found.summary, '정정')
+  assert.equal(새.superseded, null)
+})
+test('같은 status로 다시 적으면 마지막 것을 돌려준다', () => {
+  const [m] = matchExpectations([레코드({ summary: '처음' }), 레코드({ summary: '다시' })], [기대])
+  assert.equal(m.found.summary, '다시')
+})
+test('다른 단계의 기록은 서로를 바꾸지 않는다', () => {
+  // unit-red의 failed가 unit-green의 passed를, 그 반대도 밀어내지 않는다.
+  const records = [
+    { kind: 'test.unit.result', status: 'failed', step: 'unit-red' },
+    { kind: 'test.unit.result', status: 'passed', step: 'unit-green' },
+  ]
+  const [red, green, 아무] = matchExpectations(records, [
+    { evidence: 'test.unit.result', status: 'failed', from: 'unit-red' },
+    { evidence: 'test.unit.result', status: 'passed', from: 'unit-green' },
+    { evidence: 'test.unit.result', status: 'failed' },
+  ])
+  assert.ok(red.found)
+  assert.ok(green.found)
+  // from이 없으면 단계마다 마지막 것을 본다 — unit-red의 마지막은 failed다.
+  assert.equal(아무.found.step, 'unit-red')
+})
+test('from이 없어도 같은 단계 안에서는 나중 기록이 이긴다', () => {
+  const records = [
+    { kind: 'test.ui.applicability', status: 'not-applicable', step: 'specification' },
+    { kind: 'test.ui.applicability', status: 'applicable', step: 'specification' },
+  ]
+  const [m] = matchExpectations(records, [{ evidence: 'test.ui.applicability', status: 'not-applicable' }])
+  assert.equal(m.found, null)
+  assert.ok(m.superseded)
+})
+
 test('from이 없으면 단계를 보지 않는다', () => {
   const [m] = matchExpectations([레코드({ step: '아무거나' })],
     [{ evidence: 'test.unit.red-proof', status: 'confirmed' }])
