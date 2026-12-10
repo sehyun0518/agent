@@ -221,10 +221,10 @@ frontend:visual.snapshot-result    # 비주얼 스냅샷 증거
 evidence:
   - kind: test.unit.result          # §3 등록 토큰
     status: failed                  # 해당 kind의 허용 status 중 하나
-    summary: "3 failed, 12 passed"  # 사람이 읽는 한 줄
-    artifact: .harness/runs/{runId}/unit.json   # 원본 경로 (코어 증거는 필수)
     step: unit-red                  # 흐름의 어느 단계인가
     workflow: change                # 어느 흐름으로 돌리다 적었나 (기록 명령이 적는다)
+    summary: "3 failed, 12 passed"  # 사람이 읽는 한 줄
+    artifact: .harness/runs/{runId}/unit.json   # 원본 경로 (코어 증거는 필수)
     producedBy: test-execution#unit # <capability>[#<variant>]
 ```
 

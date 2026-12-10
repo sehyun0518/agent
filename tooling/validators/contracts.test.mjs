@@ -6157,6 +6157,12 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
     assert.equal(consumedLine(['a', 'b'], undefined), 'a · b')
     assert.equal(consumedLine(undefined, [{ kind: 'a' }]), '')
     assert.equal(consumedLine(['a', null, ''], [null, {}]), 'a')
+    // 승인은 선언에 있어도 이 단계가 만드는 것이 아니다 (#162 리뷰).
+    assert.equal(
+      consumedLine(['rollout-plan', 'approval-record'], [{ kind: 'approval-record' }, { kind: 'rollout-result' }]),
+      'rollout-plan · approval-record (사람이 준다)',
+    )
+    assert.equal(consumedLine(['approval-record'], undefined), 'approval-record (사람이 준다)')
 
     const wf = parseYaml(read('workflows/investigate.yaml'))
     const capability = parseYaml(read('capabilities/investigation/capability.yaml'))

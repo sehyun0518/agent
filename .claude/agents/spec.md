@@ -73,8 +73,9 @@ color: purple
    - `integration`: 함께 동작하는 컴포넌트·모듈과 검증할 경계
    - `e2e`: 사용자 시작점·행동·관찰 가능한 최종 결과
    - `layers`: `unit`, `ui`, `integration`, `e2e`별 `required` 또는
-     `not-applicable`과 구체적인 사유. 계획 문서의 표기입니다 — 증거로 남길 때 `required`는
-     `applicable`로 적습니다 (아래 해당 여부 판정)
+     `not-applicable`과 구체적인 사유. 계획 문서의 표기입니다 — 증거로 남기는 것은 `ui` ·
+     `integration` · `e2e` 셋이고 `required`는 `applicable`로 적습니다. `unit`은 해당 여부
+     증거가 없습니다 (아래 해당 여부 판정)
    - `targets`: 프로파일이 그 계층의 명령을 대상별(`commands.<key>.targets`)로 선언했으면,
      이 변경이 건드리는 대상을 계층마다 전부 적습니다. 실행 계층은 여기 적힌 대상만
      돌리고 스스로 고르지 않습니다 (ADR-0042)

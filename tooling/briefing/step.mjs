@@ -342,6 +342,9 @@ function specificationFor(capability, variant, profiles) {
 /**
  * 게이트가 소비하는 증거 한 줄. 이 단계가 스스로 남기는 것은 그렇다고 적는다.
  *
+ * 승인은 capability가 그 단계의 증거로 선언해도 사람이 단계 앞에서 준다. 「이 단계가
+ * 남긴다」고 적으면 역할이 만들어도 되는 것으로 읽힌다 (ADR-0066 · #162 리뷰).
+ *
  * 「먼저 있어야 하는 것」 아래에 이 단계가 지금 만들 증거가 그대로 나와, 시작 전에
  * 채울 수 없는 조건으로 읽혔다 (ADR-0071).
  *
@@ -352,7 +355,10 @@ export function consumedLine(consumes, leaves) {
   const own = new Set((Array.isArray(leaves) ? leaves : []).map((e) => e?.kind).filter(Boolean))
   return (Array.isArray(consumes) ? consumes : [])
     .filter((kind) => typeof kind === 'string' && kind !== '')
-    .map((kind) => (own.has(kind) ? `${kind} (이 단계가 남긴다)` : kind))
+    .map((kind) => {
+      if (kind === 'approval-record') return `${kind} (사람이 준다)`
+      return own.has(kind) ? `${kind} (이 단계가 남긴다)` : kind
+    })
     .join(' · ')
 }
 
