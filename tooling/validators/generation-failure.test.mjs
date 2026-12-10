@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { parse as parseYaml } from 'yaml'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 function snapshot(dir, prefix = '') {
@@ -229,5 +230,107 @@ test('I10: 소비 저장소가 받는 계약 고정 역할 문서에 통합 계�
     const approval = text.search(/통합 · E2E를\s+해당 없음으로\s+판정하면\s+사람의\s+승인이/)
     assert.notEqual(approval, -1, '승인 문단이 있어야 한다')
     assert.ok(text.search(head) < approval, '질문이 승인 문단 앞에 있어야 한다')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const WORK_FIRST_SENTENCE = '일을 받았는데 어느 흐름인지 정해지지 않았으면 먼저 이것을 부른다.'
+const WORK_LEAD = '**일을 받으면 먼저 흐름을 고른다.** 받은 일을 아래 표에 대어 흐름 하나를 고른다.'
+const WORK_RULES = [
+  '고른 흐름과 이유를 한 줄로 말하고 그 흐름의 명령(`/change` 등)으로 넘어간다. 매번 확인을 구하지 않는다.',
+  '둘 이상에 걸치거나 어느 것에도 맞지 않으면 고르지 않고 사용자에게 묻는다. 후보와 갈리는 점을 함께 말한다.',
+  '코드를 바꾸기 전에 사용자가 정해야 하는 것이 있으면 `decide`가 먼저다. 원인을 모르면 `investigate`가 먼저다.',
+  '`change-light`는 그 흐름의 설명에 적힌 시작 조건에 답한 뒤에만 고른다. 망설여지면 `change`다.',
+  '고른 뒤의 순서는 여기 옮겨 적지 않는다. 그 흐름의 명령과 워크플로 파일이 단일 출처다.',
+]
+const CODEX_NOTE = 'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 `workflows/<흐름 id>.yaml`을 읽고 그 순서대로 진행한다.'
+
+// 파일이 없으면 읽기 전에 단언으로 실패한다.
+function readGenerated(dir, rel) {
+  const path = join(dir, rel)
+  assert.ok(existsSync(path), `${rel}가 있어야 한다`)
+  return readFileSync(path, 'utf8')
+}
+
+// 머리(frontmatter) 뒤의 본문. 머리와 본문 사이 빈 줄은 뗀다.
+function workParts(text) {
+  const match = text.match(/^---\n([\s\S]*?)\n---\n\n([\s\S]*)$/)
+  assert.ok(match, 'work.md는 머리와 본문으로 되어 있어야 한다')
+  return { head: match[1], body: match[2] }
+}
+
+// 테스트가 워크플로 파일을 직접 읽어 만든 (id, when) 쌍.
+function declaredChoices() {
+  const dir = join(root, 'workflows')
+  return readdirSync(dir).filter((f) => f.endsWith('.yaml')).sort().map((f) => {
+    const doc = parseYaml(readFileSync(join(dir, f), 'utf8'))
+    return `${doc.id}\t${doc.when}`
+  })
+}
+
+test('I11: 낸 /work 명령의 설명 한 줄이 200자 안에서 마침표로 끝나고 첫 문장으로 시작한다', () => {
+  const { dir, r } = generateInto('harness-work-description-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const { head } = workParts(readGenerated(dir, '.claude/commands/work.md'))
+    const description = head.match(/^description: (.*)$/m)?.[1]
+    assert.ok(description, 'description 줄이 있어야 한다')
+    assert.ok(description.length <= 200, `200자 이하여야 한다: ${description.length}`)
+    assert.ok(description.endsWith('.'), '마침표로 끝나야 한다')
+    assert.ok(description.startsWith(WORK_FIRST_SENTENCE), description)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I11: 낸 /work 본문의 표가 워크플로 파일에서 직접 읽은 (id, when)과 집합도 개수도 같다', () => {
+  const { dir, r } = generateInto('harness-work-table-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const { body } = workParts(readGenerated(dir, '.claude/commands/work.md'))
+    const rows = [...body.matchAll(/^\| `([^`]+)` \| (.+) \|$/gm)].map((m) => `${m[1]}\t${m[2]}`)
+    const expected = declaredChoices()
+    assert.ok(expected.length > 0, '워크플로 선언이 있어야 한다')
+    assert.deepEqual(new Set(rows), new Set(expected))
+    assert.equal(rows.length, expected.length)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I11: 낸 /work 본문에 머리 문장과 규칙 다섯이 있고 흐름 순서의 글자는 없다', () => {
+  const { dir, r } = generateInto('harness-work-body-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const { body } = workParts(readGenerated(dir, '.claude/commands/work.md'))
+    assert.ok(body.startsWith(WORK_LEAD + '\n'), '머리 두 문장으로 시작해야 한다')
+    const lines = body.split('\n')
+    const rules = lines.filter((l) => l.startsWith('- '))
+    assert.deepEqual(rules, WORK_RULES.map((rule) => `- ${rule}`))
+    assert.ok(body.endsWith('\n') && !body.endsWith('\n\n'), '끝은 줄바꿈 하나다')
+    assert.doesNotMatch(body, /단계 |expect/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I12: 낸 .codex/AGENTS.md의 「흐름 고르기」 절이 단일 출처 앞에 있고 /work 본문과 Codex 한 줄을 품는다', () => {
+  const { dir, r } = generateInto('harness-codex-flow-entry-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const { body } = workParts(readGenerated(dir, '.claude/commands/work.md'))
+    const codex = readGenerated(dir, '.codex/AGENTS.md')
+    const sectionAt = codex.indexOf('## 흐름 고르기')
+    const sourceAt = codex.indexOf('## 단일 출처')
+    assert.notEqual(sectionAt, -1, '## 흐름 고르기 절이 있어야 한다')
+    assert.notEqual(sourceAt, -1, '## 단일 출처 절이 있어야 한다')
+    assert.ok(sectionAt < sourceAt, '흐름 고르기 절이 단일 출처 앞에 있어야 한다')
+    assert.ok(codex.includes(body), 'work.md 본문이 글자 그대로 들어 있어야 한다')
+    assert.ok(codex.indexOf(CODEX_NOTE) > codex.indexOf(body), 'Codex 한 줄이 본문 뒤에 있어야 한다')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I13: 낸 파일에 CLAUDE.md가 없고 생성 목록에 work.md가 있다', () => {
+  const { dir, r } = generateInto('harness-flow-entry-manifest-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const files = Object.keys(snapshot(dir))
+    assert.ok(files.length > 0, '낸 파일이 있어야 한다')
+    assert.deepEqual(files.filter((f) => f.split('/').pop() === 'CLAUDE.md'), [])
+    const manifest = JSON.parse(readGenerated(dir, '.agent-harness/generated.json'))
+    assert.ok(manifest.files.includes('.claude/commands/work.md'), '.claude/commands/work.md가 목록에 있어야 한다')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

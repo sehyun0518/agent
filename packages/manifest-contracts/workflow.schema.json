@@ -7,6 +7,7 @@
   "required": [
     "id",
     "title",
+    "when",
     "steps"
   ],
   "additionalProperties": false,
@@ -18,6 +19,12 @@
     "title": {
       "type": "string",
       "minLength": 1
+    },
+    "when": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\s|]([^\\r\\n|]*[^\\s|])?$",
+      "description": "언제 이 흐름을 고르나. 한 줄이다. 흐름 고르기 표(/work 명령 · Codex 진입 문서)의 단일 출처이고 docs/operations.md 1.1절 표의 「상황」 칸과 글자가 같다 (ADR-0074)."
     },
     "description": {
       "type": "string"

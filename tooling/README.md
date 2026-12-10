@@ -57,6 +57,11 @@ npm run check      # 검증 + 드리프트 검사 (CI가 도는 것)
 `.claude` · `.codex`를 만든다. 수동 실행 대상은 `.claude/commands/`에 슬래시 커맨드로도
 낸다. 무엇을 낼지는 `commands.mjs`가 계약에서 유도한다 — 중앙 목록을 두지 않는다.
 
+- **흐름 고르기는 워크플로 선언에서 나온다.** `flow-entry.mjs`가 `workflows/*.yaml`의
+  `when`에서 고르기 표와 규칙을 만들고, 생성기가 그것을 `/work` 명령과 Codex 진입
+  문서(`.codex/AGENTS.md`)의 「흐름 고르기」 절에 같은 글자로 낸다. `when`이 운영 문서
+  1.1절 표와 글자가 같은지는 `validators/flow-when.mjs`를 계약 테스트가 불러 대조한다 —
+  `validate.mjs`에는 이어져 있지 않다 (ADR-0074).
 - **에이전트 frontmatter는 manifest에서 나온다.** 소스 `.md`에 frontmatter가 남아
   있으면 오류다.
 - **Codex 서브 에이전트는 TOML로 등록한다.** `agents/*.toml`은 역할 원본을 읽는

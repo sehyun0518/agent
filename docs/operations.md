@@ -49,6 +49,14 @@
 | 출시된 것에서 난 문제 | `incident` |
 | 수치가 예산에 가까워졌거나 느려졌다는 신호 | `performance` |
 
+**어느 흐름인지 정해지지 않았으면 `/work`로 시작한다**(ADR-0074). `/work`는 흐름 고르기 표와
+고르는 규칙을 읽히는 진입 명령이다 — 받은 일을 표에 대어 흐름 하나를 고르고 그 흐름의 명령으로
+넘어간다. Codex 쪽에는 같은 글자가 `.codex/AGENTS.md`의 「흐름 고르기」 절에 생성된다 — 저장소의 루트 문서가 그 파일을 가리켜야 읽힌다. 그 표는
+손으로 적지 않는다. 생성기가 `workflows/*.yaml`의 `when`에서 만든다. 위 표의 「상황」 칸은
+`when`과 글자가 같아야 하고 계약 테스트가 대조한다 — 칸을 고치면 `when`도 같이 고쳐야
+`npm run check`가 통과한다. **따르는지는 강제되지 않는다.** `/work`를 부르지 않고 일을 시작해도
+아무것도 막지 않는다.
+
 `change`와 `bugfix`는 계층별 red 게이트를 지킨다. `review`는 이미 만든 변경을 판정하는
 예외라 red를 재현하지 않고 green 증거를 소비한다. `bugfix`도 red에서 예외가 아니다 — 재현 테스트가 먼저 실패해야
 수정을 시작한다. 재현 없이 고치면 그 버그가 정말 사라졌는지도, 다시 돌아오지 않는지도
@@ -473,6 +481,7 @@ capability·프로파일·게이트를 **호출 시점에** 읽으므로 내용�
 | 삽입 단계의 증거·생략 조건 | `packs/packs.yaml`의 팩 `workflowExtensions[].insert[]` | `npm run check` |
 | 실행자 이름·단계 구성 | `packs/packs.yaml`의 `base` · 팩 `roster` | `npm run check` |
 | 작업 순서 | `workflows/*.yaml` | `npm run check` |
+| 흐름을 언제 고르나 | `workflows/*.yaml`의 `when` **+** §1.1 표의 「상황」 칸 (글자가 같아야 한다) | `npm run generate` 뒤 `npm run check` |
 | 금지 규칙 | `policies/` | `npm run check` |
 | 검증기 규칙 | `tooling/validators/` + `policy-enforcement.mjs` 레지스트리 | `npm run check` |
 | 게이트·훅의 회귀 케이스 | `capabilities/<id>/tests/*.cases.yaml` | 사람이 대조 (러너 없음) |

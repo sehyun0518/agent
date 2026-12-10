@@ -6322,3 +6322,306 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
     assert.equal(first >= 0 && first < at && at < second, true, '첫째 항목 바로 아래')
   })
 }
+
+// 흐름 고르기 (flow-entry · flow-when)
+{
+  const fe = await import('../generators/flow-entry.mjs')
+  const { guideSituations, findWhenDrift } = await import('./flow-when.mjs')
+  const feFs = await import('node:fs')
+  const { fileURLToPath: feToPath } = await import('node:url')
+  const { default: FeAjv } = await import('ajv/dist/2020.js')
+  const feRoot = (p) => feToPath(new URL(`../../${p}`, import.meta.url))
+  const feRead = (p) => feFs.readFileSync(feRoot(p), 'utf8')
+  const feWorkflows = () =>
+    feFs.readdirSync(feRoot('workflows')).filter((f) => f.endsWith('.yaml')).sort()
+      .map((f) => ({ file: f, ...parseYaml(feRead(`workflows/${f}`)) }))
+  const feSchema = () => JSON.parse(feRead('packages/manifest-contracts/workflow.schema.json'))
+  const feValidator = () => new FeAjv({ allErrors: true, strict: false }).compile(feSchema())
+
+  const LEAD = '**일을 받으면 먼저 흐름을 고른다.** 받은 일을 아래 표에 대어 흐름 하나를 고른다.'
+  const RULES = [
+    '고른 흐름과 이유를 한 줄로 말하고 그 흐름의 명령(`/change` 등)으로 넘어간다. 매번 확인을 구하지 않는다.',
+    '둘 이상에 걸치거나 어느 것에도 맞지 않으면 고르지 않고 사용자에게 묻는다. 후보와 갈리는 점을 함께 말한다.',
+    '코드를 바꾸기 전에 사용자가 정해야 하는 것이 있으면 `decide`가 먼저다. 원인을 모르면 `investigate`가 먼저다.',
+    '`change-light`는 그 흐름의 설명에 적힌 시작 조건에 답한 뒤에만 고른다. 망설여지면 `change`다.',
+    '고른 뒤의 순서는 여기 옮겨 적지 않는다. 그 흐름의 명령과 워크플로 파일이 단일 출처다.',
+  ]
+  const SYNTH = [
+    { id: 'alpha', when: '알파 상황' },
+    { id: 'beta', when: '베타 · 상황 (예)' },
+  ]
+  const REAL_IDS = feWorkflows().map((w) => w.id)
+
+  test('U1 flowChoices: 순서를 지키고 id와 when만 남긴다', () => {
+    const input = [
+      { id: 'beta', when: 'B', title: 't', steps: [] },
+      { id: 'alpha', when: 'A', description: 'd' },
+    ]
+    assert.deepEqual(fe.flowChoices(input), [{ id: 'beta', when: 'B' }, { id: 'alpha', when: 'A' }])
+  })
+
+  test('U1 flowChoices: 모양이 틀린 원소를 뺀다', () => {
+    const input = [
+      { id: 'a', when: 'A' },
+      { id: 'no-when' },
+      { id: 'empty', when: '' },
+      { id: 'num', when: 3 },
+      { when: 'orphan' },
+      { id: '', when: 'X' },
+      null,
+      { id: 'z', when: 'Z' },
+    ]
+    assert.deepEqual(fe.flowChoices(input), [{ id: 'a', when: 'A' }, { id: 'z', when: 'Z' }])
+  })
+
+  test('U1 flowChoices: 배열이 아니면 던지지 않고 빈 배열이다', () => {
+    assert.equal(fe.flowChoices([{ id: 'a', when: 'A' }]).length, 1, '무동작이 아니다')
+    assert.deepEqual(fe.flowChoices(undefined), [])
+    assert.deepEqual(fe.flowChoices({ id: 'a', when: 'A' }), [])
+  })
+
+  test('U2 renderFlowTable: 선택지 둘의 표가 통째로 기대 문자열과 같다', () => {
+    assert.equal(
+      fe.renderFlowTable(SYNTH),
+      '| 흐름 | 언제 고르나 |\n|---|---|\n| `alpha` | 알파 상황 |\n| `beta` | 베타 · 상황 (예) |\n',
+    )
+  })
+
+  test('U2 renderFlowTable: 줄이 인자에서만 나온다', () => {
+    const out = fe.renderFlowTable(SYNTH)
+    assert.equal(out.length > 0, true)
+    for (const id of REAL_IDS) assert.equal(out.includes(`\`${id}\``), false, id)
+    assert.equal(fe.renderFlowTable([{ id: 'gamma', when: 'G' }]).includes('| `gamma` | G |\n'), true)
+  })
+
+  test('U2 renderFlowTable: 비면 빈 문자열이다', () => {
+    assert.equal(fe.renderFlowTable([]), '')
+    assert.equal(fe.renderFlowTable(SYNTH).length > 0, true, '무동작이 아니다')
+  })
+
+  test('U3 renderFlowEntry: 머리 · 표 · 규칙이 C5의 모양이다', () => {
+    const table = fe.renderFlowTable(SYNTH)
+    const expected = `${LEAD}\n\n${table}\n${RULES.map((r) => `- ${r}`).join('\n')}\n`
+    assert.equal(fe.renderFlowEntry(SYNTH), expected)
+  })
+
+  test('U3 renderFlowEntry: 입력을 바꾸면 표 부분만 바뀐다', () => {
+    const other = [{ id: 'gamma', when: 'G' }]
+    const a = fe.renderFlowEntry(SYNTH)
+    const b = fe.renderFlowEntry(other)
+    assert.equal(a.length > 0 && b.length > 0, true)
+    assert.equal(a === b, false)
+    assert.equal(a.replace(fe.renderFlowTable(SYNTH), '').length > 0, true)
+    assert.equal(a.replace(fe.renderFlowTable(SYNTH), ''), b.replace(fe.renderFlowTable(other), ''))
+  })
+
+  test('U3 renderFlowEntry: 표와 목록 앞뒤에 빈 줄이 있고 끝은 줄바꿈 하나다', () => {
+    const out = fe.renderFlowEntry(SYNTH)
+    assert.equal(out.length > 0, true)
+    assert.equal(out.includes(`${LEAD}\n\n| 흐름 |`), true, '머리와 표 사이')
+    assert.equal(out.includes('|\n\n- '), true, '표와 목록 사이')
+    assert.equal(out.endsWith('\n') && !out.endsWith('\n\n'), true)
+  })
+
+  test('U3 renderFlowEntry: 비면 빈 문자열이다', () => {
+    assert.equal(fe.renderFlowEntry([]), '')
+    assert.equal(fe.renderFlowEntry(SYNTH).length > 0, true, '무동작이 아니다')
+  })
+
+  test('U4 FLOW_ENTRY_LEAD와 FLOW_ENTRY_RULES가 C5의 글자와 같다', () => {
+    assert.equal(fe.FLOW_ENTRY_LEAD, LEAD)
+    assert.deepEqual(fe.FLOW_ENTRY_RULES, RULES)
+  })
+
+  test('U5 FLOW_ENTRY_DESCRIPTION: 한 줄 설명의 성질', () => {
+    const d = fe.FLOW_ENTRY_DESCRIPTION
+    assert.equal(typeof d === 'string' && d.length > 0, true, '비어 있지 않다')
+    assert.equal(d.length <= 200, true, '200자 이하')
+    assert.equal(d.endsWith('.'), true, '마침표로 끝남')
+    assert.equal(d.startsWith('일을 받았는데 어느 흐름인지 정해지지 않았으면 먼저 이것을 부른다.'), true, '첫 문장')
+    assert.equal(d.replace(/\s+/g, ' ').slice(0, 200), d, '생성기의 다듬기를 거쳐도 같다')
+  })
+
+  test('U5 FLOW_ENTRY_COMMAND는 work다', () => {
+    assert.equal(fe.FLOW_ENTRY_COMMAND, 'work')
+  })
+
+  test('U6 commandsFromFlowEntry: 명령 하나를 낸다', () => {
+    assert.deepEqual(fe.commandsFromFlowEntry([...SYNTH, { id: 'bad' }]), [
+      {
+        name: 'work',
+        kind: 'entry',
+        title: '흐름 고르기',
+        description: fe.FLOW_ENTRY_DESCRIPTION,
+        choices: SYNTH,
+      },
+    ])
+    assert.equal(fe.FLOW_ENTRY_DESCRIPTION.length > 0, true)
+  })
+
+  test('U6 commandsFromFlowEntry: 쓸 수 있는 흐름이 없으면 빈 배열이다', () => {
+    assert.equal(fe.commandsFromFlowEntry(SYNTH).length, 1, '무동작이 아니다')
+    assert.deepEqual(fe.commandsFromFlowEntry([{ id: 'x' }]), [])
+    assert.deepEqual(fe.commandsFromFlowEntry(undefined), [])
+  })
+
+  test('U6 id가 work인 워크플로와 겹치면 출처 둘을 댄다', () => {
+    const dupes = findDuplicateCommands([
+      { name: 'work', kind: 'workflow', workflow: 'work' },
+      { name: 'work', kind: 'entry', title: 't', description: 'd', choices: [] },
+    ])
+    assert.deepEqual(dupes, [
+      { name: 'work', sources: ['workflows/work.yaml', 'tooling/generators/flow-entry.mjs'] },
+    ])
+  })
+
+  test('U7 renderCodexFlowSection: 절의 모양', () => {
+    const out = fe.renderCodexFlowSection(SYNTH)
+    const entry = fe.renderFlowEntry(SYNTH)
+    assert.equal(out.startsWith('## 흐름 고르기\n\n'), true)
+    assert.equal(entry.length > 0 && out.includes(entry), true, '고르기 본문을 글자 그대로 품는다')
+    assert.equal(out.includes(`${entry}\n${fe.CODEX_FLOW_NOTE}`), true, '본문 뒤 빈 줄 하나 다음에 한 줄')
+  })
+
+  test('U7 CODEX_FLOW_NOTE의 글자', () => {
+    assert.equal(
+      fe.CODEX_FLOW_NOTE,
+      'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 `workflows/<흐름 id>.yaml`을 읽고 그 순서대로 진행한다.',
+    )
+  })
+
+  test('U7 renderCodexFlowSection: 비면 빈 문자열이다', () => {
+    assert.equal(fe.renderCodexFlowSection([]), '')
+    assert.equal(fe.renderCodexFlowSection(SYNTH).length > 0, true, '무동작이 아니다')
+  })
+
+  const miniWorkflow = (over = {}) => ({
+    id: 'alpha',
+    title: '알파',
+    when: '알파 상황',
+    steps: [{ id: 's', capability: 'c', trigger: 'manual' }],
+    ...over,
+  })
+
+  test('U8 스키마: when을 가진 최소 워크플로는 통과한다', () => {
+    const validate = feValidator()
+    assert.equal(validate(miniWorkflow()), true, JSON.stringify(validate.errors))
+  })
+
+  test('U8 스키마: when이 없으면 required 오류로 실패한다', () => {
+    const validate = feValidator()
+    const without = miniWorkflow()
+    delete without.when
+    assert.equal(validate(without), false)
+    assert.equal(
+      (validate.errors ?? []).some((e) => e.keyword === 'required' && e.params.missingProperty === 'when'),
+      true,
+    )
+    assert.deepEqual(feSchema().required, ['id', 'title', 'when', 'steps'])
+  })
+
+  test('U8 스키마: 잘못된 when은 실패한다', () => {
+    const validate = feValidator()
+    assert.equal(validate(miniWorkflow()), true, '기준선')
+    for (const bad of ['', 'a\nb', 'a|b', ' a', 'a ', 3, null, ['a']]) {
+      assert.equal(validate(miniWorkflow({ when: bad })), false, JSON.stringify(bad))
+    }
+  })
+
+  test('U9 실제 선언: 모든 워크플로의 when이 한 줄 문자열이다', () => {
+    const whenSchema = feSchema().properties?.when
+    assert.equal(typeof whenSchema, 'object', '스키마에 when이 있다')
+    const validateWhen = new FeAjv({ allErrors: true, strict: false }).compile(whenSchema)
+    const all = feWorkflows()
+    assert.equal(all.length > 0, true)
+    for (const w of all) {
+      assert.equal(typeof w.when, 'string', `${w.file}의 when`)
+      assert.equal(validateWhen(w.when), true, w.file)
+    }
+  })
+
+  const GUIDE = [
+    '## 1. 앞',
+    '',
+    '### 1.0 앞 절',
+    '',
+    '| 상황 | 워크플로 |',
+    '|---|---|',
+    '| 다른 절 상황 | `ghost` |',
+    '',
+    '### 1.1 워크플로 고르기',
+    '',
+    '| 상황 | 워크플로 |',
+    '|---|---|',
+    '| 알파 상황 | `alpha` |',
+    '|  베타 · 상황 (예)  | `beta` |',
+    '',
+    '| 흐름 | 묻는 것 | 비고 |',
+    '|---|---|---|',
+    '| `gamma` | 질문 | x |',
+    '',
+    '### 1.2 다음',
+    '',
+    '| 상황 | 워크플로 |',
+    '|---|---|',
+    '| 뒤 절 상황 | `delta` |',
+    '',
+  ].join('\n')
+
+  test('U10 guideSituations: 1.1절의 상황 표만 읽는다', () => {
+    assert.deepEqual(guideSituations(GUIDE), [
+      { id: 'alpha', situation: '알파 상황' },
+      { id: 'beta', situation: '베타 · 상황 (예)' },
+    ])
+  })
+
+  test('U10 guideSituations: 절이나 표가 없으면 빈 배열이다', () => {
+    assert.equal(guideSituations(GUIDE).length, 2, '무동작이 아니다')
+    assert.deepEqual(guideSituations('# 제목\n\n### 1.2 다음\n\n| 상황 | 워크플로 |\n|---|---|\n| a | `b` |\n'), [])
+    assert.deepEqual(guideSituations('### 1.1 비어 있음\n\n문단뿐\n'), [])
+  })
+
+  test('U10 findWhenDrift: 글자가 다르면 differs, 표에 없으면 not-in-guide, id 순이다', () => {
+    const workflows = [
+      { id: 'beta', when: '베타 · 상황 (예)' },
+      { id: 'alpha', when: '알파  상황' },
+      { id: 'omega', when: '오메가' },
+    ]
+    assert.deepEqual(findWhenDrift(workflows, GUIDE), [
+      { id: 'alpha', problem: 'differs', when: '알파  상황', situation: '알파 상황' },
+      { id: 'omega', problem: 'not-in-guide', when: '오메가' },
+    ])
+  })
+
+  test('U10 findWhenDrift: 표에는 있고 워크플로가 없으면 not-in-workflows다', () => {
+    assert.deepEqual(findWhenDrift([{ id: 'alpha', when: '알파 상황' }], GUIDE), [
+      { id: 'beta', problem: 'not-in-workflows', situation: '베타 · 상황 (예)' },
+    ])
+  })
+
+  test('U10 findWhenDrift: 공백 하나 차이도 differs이고 같으면 빈 배열이다', () => {
+    const same = [{ id: 'alpha', when: '알파 상황' }, { id: 'beta', when: '베타 · 상황 (예)' }]
+    assert.equal(guideSituations(GUIDE).length, 2, '무동작이 아니다')
+    assert.deepEqual(findWhenDrift(same, GUIDE), [])
+    assert.deepEqual(findWhenDrift([{ id: 'alpha', when: '알파 상황 ' }, same[1]], GUIDE), [
+      { id: 'alpha', problem: 'differs', when: '알파 상황 ', situation: '알파 상황' },
+    ])
+  })
+
+  test('U11 실제 대조: 선언과 운영 문서 1.1절 표가 같다', () => {
+    const all = feWorkflows()
+    const ops = feRead('docs/operations.md')
+    assert.deepEqual(findWhenDrift(all, ops), [])
+    assert.equal(guideSituations(ops).length, all.length)
+  })
+
+  test('U12 규칙이 부르는 흐름이 실제로 있다', () => {
+    const called = fe.FLOW_ENTRY_RULES
+      .flatMap((r) => [...r.matchAll(/`([^`]+)`/g)].map((m) => m[1]))
+      .filter((t) => t.startsWith('/'))
+      .map((t) => t.slice(1))
+    assert.equal(fe.FLOW_ENTRY_RULES.length, 5)
+    assert.equal(called.length > 0, true, '부르는 흐름이 있다')
+    for (const id of called) assert.equal(REAL_IDS.includes(id), true, id)
+  })
+}

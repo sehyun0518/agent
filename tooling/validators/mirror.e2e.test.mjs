@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
 
@@ -66,4 +66,52 @@ test('E2: 커밋된 계약 고정 역할 문서가 통합 계층의 두 질문�
     assert.ok(found, `순서대로 있어야 한다: ${part}`)
     from += found.index + found[0].length
   }
+})
+
+const exists = (path) => existsSync(new URL(`../../${path}`, import.meta.url))
+
+const FIRST_SENTENCE = '일을 받았는데 어느 흐름인지 정해지지 않았으면 먼저 이것을 부른다.'
+const LEAD = '**일을 받으면 먼저 흐름을 고른다.** 받은 일을 아래 표에 대어 흐름 하나를 고른다.'
+const RULES = [
+  '고른 흐름과 이유를 한 줄로 말하고 그 흐름의 명령(`/change` 등)으로 넘어간다. 매번 확인을 구하지 않는다.',
+  '둘 이상에 걸치거나 어느 것에도 맞지 않으면 고르지 않고 사용자에게 묻는다. 후보와 갈리는 점을 함께 말한다.',
+  '코드를 바꾸기 전에 사용자가 정해야 하는 것이 있으면 `decide`가 먼저다. 원인을 모르면 `investigate`가 먼저다.',
+  '`change-light`는 그 흐름의 설명에 적힌 시작 조건에 답한 뒤에만 고른다. 망설여지면 `change`다.',
+  '고른 뒤의 순서는 여기 옮겨 적지 않는다. 그 흐름의 명령과 워크플로 파일이 단일 출처다.',
+]
+
+/** @returns {Array<[string, string]>} 표 행의 (흐름 id, 둘째 칸) */
+const tableRows = (text) => [...text.matchAll(/^\| `([^`]+)` \| (.*) \|$/gm)].map((m) => [m[1], m[2]])
+
+test('E3: 커밋된 /work 명령이 설명 · 표 · 규칙 다섯을 담고 표의 흐름마다 명령이 있다', () => {
+  assert.ok(exists('.claude/commands/work.md'), '.claude/commands/work.md가 있다')
+  const text = read('.claude/commands/work.md')
+  const description = text.match(/^description:\s*(.*)$/m)
+  assert.ok(description, 'frontmatter에 description이 있다')
+  assert.ok(description[1].length <= 200, `설명이 200자 이하다: ${description[1].length}`)
+  assert.ok(description[1].endsWith('.'), '설명이 마침표로 끝난다')
+  assert.ok(description[1].startsWith(FIRST_SENTENCE), '설명이 C4의 첫 문장으로 시작한다')
+
+  const rows = tableRows(text)
+  assert.ok(rows.length > 0, '본문에 표 행이 있다')
+  for (const [id] of rows) assert.ok(exists(`.claude/commands/${id}.md`), `.claude/commands/${id}.md가 있다`)
+  assert.deepEqual(rows.find(([id]) => id === 'change'), ['change', '새 기능·변경'])
+
+  assert.match(text, phrase(LEAD))
+  for (const rule of RULES) assert.match(text, phrase(`- ${rule}`))
+})
+
+test('E4: 커밋된 Codex 진입 문서의 흐름 고르기 절이 /work의 표와 같은 줄을 담는다', () => {
+  assert.ok(exists('.codex/AGENTS.md'), '.codex/AGENTS.md가 있다')
+  assert.ok(exists('.claude/commands/work.md'), '.claude/commands/work.md가 있다')
+  const codex = read('.codex/AGENTS.md')
+  const start = codex.indexOf('## 흐름 고르기')
+  assert.ok(start >= 0, '## 흐름 고르기 절이 있다')
+  const next = codex.indexOf('\n## ', start + 1)
+  const section = codex.slice(start, next < 0 ? undefined : next)
+  assert.match(section, /일을 받으면 먼저 흐름을 고른다/)
+
+  const claudeRows = tableRows(read('.claude/commands/work.md'))
+  assert.ok(claudeRows.length > 0, 'work.md에 표 행이 있다')
+  assert.deepEqual(tableRows(section), claudeRows)
 })
