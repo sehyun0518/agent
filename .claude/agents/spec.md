@@ -114,8 +114,9 @@ color: purple
 
    1. 수용 기준의 관찰 지점이 둘 이상의 실제 모듈 또는 프로세스 경계를 지난 뒤에 있고,
       unit · ui 테스트가 그 경로를 보지 못하는가.
-   2. 프로파일이 통합 계층에 배정한 파일(`testing.layers.integration.filePatterns`)이
-      이 변경이 바꾸는 값 · 동작을 이미 단언하는가.
+   2. 프로파일이 통합 계층에 배정한 파일(`testing.layers.integration.filePatterns`)이나
+      수동 절차(`testing.layers.integration.manual.procedure`)가 이 변경이 바꾸는 값 ·
+      동작을 이미 단언 · 확인하는가.
 
    둘 다 거짓이면 해당 없음입니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를
    사유에 적습니다.

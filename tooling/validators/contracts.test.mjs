@@ -6219,7 +6219,7 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
 
   const HEAD = '**통합 계층은 아래 가운데 하나라도 참이면 해당 있음입니다** (ADR-0072).'
   const Q1 = '수용 기준의 관찰 지점이 둘 이상의 실제 모듈 또는 프로세스 경계를 지난 뒤에 있고, unit · ui 테스트가 그 경로를 보지 못하는가.'
-  const Q2 = '프로파일이 통합 계층에 배정한 파일(`testing.layers.integration.filePatterns`)이 이 변경이 바꾸는 값 · 동작을 이미 단언하는가.'
+  const Q2 = '프로파일이 통합 계층에 배정한 파일(`testing.layers.integration.filePatterns`)이나 수동 절차(`testing.layers.integration.manual.procedure`)가 이 변경이 바꾸는 값 · 동작을 이미 단언 · 확인하는가.'
   const TAIL = '둘 다 거짓이면 해당 없음입니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를 사유에 적습니다.'
   const APPROVAL = '**통합 · E2E를 해당 없음으로 판정하면 사람의 승인이 있어야 판정 단계를 통과합니다** (ADR-0066).'
   const LAYER_PARAGRAPH = '테스트 계층의 해당 여부도 여기서 판정합니다'
@@ -6281,6 +6281,8 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
     assert.match(added, /^\| integration의 해당 없음 사유 \|/)
     assert.match(added, /ADR-0072/)
     assert.match(added, /\*\*차단\*\*/)
+    assert.match(added, /두 답이 모두 거짓/)
+    assert.match(added, /답이 하나라도 참이면/)
     assert.match(added, /도구는 보지 않는다/)
   })
 
