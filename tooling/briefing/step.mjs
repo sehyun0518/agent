@@ -607,11 +607,12 @@ export function renderStepBriefing(b) {
     for (const agent of b.agents) {
       const flags = [agent.background && 'background', `isolation: ${agent.isolation}`].filter(Boolean)
       out.push(`      agent: ${agent.id}  (${flags.join(' · ')})`)
-      if (agent.toolless && b.evidence.some((e) => e?.artifactRequired)) {
+      const leavesArtifact = Array.isArray(b.evidence) && b.evidence.some((e) => e?.artifactRequired)
+      if (agent.toolless && leavesArtifact) {
         out.push('             도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다')
         out.push('             읽을 것도 파일 경로가 아니라 글로 넘긴다')
       }
-      if (agent.readOnly && b.evidence.some((e) => e?.artifactRequired)) {
+      if (agent.readOnly && leavesArtifact) {
         out.push('             Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다')
       }
     }

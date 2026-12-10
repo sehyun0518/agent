@@ -7552,3 +7552,19 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
     assert.equal(shownEvidenceRoot(harnessRoot, harnessRoot), '.')
   })
 }
+
+test('증거 위치의 상대 경로는 심볼릭 링크를 지난 경로와 실제 경로를 같은 곳으로 본다', async () => {
+  const { mkdtempSync, mkdirSync, symlinkSync, rmSync, realpathSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { shownEvidenceRoot } = await import('../briefing/load.mjs')
+  const dir = mkdtempSync(join(tmpdir(), 'harness-evidence-root-'))
+  try {
+    mkdirSync(join(dir, 'repo'))
+    symlinkSync(join(dir, 'repo'), join(dir, 'link'))
+    assert.equal(shownEvidenceRoot(join(dir, 'link'), realpathSync(join(dir, 'repo'))), '.')
+    assert.equal(shownEvidenceRoot(join(dir, 'missing'), dir), 'missing')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
