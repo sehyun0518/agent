@@ -27,7 +27,6 @@ entrypoints:
         실패가 예상한 이유인지(red 확인) 판정합니다. 테스트나 제품 코드를 수정하지 않습니다.
       tools: [Read, Grep, Glob, Bash]
       modelTier: cheap
-      memory: project
       readonly: true
   skills: []
 

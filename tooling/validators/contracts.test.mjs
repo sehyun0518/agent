@@ -8,7 +8,7 @@ import { createWorkflowGraph } from './workflow-graph.mjs'
 import { findSpecificationDirectoryProblem, DEFAULT_SPECIFICATION_DIRECTORY } from './profile-specification.mjs'
 import { resolveRunners, findUnresolvedRunners, findDuplicateInserts } from './profile-roster.mjs'
 import { findDocumentationBypass } from './documentation-gate.mjs'
-import { findReadonlyWriteTools } from './agent-readonly.mjs'
+import { findReadonlyWriteTools, findReadonlyMemory } from './agent-readonly.mjs'
 import { findEvidenceWithoutArtifact } from './evidence-artifact.mjs'
 import { commandsInScript, findChecksMissingFromCi } from './pipeline.mjs'
 import { findForeignNamespaceTokens, insertTokens } from './profile-namespace.mjs'
@@ -7568,3 +7568,154 @@ test('증거 위치의 상대 경로는 심볼릭 링크를 지난 경로와 실
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+// ---------------------------------------------------------------- readonly 역할과 메모리
+{
+  const { readFileSync } = await import('node:fs')
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const INDENT = ' '.repeat(13)
+  const READ_ONLY = `${INDENT}Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
+  const MEMORY_WRITES = `${INDENT}Write · Edit를 선언하지 않았지만 메모리 설정 때문에 Claude Code 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
+  const TOOLLESS = [
+    `${INDENT}도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다`,
+    `${INDENT}읽을 것도 파일 경로가 아니라 글로 넘긴다`,
+  ]
+  const KINDS = [READ_ONLY, MEMORY_WRITES, ...TOOLLESS]
+
+  const briefOf = (agent, { artifact = true } = {}) => {
+    const caps = new Map([['role', { entrypoints: { agents: [{ id: 'role', ...agent }] }, evidence: [{ kind: 'k', required: true, ...(artifact ? { artifactRequired: true } : {}) }] }]])
+    const wf = { id: 'change', steps: [{ id: 's', capability: 'role' }] }
+    const briefing = buildStepBriefing({ workflow: wf, stepId: 's', capabilities: caps })
+    return { briefing, lines: renderStepBriefing(briefing).split('\n') }
+  }
+  const countOf = (lines, line) => lines.filter((l) => l === line).length
+  const kindLines = (lines) => lines.filter((l) => KINDS.includes(l))
+
+  test('U1 findReadonlyMemory: readonly 역할의 memory 선언을 낸다', () => {
+    assert.deepEqual(
+      findReadonlyMemory([{ id: 'review', readonly: true, memory: 'project', tools: ['Read'] }]),
+      [{ agent: 'review', memory: 'project' }],
+    )
+  })
+
+  test('U2 findReadonlyMemory: readonly여도 memory가 없으면 대상이 아니다', () => {
+    assert.deepEqual(findReadonlyMemory([{ id: 'review', readonly: true, tools: ['Read'] }]), [])
+  })
+
+  test('U3 findReadonlyMemory: readonly가 없거나 false면 memory가 있어도 대상이 아니다', () => {
+    assert.deepEqual(findReadonlyMemory([{ id: 'a', memory: 'project' }, { id: 'b', readonly: false, memory: 'project' }]), [])
+  })
+
+  test('U4 findReadonlyMemory: memory 값을 가르지 않고 입력 순서대로 낸다', () => {
+    assert.deepEqual(
+      findReadonlyMemory([
+        { id: 'a', readonly: true, memory: 'user' },
+        { id: 'skip', readonly: true },
+        { id: 'b', readonly: true, memory: 'local' },
+        { id: 'c', readonly: true, memory: 'project' },
+      ]),
+      [{ agent: 'a', memory: 'user' }, { agent: 'b', memory: 'local' }, { agent: 'c', memory: 'project' }],
+    )
+  })
+
+  test('U5 findReadonlyMemory: 없는 입력과 빈 memory는 빈 배열이고 던지지 않는다', () => {
+    assert.deepEqual(findReadonlyMemory(undefined), [])
+    assert.deepEqual(findReadonlyMemory(null), [])
+    assert.deepEqual(findReadonlyMemory([]), [])
+    assert.deepEqual(findReadonlyMemory([{ id: 'a', readonly: true, memory: '' }]), [])
+  })
+
+  test('U6 findReadonlyMemory와 findReadonlyWriteTools는 서로 독립이라 각자 하나씩 낸다', () => {
+    const agents = [{ id: 'r', readonly: true, memory: 'project', tools: ['Read', 'Write'] }]
+    const before = JSON.stringify(agents)
+    assert.deepEqual(findReadonlyMemory(agents), [{ agent: 'r', memory: 'project' }])
+    assert.deepEqual(findReadonlyWriteTools(agents), [{ agent: 'r', tool: 'Write' }])
+    assert.equal(JSON.stringify(agents), before)
+  })
+
+  test('U7 실제 선언: 판정 역할 둘은 memory가 없고 readonly이며, 어느 선언도 readonly와 memory를 함께 갖지 않는다', () => {
+    const byId = (path, id) => parseYaml(read(path)).entrypoints.agents.find((a) => a.id === id)
+    const runner = byId('capabilities/test-execution/capability.yaml', 'test-runner')
+    const review = byId('capabilities/review/capability.yaml', 'review')
+    assert.equal(runner?.readonly, true)
+    assert.equal(review?.readonly, true)
+    assert.equal('memory' in runner, false, 'test-runner에 memory 키가 없다')
+    assert.equal('memory' in review, false, 'review에 memory 키가 없다')
+    assert.equal(byId('capabilities/git-operations/capability.yaml', 'git-operator')?.memory, 'project')
+    assert.equal(byId('capabilities/rollout/capability.yaml', 'rollout-operator')?.memory, 'project')
+
+    const found = []
+    for (const file of walk(new URL('../../capabilities', import.meta.url).pathname, (p) => p.endsWith('capability.yaml'))) {
+      const doc = parseYaml(readFileSync(file, 'utf8'))
+      found.push(...findReadonlyMemory(doc.entrypoints?.agents))
+      for (const variant of Object.values(doc.variants ?? {})) found.push(...findReadonlyMemory(variant.entrypoints?.agents))
+    }
+    assert.deepEqual(found, [])
+  })
+
+  test('U8 memory 없이 쓰기 도구가 없으면 readOnly 줄이 한 번 나오고 memoryWrites는 없다', () => {
+    const { briefing, lines } = briefOf({ tools: ['Read', 'Grep', 'Bash'] })
+    assert.equal(briefing.agents[0].readOnly, true)
+    assert.equal('memoryWrites' in briefing.agents[0], false)
+    assert.equal(countOf(lines, READ_ONLY), 1)
+    assert.equal(countOf(lines, MEMORY_WRITES), 0)
+  })
+
+  test('U9 memory를 선언하고 쓰기 도구가 없으면 memoryWrites 줄이 한 번 나오고 기존 줄은 없다', () => {
+    const { briefing, lines } = briefOf({ tools: ['Read', 'Grep', 'Bash'], memory: 'project' })
+    assert.equal(briefing.agents[0].memoryWrites, true)
+    assert.equal('readOnly' in briefing.agents[0], false)
+    assert.equal(countOf(lines, MEMORY_WRITES), 1)
+    assert.equal(lines.some((l) => /Write · Edit 도구가 없다|파일을 쓰는 도구|남기지 못하면/.test(l)), false)
+  })
+
+  test('U10 memoryWrites 줄은 그 역할의 agent 줄 바로 다음 줄이다', () => {
+    const { lines } = briefOf({ tools: ['Read', 'Bash'], memory: 'project' })
+    const at = lines.findIndex((l) => l.includes('agent: role'))
+    assert.ok(at >= 0, 'agent 줄이 있다')
+    assert.equal(lines[at + 1], MEMORY_WRITES)
+  })
+
+  test('U11 tools가 빈 목록이면 memory와 무관하게 toolless 두 줄만 나온다', () => {
+    for (const agent of [{ tools: [] }, { tools: [], memory: 'project' }]) {
+      const { briefing, lines } = briefOf(agent)
+      assert.equal(briefing.agents[0].toolless, true)
+      assert.deepEqual(kindLines(lines), TOOLLESS)
+    }
+  })
+
+  test('U12 쓰기 도구를 선언했거나 tools를 선언하지 않았으면 세 종류의 줄도 플래그도 없다', () => {
+    for (const agent of [{ tools: ['Read', 'Write'], memory: 'project' }, { memory: 'project' }]) {
+      const { briefing, lines } = briefOf(agent)
+      assert.deepEqual(kindLines(lines), [])
+      for (const flag of ['toolless', 'readOnly', 'memoryWrites']) assert.equal(flag in briefing.agents[0], false, flag)
+    }
+  })
+
+  test('U13 증거 원본이 필수가 아닌 단계에는 memoryWrites 줄이 없고 플래그는 있다', () => {
+    const { briefing, lines } = briefOf({ tools: ['Read', 'Bash'], memory: 'project' }, { artifact: false })
+    assert.equal(briefing.agents[0].memoryWrites, true)
+    assert.deepEqual(kindLines(lines), [])
+  })
+
+  test('U14 실제 선언과 흐름: 커밋 · 적용 단계는 memoryWrites 줄을, 판정 단계는 readOnly 줄을 받는다', async () => {
+    const { loadCapabilities } = await import('../briefing/load.mjs')
+    const capabilities = loadCapabilities()
+    const linesOf = (workflowId, stepId) => {
+      const workflow = parseYaml(read(`workflows/${workflowId}.yaml`))
+      const briefing = buildStepBriefing({ workflow, stepId, capabilities })
+      assert.ok(briefing, `${workflowId} ${stepId}`)
+      return renderStepBriefing(briefing).split('\n')
+    }
+    for (const [workflowId, stepId] of [['change', 'commit'], ['rollout', 'apply']]) {
+      const lines = linesOf(workflowId, stepId)
+      assert.equal(countOf(lines, MEMORY_WRITES), 1, `${workflowId} ${stepId} 새 줄`)
+      assert.equal(countOf(lines, READ_ONLY), 0, `${workflowId} ${stepId} 기존 줄`)
+    }
+    for (const stepId of ['final-verification', 'review']) {
+      const lines = linesOf('change', stepId)
+      assert.equal(countOf(lines, READ_ONLY), 1, `change ${stepId} 기존 줄`)
+      assert.equal(countOf(lines, MEMORY_WRITES), 0, `change ${stepId} 새 줄`)
+    }
+  })
+}

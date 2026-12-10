@@ -5,7 +5,6 @@ model: inherit
 tools: Read, Grep, Glob, Bash, mcp__playwright
 skills:
   - requirements-spec
-memory: project
 color: orange
 mcpServers:
   - playwright:
@@ -47,7 +46,7 @@ mcpServers:
      보낼지는 하네스의 routing이 정합니다.
    고른 팩이 추가 검증(비주얼 회귀·접근성 등)을 요구하면 그 증거도 같은
    방식으로 소비합니다.
-4. 메모리에서 이전에 지적했던 반복 이슈를 확인하고 같은 기준을 적용합니다.
+4. 넘겨받은 기록에 이전 판정의 지적이 있으면 반복 이슈를 확인하고 같은 기준을 적용합니다.
 5. 판정과 지적을 반환합니다(아래 형식).
 
 ## 출력 형식 (게이트 판정)

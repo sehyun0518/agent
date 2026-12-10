@@ -390,9 +390,11 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
       isolation: a.isolation ?? 'none',
       // 도구를 하나도 주지 않은 역할. 파일을 쓰지 못한다.
       ...(Array.isArray(a.tools) && a.tools.length === 0 ? { toolless: true } : {}),
-      // 도구는 있는데 쓰는 도구가 없는 역할 (ADR-0069).
+      // 쓰는 도구를 선언하지 않은 역할. memory를 선언했으면 실행 환경이 쓰기 도구를 더한다.
       ...(Array.isArray(a.tools) && a.tools.length > 0 && !a.tools.some((t) => WRITE_TOOLS.includes(t))
-        ? { readOnly: true }
+        ? a.memory
+          ? { memoryWrites: true }
+          : { readOnly: true }
         : {}),
     })),
     trigger: step.trigger ?? null,
@@ -623,6 +625,9 @@ export function renderStepBriefing(b) {
       }
       if (agent.readOnly && leavesArtifact) {
         out.push('             Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다')
+      }
+      if (agent.memoryWrites && leavesArtifact) {
+        out.push('             Write · Edit를 선언하지 않았지만 메모리 설정 때문에 Claude Code 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다')
       }
     }
   }

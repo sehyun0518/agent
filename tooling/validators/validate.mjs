@@ -14,7 +14,7 @@ import { findSpecificationDirectoryProblem } from './profile-specification.mjs'
 import { createWorkflowGraph } from './workflow-graph.mjs'
 import { resolveRunners, findUnresolvedRunners, findDuplicateInserts } from './profile-roster.mjs'
 import { findDocumentationBypass } from './documentation-gate.mjs'
-import { findReadonlyWriteTools } from './agent-readonly.mjs'
+import { findReadonlyMemory, findReadonlyWriteTools } from './agent-readonly.mjs'
 import { findEvidenceWithoutArtifact } from './evidence-artifact.mjs'
 import { findMissingMootBranches, findMootWithoutPassThrough } from './workflow-red-proof.mjs'
 import { walk } from '../walk.mjs'
@@ -326,12 +326,18 @@ function checkAgentPermissions(file, agents, permissions, label) {
   }
 }
 
-/** readonly로 선언한 역할이 쓰기 도구를 들지 않았는지 본다 (ADR-0007). */
+/** readonly로 선언한 역할이 쓰기 도구도 memory도 들지 않았는지 본다. */
 function checkReadonlyAgents(file, agents, label) {
   for (const { agent, tool } of findReadonlyWriteTools(agents)) {
     fail(
       file,
       `${label} 에이전트 "${agent}": readonly인데 쓰기 도구 "${tool}"을 들고 있다. (ADR-0007)`,
+    )
+  }
+  for (const { agent } of findReadonlyMemory(agents)) {
+    fail(
+      file,
+      `${label} 에이전트 "${agent}": readonly인데 memory를 선언했다 — 메모리를 켜면 실행 환경이 쓰기 도구(Write · Edit)를 더한다. (ADR-0076)`,
     )
   }
 }
