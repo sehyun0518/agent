@@ -1,9 +1,5 @@
 #!/usr/bin/env node
 // 하네스 선언 파일 검증기.
-//
-// Phase 1 범위: JSON Schema 검증 + 코어 어휘 등록 검사.
-// Phase 2 이후 확장 예정: 참조 무결성, 권한 대 도구 대조, 정책 우선순위 위반,
-// 워크플로 선행조건 도달 가능성, 미러 드리프트.
 
 import { readFileSync, readdirSync, existsSync, lstatSync } from 'node:fs'
 import { join, relative, resolve, dirname, basename, sep } from 'node:path'
@@ -82,19 +78,12 @@ const POLICY_SCHEMA_DIR = join(ROOT, 'packages', 'policy-contracts')
 const problems = []
 const checked = []
 
-// 조언은 실패가 아니다. 저장소가 자기 도구를 고르는 자리라 막지 않는다 (ADR-0037).
-// 이 채널이 없어서 "말은 해야 하는데 막으면 안 되는 것"을 담을 자리가 없었다.
+// 조언은 실패가 아니다 (ADR-0037).
 const advisories = []
-/**
- * 보고에 쓸 경로.
- *
- * `--profile`이 가리키는 소비 저장소는 하네스 **밖**이라 ROOT 기준 상대 경로가
- * `../../../../../..`로 시작한다. 어느 파일인지 못 읽는다. 밖이면 절대 경로를 쓴다.
- */
+/** 보고에 쓸 경로. ROOT 밖이면 절대 경로를 쓴다. */
 function display(path) {
   const rel = relative(ROOT, path)
-  // 구성 요소로 본다. `..cache/` 같은 ROOT 안의 이름이 `..` 로 시작한다고
-  // 밖으로 오판하면 안 된다 (#104 리뷰).
+  // 구성 요소로 본다. `..cache/` 같은 ROOT 안의 이름을 밖으로 오판하면 안 된다.
   return rel === '..' || rel.startsWith(`..${sep}`) ? path : rel
 }
 
@@ -141,20 +130,7 @@ const CORE_ARTIFACTS = new Set(Object.keys(vocabulary.artifacts))
 const CORE_EVIDENCE = new Set(Object.keys(vocabulary.evidence))
 const CORE_TOKENS = new Set([...CORE_SIGNALS, ...CORE_ARTIFACTS, ...CORE_EVIDENCE])
 
-/**
- * 검사할 profile 경로 전체.
- * examples/ 아래 소비 저장소 예시는 `.agent-harness/`라는 dot 디렉터리에 있어
- * walk가 건너뛴다. 스키마가 실제 소비 설정을 표현할 수 있는지 확인해야 하므로
- * 명시적으로 더한다.
- */
-// `--profile <path>`로 소비 저장소 프로파일을 함께 검사한다.
-//
-// 하네스 밖에 있는 유일한 선언이라(ADR-0027) 이것이 없으면 `kind: repository`용 검사가
-// **구조적으로 안 돈다** — ADR-0024·0026이 대가로 적어 뒀다. 실제 소비 저장소에 손으로
-// 돌려 보니 명령 키가 어긋나 있었다: 코어는 `test.ui`를 찾는데 저장소는
-// `test.component`를 선언했고, 양쪽 다 조용했다 (ADR-0035).
-//
-// 배포 방식과 무관하다. 하네스가 어디 놓이든 경로를 받으면 읽는다.
+// `--profile <path>`로 소비 저장소 프로파일을 함께 검사한다 (ADR-0035).
 function consumerProfileArgs() {
   const args = process.argv.slice(2)
   const paths = []
@@ -171,9 +147,7 @@ function consumerProfileArgs() {
   return paths
 }
 
-// 팩 목록은 하네스에 하나다. 도메인 프로파일 파일은 없다 — 전에 그것을 읽던 자리는
-// 목록의 `base`를 읽는다 (ADR-0059). 아래 검사들이 경로로 문서를 찾으므로 목록의 경로를
-// 그 문서의 경로로 쓴다.
+// 팩 목록은 하네스에 하나다 (ADR-0059). 목록의 경로를 `base` 문서의 경로로 쓴다.
 const CATALOG_PATH = packCatalogPath(ROOT)
 const CATALOG = existsSync(CATALOG_PATH) ? readPackCatalog(ROOT) : null
 /** 프로파일 문서. 목록의 경로면 `base`를, 아니면 그 파일을 읽는다. */
@@ -185,7 +159,7 @@ function collectProfilePaths() {
   const paths = baseProfile(CATALOG) ? [CATALOG_PATH] : []
   const consumer = join(ROOT, 'examples', 'consumer-repo', '.agent-harness', 'profile.yaml')
   if (existsSync(consumer)) paths.push(consumer)
-  // 하네스가 자기 흐름을 돌릴 때 쓰는 프로파일 (ADR-0062). 소비 저장소의 것과 같은 검사를 받는다.
+  // 하네스가 자기 흐름을 돌릴 때 쓰는 프로파일 (ADR-0062).
   const own = join(ROOT, '.agent-harness', 'profile.yaml')
   if (existsSync(own)) paths.push(own)
   for (const path of consumerProfileArgs()) {
@@ -195,8 +169,7 @@ function collectProfilePaths() {
     }
     paths.push(path)
   }
-  // 같은 파일을 두 번 주면 같은 지적이 두 번 난다. 실제로 예시 저장소를 --profile로
-  // 다시 주니 두 줄이 났다 (#96 리뷰).
+  // 같은 파일을 두 번 주면 같은 지적이 두 번 난다.
   return [...new Set(paths)]
 }
 
@@ -205,10 +178,7 @@ const PROFILE_PATHS = collectProfilePaths()
 const PACK_CATALOGS = PROFILE_PATHS.map((p) => ({ profile: readProfile(p), catalog: catalogFor(p) }))
   .filter(({ profile, catalog }) => profile && catalog)
 
-/**
- * 도메인 제안을 고를 때 쓰는 후보. 어느 도메인인지는 정하지 않고 전부 보여준다.
- * 저장소가 고른 팩을 더한 모양이다 — 계층 규약은 팩에 있다 (ADR-0051).
- */
+/** 도메인 제안을 고를 때 쓰는 후보. 저장소가 고른 팩을 더한 모양이다 (ADR-0051). */
 function domainsFor(consumer) {
   const chosen = chosenPacks([consumer]) ?? []
   return PROFILE_PATHS.map((p) => applyPacks(readProfile(p), catalogFor(p), chosen)).filter(Boolean)
@@ -228,10 +198,7 @@ const NAMESPACES = collectNamespaces()
 
 // ---------------------------------------------------------------- 어휘 검사
 
-/**
- * 접두사 없는 토큰은 코어 어휘에 등록돼 있어야 한다.
- * 접두사가 있으면 그 네임스페이스를 선언한 프로파일이 존재해야 한다.
- */
+/** 접두사 없는 토큰은 코어 어휘에, 접두사가 있으면 그 네임스페이스를 선언한 프로파일이 있어야 한다. */
 function checkToken(file, token, allowed, context) {
   const colon = token.indexOf(':')
   if (colon !== -1) {
@@ -277,11 +244,9 @@ function checkCapabilityTokens(file, doc) {
     }
 
     // completion은 자기가 선언한 증거만 요구할 수 있다.
-    // 루트 completion은 루트 evidence를, variant는 자기 evidence를 본다.
     const completion = label === 'capability' ? doc.completion : node.completion
     if (completion) {
-      // 원소는 kind 하나이거나 대안 묶음이다. 묶음 안의 하나만 빠져도 그 경로는
-      // 실제로는 없는 것이라 completion이 실제보다 느슨해 보인다 (ADR-0013).
+      // 원소는 kind 하나이거나 대안 묶음이다 (ADR-0013).
       const groups = normalizeRequiredEvidence(completion.requiresEvidence)
       for (const { kind } of findUndeclaredCompletionEvidence(groups, declaredEvidence)) {
         fail(file, `${label}.completion: "${kind}"를 요구하지만 evidence에 선언되지 않았다.`)
@@ -295,7 +260,6 @@ function checkCapabilityTokens(file, doc) {
     }
   }
 
-  // 외부기억: 코어 증거는 원본 경로를 요구해야 한다.
   checkEvidenceArtifacts(file, scopes)
 
   // 어휘가 연 수동 검증 경로를 선언이 실제로 내놓는지 (ADR-0013).
@@ -308,13 +272,10 @@ function checkCapabilityTokens(file, doc) {
     )
   }
 
-  // 참조 무결성: manifest가 가리키는 파일이 실재하는지.
   checkReferences(file, doc)
 
-  // 레이어 독립성: 이웃 이름을 알고 있지 않은지.
   checkLayerIndependence(file, doc)
 
-  // 2계층 권한: 도구가 의미 권한을 넘지 않는지.
   checkAgentPermissions(file, doc.entrypoints?.agents, doc.permissions, 'capability')
   checkReadonlyAgents(file, doc.entrypoints?.agents, 'capability')
   for (const [name, variant] of Object.entries(doc.variants ?? {})) {
@@ -333,17 +294,11 @@ function checkCapabilityTokens(file, doc) {
 }
 
 // ---------------------------------------------------------------- 2계층 권한 검사
-// policies/permissions/filesystem-boundary.yaml · network-access.yaml 이 요구하는 검사.
 // 의미 권한(capability.permissions)과 구체 도구 목록을 대조한다.
 
 const FS_RANK = { none: 0, read: 1, write: 2 }
 const NET_RANK = { none: 0, allowlist: 1, any: 2 }
 
-/**
- * 도구가 요구하는 최소 권한.
- * mcp__playwright는 로컬 렌더 확인 용도라 filesystem:read로 본다 — 외부 호스트로
- * 나가는 것은 런타임의 network 정책이 따로 판정한다.
- */
 function checkAgentPermissions(file, agents, permissions, label) {
   if (!permissions) return
   for (const agent of agents ?? []) {
@@ -371,10 +326,7 @@ function checkAgentPermissions(file, agents, permissions, label) {
   }
 }
 
-/**
- * readonly로 선언한 역할이 쓰기 도구를 들지 않았는지 본다 (ADR-0007).
- * 판정은 agent-readonly.mjs의 순수 함수가 하고 여기서는 보고만 한다.
- */
+/** readonly로 선언한 역할이 쓰기 도구를 들지 않았는지 본다 (ADR-0007). */
 function checkReadonlyAgents(file, agents, label) {
   for (const { agent, tool } of findReadonlyWriteTools(agents)) {
     fail(
@@ -384,10 +336,6 @@ function checkReadonlyAgents(file, agents, label) {
   }
 }
 
-/**
- * 코어 증거가 원본 경로를 요구하는지 본다.
- * 판정은 evidence-artifact.mjs의 순수 함수가 하고 여기서는 보고만 한다.
- */
 function checkEvidenceArtifacts(file, scopes) {
   const declarations = scopes.map(({ label, node }) => ({ label, evidence: node.evidence }))
   for (const { scope, kind } of findEvidenceWithoutArtifact(declarations)) {
@@ -411,10 +359,7 @@ function checkDestructiveApproval(file, scope, label) {
   }
 }
 
-/**
- * manifest의 entrypoints가 가리키는 파일이 실재하는지 본다.
- * 없는 파일을 가리키는 진입점은 실행 시점에야 드러나므로 여기서 잡는다.
- */
+/** manifest의 entrypoints가 가리키는 파일이 실재하는지 본다. */
 function checkReferences(file, doc) {
   const dir = dirname(file)
   const scopes = [
@@ -454,7 +399,6 @@ function checkReferences(file, doc) {
  */
 function resolveSkill(ref) {
   // contracts/<name> — 하네스가 소유하는 경계 계약.
-  // 경계마다 검사되는 불변식은 한 레이어의 소유물이 될 수 없다.
   if (ref.startsWith('contracts/')) {
     return existsSync(join(ROOT, 'packages', 'boundary-contracts', ref.slice('contracts/'.length), 'SKILL.md'))
   }
@@ -477,7 +421,7 @@ function resolveSkill(ref) {
   )
 }
 
-/** capability.yaml 전체를 id → 문서로 읽는다. 워크플로 교차 검증에 쓴다. */
+/** capability.yaml 전체를 id → 문서로 읽는다. */
 function loadCapabilities() {
   const map = new Map()
   for (const path of walk(join(ROOT, 'capabilities'), (p) => basename(p) === 'capability.yaml')) {
@@ -489,8 +433,7 @@ function loadCapabilities() {
 
 const CAPABILITIES = loadCapabilities()
 
-// 코어가 정한 네트워크 범위의 합집합. 프로파일은 이 안에서만 좁힌다.
-// 비어 있으면 아직 정해지지 않은 것이고, 그때는 프로파일이 처음 정한다 (ADR-0024).
+// 코어가 정한 네트워크 범위의 합집합. 비어 있으면 아직 정해지지 않은 것이다 (ADR-0024).
 const CORE_NETWORK_ALLOWLIST = [
   ...new Set(
     [...CAPABILITIES.values()].flatMap((capability) => [
@@ -508,10 +451,7 @@ function gateNames(gate) {
   return Array.isArray(gate) ? gate : [gate]
 }
 
-/**
- * 워크플로 단계가 실제 Capability 계약과 맞는지 본다.
- * 여기가 없으면 manifest는 통과하는데 워크플로가 계약을 어기는 상태가 가능해진다.
- */
+/** 워크플로 단계가 실제 Capability 계약과 맞는지 본다. */
 function checkWorkflowSteps(file, doc) {
   for (const step of doc.steps ?? []) {
     const capability = CAPABILITIES.get(step.capability)
@@ -573,8 +513,7 @@ function checkWorkflowSteps(file, doc) {
       }
     }
 
-    // 이관 게이트는 하네스가 소유한다. 파일이 실재해야 한다.
-    // 판정 축이 둘 이상이면 배열로 나열한다. 어느 표기든 각 게이트의 파일이 실재해야 한다.
+    // 이관 게이트는 하네스가 소유한다. 문자열이든 배열이든 각 게이트의 파일이 실재해야 한다.
     for (const gate of gateNames(step.gate)) {
       if (!existsSync(join(ROOT, 'workflows', 'gates', `${gate}.md`))) {
         fail(file, `step:${step.id}: 게이트 "workflows/gates/${gate}.md"가 없다.`)
@@ -649,9 +588,7 @@ function checkWorkflowTokens(file, doc) {
     fail(file, ASSUMES_MESSAGE[reason](token))
   }
 
-  // 스캐폴드 변형이 선언된 계층은 그 단계를 red 앞에 두고 있어야 한다 (ADR-0011).
-  // 계층은 전부 필수다. 해당 없을 때 넘어갈 근거가 없으면 그 계층이 해당 없는 작업에서
-  // 흐름이 막힌다 (ADR-0038).
+  // 계층은 전부 필수다. 해당 없을 때 넘어갈 근거가 있어야 한다 (ADR-0038).
   for (const { step, layer } of findLayerStepsWithoutEscape(steps)) {
     fail(
       file,
@@ -660,7 +597,7 @@ function checkWorkflowTokens(file, doc) {
     )
   }
 
-  // 앞 계층이 해당 없으면 그 결과가 없다. 그때 들어올 근거가 없으면 흐름이 막힌다 (ADR-0060).
+  // 앞 계층이 해당 없을 때 들어올 근거가 있어야 한다 (ADR-0060).
   for (const { step, previous } of findLayerEntriesBlockedByPreviousLayer(steps)) {
     fail(
       file,
@@ -690,8 +627,7 @@ function checkWorkflowTokens(file, doc) {
     )
   }
 
-  // moot을 허용하는 계층은 그 분기를 갖고 있어야 한다 (ADR-0012). 허용되지 않는
-  // 계층에 moot을 쓰는 것은 위 checkExpectation이 어휘와 대조해 이미 잡는다.
+  // moot을 허용하는 계층은 그 분기를 갖고 있어야 한다 (ADR-0012).
   for (const { step, evidence } of findMissingMootBranches(steps, vocabulary.evidence)) {
     fail(
       file,
@@ -700,8 +636,7 @@ function checkWorkflowTokens(file, doc) {
     )
   }
 
-  // moot이면 구현과 재실행을 함께 넘어간다. 재실행 쪽 분기만 빠지면 넘어간 구현의
-  // 기록을 기다리게 된다 (ADR-0056).
+  // moot이면 구현과 재실행을 함께 넘어간다 (ADR-0056).
   for (const { step, dependsOn, evidence } of findMootWithoutPassThrough(steps, vocabulary.evidence)) {
     fail(
       file,
@@ -710,8 +645,7 @@ function checkWorkflowTokens(file, doc) {
     )
   }
 
-  // 위 검사는 생산 단계가 이미 있을 때만 조상 여부를 본다. 단계를 통째로 뺀 우회는
-  // 그 검사에 걸리지 않으므로 따로 본다.
+  // 위 검사는 생산 단계가 이미 있을 때만 조상 여부를 본다. 단계를 통째로 뺀 우회는 따로 본다.
   for (const { stepId, reason } of findDocumentationBypass(steps, graph)) {
     fail(
       file,
@@ -722,11 +656,7 @@ function checkWorkflowTokens(file, doc) {
   }
 }
 
-/**
- * 레이어가 이웃 레이어의 이름을 알면 단독으로 쓸 수 없다.
- * 레이어는 requires/produces 토큰으로만 말하고, 누가 그 토큰을 만드는지는
- * 하네스(워크플로·프로파일 routing)가 안다.
- */
+/** 레이어가 이웃 레이어의 이름을 알면 단독으로 쓸 수 없다. 레이어는 requires/produces 토큰으로만 말한다. */
 function checkLayerIndependence(file, doc) {
   const dir = dirname(file)
   const neighbours = [...CAPABILITIES.keys()].filter((id) => id !== doc.id)
@@ -753,10 +683,7 @@ function checkLayerIndependence(file, doc) {
   }
 }
 
-/**
- * 조정자 본체가 도메인 무지 상태로 남아 있는지 검사한다.
- * 여기가 뚫리면 Capability를 추가할 때마다 중앙 문서를 고쳐야 하는 구조로 되돌아간다.
- */
+/** 조정자 본체가 도메인 무지 상태로 남아 있는지 검사한다. */
 function checkOrchestratorPurity(file, doc) {
   const bodyPath = join(dirname(file), doc.agent.file)
   if (!existsSync(bodyPath)) {
@@ -771,23 +698,7 @@ function checkOrchestratorPurity(file, doc) {
   }
 }
 
-/** workflows/*.yaml 전체. 프로파일의 워크플로 확장 검증에 쓴다. */
-/**
- * 워크플로를 id로 찾을 수 있게 미리 읽어 둔다.
- *
- * 이 맵은 **스키마 검증 전**에 만들어진다. 프로파일 검사가 워크플로를 가로질러 봐야
- * 하는데, 그 시점에 워크플로 파일은 아직 자기 차례를 받지 못했기 때문이다. 그래서
- * 여기 들어오는 step은 object라는 보장이 없다 — 빈 원소 하나가 profile.yaml 검사를
- * TypeError로 죽였다.
- *
- * 깨진 step을 걸러내고 나머지로 진행한다. 원인은 그 워크플로 파일 차례에 "스키마 위반
- * /steps/N: must be object"로 정확히 보고되므로 여기서 다시 말하지 않는다. 다른 파일의
- * 검사가 남의 파일 문법 오류로 멈추지 않게 하는 것이 목적이다.
- */
-/**
- * 저장소 안의 다른 git 저장소. `node_modules`와 생성 미러는 보지 않는다 — 전자는
- * 의존성이고 후자는 실행 산물이라 중첩이 정상이다.
- */
+/** 저장소 안의 다른 git 저장소. `node_modules`와 생성 미러는 보지 않는다. */
 function nestedRepos() {
   const skip = new Set(['node_modules', '.git', '.claude', '.codex'])
   const found = []
@@ -824,15 +735,11 @@ const EXECUTOR_TIERS = JSON.parse(
   readFileSync(join(ROOT, 'tooling', 'generators', 'executors.json'), 'utf8'),
 ).tiers
 
-/**
- * 프로파일이 워크플로에 끼워 넣는 도메인 단계를 검사한다.
- * 순서의 단일 출처는 워크플로이고 프로파일은 삽입 지점만 선언한다 — 두 곳에서
- * 경쟁하는 순서 정의를 두지 않기 위해서다.
- */
+/** 프로파일이 워크플로에 끼워 넣는 도메인 단계를 검사한다. 순서의 단일 출처는 워크플로이고 프로파일은 삽입 지점만 선언한다. */
 function checkWorkflowExtensions(file, doc) {
   const runners = resolveRunners(CAPABILITIES, doc.agents ?? [], doc.skills ?? [])
 
-  // 따로 도는 스킬은 역할 없이 단계를 돌린다 (ADR-0055). 역할에 걸던 검사를 여기에도 건다.
+  // 따로 도는 스킬은 역할 없이 단계를 돌린다 (ADR-0055).
   const agentIds = new Set((doc.agents ?? []).map((agent) => agent.id))
   for (const skill of runSkills(doc)) {
     if (agentIds.has(skill.id) || CAPABILITIES.has(skill.id)) {
@@ -849,22 +756,17 @@ function checkWorkflowExtensions(file, doc) {
     fail(file, `skills/${skill}: reader 등급에 쓰기 도구 "${tool}"을 더했다. 읽기 전용이 깨진다 (ADR-0007).`)
   }
 
-  // roster는 오케스트레이터가 실행자 이름을 아는 유일한 통로이고, routing은 판정 결과가
-  // 되돌아갈 소유자를 정한다. 둘 중 하나라도 실재하지 않는 이름을 담으면 그 경로는
-  // 런타임에 끊긴다 — 삽입 지점과 같은 규칙으로 선언 시점에 잡는다.
   for (const { field, index, name, label } of findUnresolvedRunners(doc, runners)) {
     fail(file, `${field}[${index}] "${label}": 실행자 "${name}"가 없다.`)
   }
 
-  // 삽입 단계도 증거로 완료를 판정한다 (ADR-0017). 핵심 단계에 걸던 검사를 같은
-  // 순수 함수로 여기에도 건다 — 도메인 축만 다른 규칙을 쓰면 그것이 곧 구멍이다.
+  // 삽입 단계도 증거로 완료를 판정한다 (ADR-0017).
   const producibleTokens = new Set([...CORE_SIGNALS, ...CORE_ARTIFACTS])
   for (const extension of doc.workflowExtensions ?? []) {
     for (const insert of extension.insert ?? []) {
       const label = `workflowExtensions/${insert.id}`
 
-      // 프로파일은 자기 네임스페이스 아래에서만 토큰을 만든다 (ADR-0001). 남의 것을
-      // 쓰면 그 프로파일을 떼어냈을 때 없는 것을 가리키게 된다.
+      // 프로파일은 자기 네임스페이스 아래에서만 토큰을 만든다 (ADR-0001).
       for (const { token, namespace } of findForeignNamespaceTokens(insertTokens(insert), doc.namespace)) {
         fail(
           file,
@@ -902,8 +804,7 @@ function checkWorkflowExtensions(file, doc) {
     }
   }
 
-  // 삽입 하나씩 보는 아래 검사는 겹침을 놓친다. workflow "*"가 특정 워크플로 블록과
-  // 겹치면 같은 단계가 두 번 들어가는데, 각각은 모든 조건을 만족하기 때문이다.
+  // 삽입 하나씩 보는 아래 검사는 겹침을 놓친다.
   for (const { workflowId, insertId, count } of findDuplicateInserts(doc, WORKFLOWS)) {
     fail(file, `workflowExtensions/${insertId}: 워크플로 "${workflowId}"에 ${count}번 삽입된다. step id는 하나여야 한다.`)
   }
@@ -922,8 +823,7 @@ function checkWorkflowExtensions(file, doc) {
         fail(file, `workflowExtensions/${insert.id}: 실행자 "${insert.runner}"가 없다.`)
       }
 
-      // 대상 워크플로에 앵커 Capability가 없으면 그 흐름에는 해당 단계가 없다는 뜻이다.
-      // 건너뛰는 것이 정상이므로 실패로 보지 않는다. 다만 어디에도 없으면 오타다.
+      // 대상 워크플로에 앵커 Capability가 없으면 건너뛰는 것이 정상이다. 다만 어디에도 없으면 오타다.
       let anchoredAnywhere = false
       for (const workflow of targets) {
         const matches = (workflow.steps ?? []).filter((s) => s.capability === insert.anchorCapability)
@@ -951,16 +851,13 @@ function checkWorkflowExtensions(file, doc) {
   }
 }
 
-/**
- * 프로파일 권한은 좁힐 수만 있다. 넓히면 저장소 설정으로 정책을 우회할 수 있게 된다.
- */
+/** 프로파일 권한은 좁힐 수만 있다. */
 function checkProfilePermissions(file, raw) {
   // 저장소가 적은 팩은 목록에 있어야 한다 (ADR-0051).
   for (const problem of findPackProblems({ catalogs: PACK_CATALOGS, profiles: [raw] })) {
     if (problem.problem === 'unknown-pack') fail(file, describePackProblem(problem))
   }
-  // 나머지 검사는 목록의 팩을 전부 더한 모양에 건다 — 어느 팩의 바인딩도 권한 상한과
-  // 주입 축 검사를 빠져나가지 못한다. 팩의 테스트 계층은 팩마다 따로 본다.
+  // 나머지 검사는 목록의 팩을 전부 더한 모양에 건다. 팩의 테스트 계층은 팩마다 따로 본다.
   const doc = applyPacks(raw, catalogFor(file), 'all')
 
   checkWorkflowExtensions(file, doc)
@@ -977,18 +874,12 @@ function checkProfilePermissions(file, raw) {
     fail(file, `testing.layers.${problem.layer}: ${describeIndistinctLayers(problem)}`)
   }
 
-  // 명령은 있는데 계층 규약이 없으면 테스트를 쓰는 단계가 무엇을 쓸지 모른다.
-  // 막지 않는다 — 저장소가 고르는 자리이고, 하네스가 라이브러리를 아는 순간
-  // 도메인 무관이 무너진다 (ADR-0037).
+  // 명령은 있는데 계층 규약이 없으면 조언만 한다. 막지 않는다 (ADR-0037).
   for (const line of renderLayerAdvice(findLayerAdvice(doc, domainsFor(raw)))) {
     advise(file, line)
   }
 
-  // 선언했는데 아무도 부르지 않는 명령 키. 오타가 나면 양쪽이 조용하다 (ADR-0026).
-  //
-  // 무엇이 불리는지 함께 낸다. 실제 소비 저장소가 `test.component`를 선언했는데 코어는
-  // `test.ui`를 찾고 있었다 — "이건 안 불린다"만 말하면 무엇을 쓸지는 여전히 찾아야
-  // 한다 (ADR-0035).
+  // 선언했는데 아무도 부르지 않는 명령 키 (ADR-0026). 무엇이 불리는지 함께 낸다 (ADR-0035).
   const commandKeys = declaredCommandKeys(CAPABILITIES)
   const unused = findUnusedCommandKeys(doc.commands, commandKeys)
   const missing = commandKeys.filter((key) => !(key in (doc.commands ?? {})))
@@ -1001,8 +892,7 @@ function checkProfilePermissions(file, raw) {
     )
   }
 
-  // 네트워크 범위 선언이 실제로 범위인지 (ADR-0024). 정책이 두 문장을 적어 뒀는데
-  // 둘 다 아무도 읽지 않고 있었다.
+  // 네트워크 범위 선언이 실제로 범위인지 (ADR-0024).
   const profilePermissions = doc.permissions ?? {}
   for (const host of findWidenedHosts(CORE_NETWORK_ALLOWLIST, profilePermissions.networkAllowlist)) {
     fail(
@@ -1049,7 +939,7 @@ function checkProfilePermissions(file, raw) {
   }
 
   checkAgentPermissions(file, doc.agents, doc.permissions ?? { filesystem: 'write', network: 'allowlist' }, 'profile')
-  // 따로 도는 스킬도 도구를 든다 — 등급의 기본 도구에 스킬이 더한 것. 역할과 같은 한도를 건다 (ADR-0055).
+  // 따로 도는 스킬도 도구를 든다. 역할과 같은 한도를 건다 (ADR-0055).
   checkAgentPermissions(
     file,
     runSkills(doc)
@@ -1082,8 +972,7 @@ function checkProfilePermissions(file, raw) {
       fail(file, `binding "${binding.capability}": 훅 주입이 허용되지 않았다.`)
     }
 
-    // 프로파일은 훅을 더할 수만 있다. 기존 blocking 훅을 같은 파일로 다시 선언하면서
-    // blocking:false로 낮추는 것은 게이트를 끄는 것과 같다. (policy: required-verification-hooks)
+    // 프로파일은 훅을 더할 수만 있다. blocking:false로 낮춰 다시 선언하는 것은 게이트를 끄는 것과 같다.
     const blocking = new Set(
       (capability.entrypoints?.hooks ?? []).filter((h) => h.blocking !== false).map((h) => h.file),
     )
@@ -1149,8 +1038,6 @@ function validateFile(path, kind, extraChecks) {
 }
 
 // ---------------------------------------------------------------- 정책 강제 수단 대조
-// policies/*.yaml의 enforcement.validator가 실재하는 검사를 가리키는지 본다.
-// 판정은 policy-enforcement.mjs의 순수 함수가 하고 여기서는 수집과 보고만 한다.
 
 const declaredEnforcement = []
 
@@ -1183,29 +1070,19 @@ const targets = [
 
 for (const [path, kind, extra] of targets) validateFile(path, kind, extra)
 
-// 아래 셋은 정책 수집에 기대지 않는다. 파일시스템·package.json·레지스트리 상수만
-// 보므로 고아 검증기 게이트 밖에 둔다.
-//
-// 전에는 그 게이트 안에 있었다. 무관한 정책 하나가 스키마에서 걸리면 이 셋이 조용히
-// 꺼졌고, skip 메시지는 고아 검증기만 말해서 나머지가 사라진 것을 아무도 몰랐다 —
-// 그 게이트의 주석이 경계하던 상태를 그 게이트 안에서 만든 셈이었다.
+// 아래 셋은 정책 수집에 기대지 않으므로 고아 검증기 게이트 밖에 둔다.
 
-// 소비 저장소를 하네스 안에 중첩하면 isolation: worktree가 아무것도 격리하지 못한다
-// (ADR-0020). submodule은 선언된 중첩이라 대상이 아니다.
+// 소비 저장소를 하네스 안에 중첩하면 isolation: worktree가 아무것도 격리하지 못한다 (ADR-0020).
 const gitmodules = existsSync(join(ROOT, '.gitmodules'))
   ? readFileSync(join(ROOT, '.gitmodules'), 'utf8')
   : ''
-// 신뢰성을 집계할 입력이 계약에 있어야 한다. 지우면 그 지표를 영영 못 만든다.
+// 신뢰성을 집계할 입력이 계약에 있어야 한다.
 const EVENT_SCHEMA = join(ROOT, 'packages', 'telemetry-contracts', 'event.schema.json')
 for (const { field, metric } of findMissingAggregationInputs(readJson(EVENT_SCHEMA), AGGREGATION_INPUTS)) {
   fail(EVENT_SCHEMA, `집계 입력 '${field}'이 없다 — ${metric}. (ADR-0030)`)
 }
 
-// 훅이 실재하지 않는 이벤트를 선언하면 실행 주체가 생겨도 영영 안 불린다. 그런데
-// 문서는 blocking이라고 적혀 있어 읽는 사람은 막힌다고 믿는다 (ADR-0036).
-//
-// 목록이 비면 모든 훅이 틀린 것이 되어 오탐이 쏟아진다. 텔레메트리 매핑이 같은
-// 이유로 같은 가드를 갖고 있다 (ADR-0031) — 바로 옆인데 안 쓰고 있었다 (#97 리뷰).
+// 훅이 선언한 이벤트는 실재해야 한다 (ADR-0036). 목록이 비면 오탐이 쏟아지므로 있을 때만 판정한다.
 const POLICY_SCHEMA = join(POLICY_SCHEMA_DIR, 'policy.schema.json')
 const HOOK_EVENTS = knownHookEvents(readJson(POLICY_SCHEMA))
 if (HOOK_EVENTS.length === 0) {
@@ -1225,7 +1102,7 @@ if (HOOK_EVENTS.length === 0) {
   }
 }
 
-// 없는 절을 가리키는 참조. 읽는 사람은 문서가 낡은 것인지 참조가 틀린 것인지 모른다.
+// 없는 절을 가리키는 참조.
 const DOC_SOURCES = [
   ...walk(join(ROOT, 'docs'), (p) => p.endsWith('.md')),
   // 테스트는 픽스처로 없는 절을 일부러 적는다. 그것은 참조가 아니다.
@@ -1250,8 +1127,7 @@ for (const name of findToolCommandsWithoutNote(TOOL_COMMANDS)) {
   fail(join(ROOT, 'tooling', 'generators', 'commands.mjs'), `도구 커맨드 '${name}'에 note가 없다. 무엇을 읽고 무엇을 안 하는지가 설명의 전부다. (ADR-0034)`)
 }
 
-// 도구 커맨드가 없는 npm 스크립트를 가리키면, 부른 사람은 커맨드가 깨졌는지 자기가
-// 틀렸는지 모른다.
+// 도구 커맨드가 없는 npm 스크립트를 가리키는지 본다.
 const PACKAGE_JSON = join(ROOT, 'package.json')
 for (const { command, script } of findMissingToolScripts(
   TOOL_COMMANDS,
@@ -1260,13 +1136,11 @@ for (const { command, script } of findMissingToolScripts(
   fail(PACKAGE_JSON, `커맨드 '${command}'이 'npm run ${script}'를 가리키는데 그 스크립트가 없다. (ADR-0032)`)
 }
 
-// 프로파일이 없는 이벤트를 매핑하면 차원 하나를 통째로 잃고, 그 사실이 어디서도 안 보인다.
+// 프로파일이 없는 이벤트를 매핑하는지 본다.
 const PROFILE_DOCS = new Map(
   PROFILE_PATHS.map((path) => [relative(ROOT, path), readProfile(path)]).filter(([, doc]) => doc),
 )
-//
-// 코어 목록이 비면 모든 매핑이 틀린 것이 되어 오탐이 쏟아진다. 목록이 있을 때만
-// 판정한다 — 아래 고아 검증기 게이트가 같은 이유로 같은 가드를 갖고 있다.
+// 코어 목록이 비면 오탐이 쏟아진다. 목록이 있을 때만 판정한다.
 const EVENT_SCHEMA_PATH = join(ROOT, 'packages', 'telemetry-contracts', 'event.schema.json')
 const CORE_EVENTS = knownEventNames(readJson(EVENT_SCHEMA_PATH))
 if (CORE_EVENTS.length === 0) {
@@ -1281,7 +1155,7 @@ if (CORE_EVENTS.length === 0) {
   }
 }
 
-// 목록과 ADR 대조표가 갈리면 왜 그 필드가 있는지가 사라진다.
+// 목록과 ADR 대조표가 갈리는지 본다.
 const ADR_0030 = join(ROOT, 'docs', 'adr', '0030-reliability-inputs.md')
 const inputDrift = findAggregationTableDrift(readFileSync(ADR_0030, 'utf8'))
 for (const field of inputDrift.onlyInTable) {
@@ -1291,7 +1165,7 @@ for (const field of inputDrift.onlyInList) {
   fail(ADR_0030, `AGGREGATION_INPUTS의 '${field}'이 대조표에 없다. 목록에만 있으면 왜 있는지가 사라진다. (ADR-0030)`)
 }
 
-// 에스컬레이션은 끝나야 한다. 재시도와 달리 상한이 없어 사슬이 돌면 무한하다.
+// 에스컬레이션은 끝나야 한다.
 for (const { capability, escalateTo } of findDanglingEscalations(CAPABILITIES)) {
   fail(
     join(ROOT, 'capabilities', capability, 'capability.yaml'),
@@ -1308,7 +1182,7 @@ for (const { cycle } of findEscalationCycles(CAPABILITIES)) {
   )
 }
 
-// 백그라운드로 도는 쓰기 역할은 격리를 선언해야 한다. 부른 쪽과 같은 트리를 고친다.
+// 백그라운드로 도는 쓰기 역할은 격리를 선언해야 한다.
 for (const { capability, agent } of findUnisolatedBackgroundAgents(CAPABILITIES)) {
   fail(
     join(ROOT, 'capabilities', capability, 'capability.yaml'),
@@ -1317,8 +1191,7 @@ for (const { capability, agent } of findUnisolatedBackgroundAgents(CAPABILITIES)
   )
 }
 
-// 리뷰 봇의 상표명은 저장소에 남기지 않는다. 하네스는 특정 벤더의 것이 아니고,
-// 이름은 낡는다 — 열여섯 곳에 들어와 있었다 (#108).
+// 리뷰 봇의 상표명은 저장소에 남기지 않는다.
 const NAME_SOURCES = [
   ...walk(join(ROOT, 'docs'), (p) => p.endsWith('.md')),
   ...walk(join(ROOT, 'tooling'), (p) => p.endsWith('.mjs')),
@@ -1330,7 +1203,7 @@ for (const { path, name, line } of findVendorNames(
   fail(join(ROOT, path), `${line}행에 '${name}'이 있다. 리뷰 봇의 상표명을 적지 않는다 — 붙는 봇은 저장소마다 다르다.`)
 }
 
-// 게이트가 본다고 적은 증거는 어휘에 있는 증거여야 한다. 단계 안내가 그 이름을 그대로 보여 준다.
+// 게이트가 본다고 적은 증거는 어휘에 있는 증거여야 한다.
 const GATE_HEADERS = walk(join(ROOT, 'workflows', 'gates'), (p) => p.endsWith('.md')).map((p) => [
   relative(join(ROOT, 'workflows', 'gates'), p).replace(/\.md$/, ''),
   parseGateHeader(readFileSync(p, 'utf8')),
@@ -1342,7 +1215,7 @@ for (const { gate, name } of findUnknownGateEvidence(GATE_HEADERS, vocabulary.ev
   )
 }
 
-// 격리된 역할의 산출은 다음 단계에 닿지 않는다. 흐름에는 커밋이 붙지 않는다.
+// 격리된 역할의 산출은 다음 단계에 닿지 않는다.
 for (const { workflow, step, agent, next } of findIsolatedRolesFeedingLaterSteps(WORKFLOWS, CAPABILITIES)) {
   fail(
     join(ROOT, 'workflows', `${workflow}.yaml`),
@@ -1368,8 +1241,7 @@ for (const command of findChecksMissingFromCi(checkScript, ciCommands)) {
   fail(WORKFLOW, `"${command}"이 npm run check에는 있는데 CI에 없다. 로컬에서만 돌고 병합을 막지 못한다.`)
 }
 
-// README의 결정 기록도 손으로 옮겨 적는 목록이라 갈라진다. ADR이 스물다섯인데 표는
-// 열을 적고 있었다.
+// README의 결정 기록 표가 ADR과 갈리는지 본다.
 const ADR_DIR = join(ROOT, 'docs', 'adr')
 const ROOT_README = join(ROOT, 'README.md')
 const ADR_MESSAGE = {
@@ -1380,7 +1252,7 @@ for (const { number, problem } of findAdrIndexDrift(readFileSync(ROOT_README, 'u
   fail(ROOT_README, ADR_MESSAGE[problem](number))
 }
 
-// 표를 손으로 옮겨 적는 한 레지스트리와 갈라진다. 세 번 났다.
+// `policies/README.md`의 표가 레지스트리와 갈리는지 본다.
 const README = join(ROOT, 'policies', 'README.md')
 const TABLE_MESSAGE = {
   'not-in-registry': (n) => `표가 검증기 "${n}"을 이름으로 적었는데 레지스트리에 없다.`,
@@ -1390,14 +1262,7 @@ for (const { name, problem } of findEnforcementTableDrift(readFileSync(README, '
   fail(README, TABLE_MESSAGE[problem](name))
 }
 
-// 아래 둘은 수집된 정책과 레지스트리를 대조한다. 강제 수단만 남고 근거가 사라진
-// 상태를 보는 것이라 개별 정책이 아닌 여기서 본다.
-//
-// 정책이 하나라도 스키마에서 걸리면 checkPolicyEnforcement가 그 파일에 닿지 못해
-// 수집이 비고, 멀쩡한 검증기가 고아로 보인다. 수집이 완전할 때만 판정한다.
-//
-// "problems가 하나라도 있으면 건너뛴다"로 하지 않는 이유는, 무관한 파일의 문제 하나로
-// 이 검사가 조용히 꺼지기 때문이다. 꺼질 때는 꺼졌다고 출력한다.
+// 아래 둘은 수집된 정책과 레지스트리를 대조한다. 수집이 완전할 때만 판정하고, 꺼질 때는 꺼졌다고 출력한다.
 if (declaredEnforcement.length === POLICY_PATHS.length) {
   for (const id of findUnknownProjections(declaredEnforcement)) {
     fail(
@@ -1426,7 +1291,7 @@ if (checked.length === 0) {
 for (const line of checked) console.log(`  ${line}`)
 
 if (advisories.length > 0) {
-  // 파일별로 묶는다. 한 프로파일에 조언이 넷이면 경로가 네 번 나온다.
+  // 파일별로 묶는다.
   const byFile = new Map()
   for (const { file, message } of advisories) {
     if (!byFile.has(file)) byFile.set(file, [])

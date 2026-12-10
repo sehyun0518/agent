@@ -1,7 +1,4 @@
 // 팩 목록 파일을 읽는다. 판정은 profile-packs.mjs에 있다 (ADR-0051).
-//
-// 목록은 하네스에 하나다 — `packs/packs.yaml`. 전에는 도메인 프로파일 옆에 있었고
-// 프로파일마다 하나씩 둘 수 있었다. 프로파일 파일이 사라져서 자리가 하나로 줄었다 (ADR-0059).
 
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -15,16 +12,11 @@ export function packCatalogDir(root) {
   return join(root, PACK_CATALOG_DIR)
 }
 
-/** 팩 목록 경로. */
 export function packCatalogPath(root) {
   return join(packCatalogDir(root), PACK_CATALOG_FILE)
 }
 
-/**
- * 팩 목록. 없거나 못 읽으면 null — 깨진 목록을 알리는 일은 검증기가 한다.
- *
- * @param {string} root 하네스 루트
- */
+/** 팩 목록. 없거나 못 읽으면 null. */
 export function readPackCatalog(root) {
   const path = packCatalogPath(root)
   if (!existsSync(path)) return null
@@ -37,13 +29,8 @@ export function readPackCatalog(root) {
 }
 
 /**
- * 팩을 하나도 고르지 않아도 놓이는 것. 목록의 `base`를, 팩을 더할 수 있는 문서 모양으로
- * 돌려준다 — 생성기 · 검증기 · 브리핑이 전에 팩 목록을 읽던 자리에서 이것을 읽는다.
- *
- * `kind: 'domain'`은 파일에 적는 값이 아니다. "팩이 더해지는 쪽"을 가리키는 내부 표지다.
- *
+ * 팩을 하나도 고르지 않아도 놓이는 것. `kind: 'domain'`은 파일에 적는 값이 아니라 내부 표지다.
  * @param {{namespace?: string, base?: object} | null} catalog
- * @returns {object | null}
  */
 export function baseProfile(catalog) {
   if (!catalog || typeof catalog.namespace !== 'string') return null
@@ -60,14 +47,7 @@ export function baseProfile(catalog) {
 
 const SKIP = new Set(['node_modules', '.git', '.agent-harness', 'dist', 'build', 'Pods'])
 
-/**
- * 저장소의 package.json들에 있는 의존성 이름. 워크스페이스를 따라가지 않고 얕게 훑는다 —
- * 제안에 쓰는 것이라 놓쳐도 사람이 적으면 된다.
- *
- * @param {string} repo
- * @param {number} depth 루트에서 몇 단계 아래까지 보는가
- * @returns {Set<string>}
- */
+/** 저장소의 package.json들에 있는 의존성 이름. 워크스페이스를 따라가지 않고 얕게 훑는다. */
 export function repositoryDependencies(repo, depth = 3) {
   const names = new Set()
   const visit = (dir, left) => {
@@ -79,7 +59,7 @@ export function repositoryDependencies(repo, depth = 3) {
           for (const name of Object.keys(doc?.[field] ?? {})) names.add(name)
         }
       } catch {
-        // 깨진 package.json은 건너뛴다. 초기 설정이 고칠 일이 아니다.
+        // 깨진 package.json은 건너뛴다.
       }
     }
     if (left === 0) return

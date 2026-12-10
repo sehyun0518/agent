@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 // `npm run record -- <workflow> <step> <kind> <status>` — 증거 레코드 한 건을 적는다.
-//
-// 모양이 맞지 않으면 적지 않고 0이 아닌 코드로 끝난다. 판단은 record.mjs에 있고
-// 회귀 케이스가 거기 붙는다 (ADR-0052).
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { dirname, relative } from 'node:path'
@@ -43,7 +40,6 @@ const flags = {}
 for (let i = 0; i < args.length; i += 1) {
   if (used.has(i) || !VALUE_FLAGS.includes(args[i])) continue
   const value = args[i + 1]
-  // 값 없이 주면 다음 인자를 삼키거나 조용히 빈 값으로 적는다.
   if (value === undefined || value.startsWith('--')) {
     console.error(`${args[i]} 뒤에 값이 없다.`)
     process.exit(2)
@@ -84,18 +80,15 @@ if (!known.includes(stepId)) {
   process.exit(2)
 }
 
-// 이 단계가 남긴다고 선언한 증거. 워크플로의 단계면 capability에서, 팩이 끼운 단계면
-// 팩 목록에서 온다.
+// 이 단계가 남긴다고 선언한 증거 — 워크플로의 단계면 capability에서, 팩이 끼운 단계면 팩 목록에서 온다.
 const step = (workflow?.steps ?? []).find((s) => s?.id === stepId)
 const capability = step ? loadCapabilities().get(step.capability) : null
 const variant = capability?.variants?.[step?.variant]
 const inserted = step ? null : insertedStep(workflow, stepId, profiles)
 const declared = step ? (variant?.evidence ?? capability?.evidence ?? []) : (inserted?.evidence ?? [])
-// 끼워 넣은 단계는 자기 네임스페이스 토큰도 레코드로 남긴다. 알림에서는 그것도 선언으로 센다.
+// 끼워 넣은 단계의 네임스페이스 토큰도 알림에서는 선언으로 센다.
 const expected = [...declared, ...(inserted?.produces ?? []).map((kind) => ({ kind }))]
-// 끼운 단계는 capability가 없다. 그 단계를 도는 실행자(따로 도는 스킬이나 역할)가 만든 것이다.
-// 흐름 밖에서 오는 증거(사용자의 선택 · 다른 흐름의 확인)는 이 단계의 역할이 만든 것이
-// 아니다. 역할 이름을 찍으면 추천이 결정으로 기록된다 (ADR-0050).
+// 흐름 밖에서 오는 증거에는 역할 이름을 찍지 않는다 (ADR-0050). 끼운 단계는 그 단계를 도는 실행자가 만든 것이다.
 const external = externalConditions(step, declared.map((e) => e?.kind)).some((e) => e.evidence === kind)
 const producer = external
   ? undefined
@@ -146,9 +139,8 @@ if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(run.runId)) {
 }
 
 const file = evidencePath(base, run.runId)
-// 소비 저장소에서는 그 저장소 기준으로 보여 준다. 하네스 기준이면 ../가 줄줄이 붙는다.
 const shown = relative(base, file)
-/** 읽기 · 쓰기가 막히면 스택 대신 무엇이 안 됐는지 말하고 끝낸다. 적은 것은 없다. */
+/** 읽기 · 쓰기가 막히면 스택 대신 무엇이 안 됐는지 말하고 끝낸다. */
 const orRefuse = (what, action) => {
   try {
     return action()

@@ -18,7 +18,6 @@ function readToml(text) {
 }
 
 // Claude 에이전트와 동일한 선언에서 Codex 프로젝트 서버 설정을 유도한다.
-// 모르는 필드는 버리지 않는다. 인증 설정이 빠진 채 생성되는 일을 막는다.
 export function renderCodexMcp(agents) {
   const servers = new Map()
   for (const agent of agents) {

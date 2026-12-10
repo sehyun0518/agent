@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 // `npm run init -- <소비저장소 경로>` — 프로파일 뼈대를 놓고 채울 것을 말한다.
-//
-// 파일을 읽고 쓰는 것까지가 이 파일의 일이다. 판단은 init.mjs에 있고 회귀 케이스가
-// 거기 붙는다.
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
 import { join, dirname, basename, resolve } from 'node:path'
@@ -33,7 +30,7 @@ if (!statSync(repo).isDirectory()) {
   process.exit(2)
 }
 
-// 코어가 무엇을 찾는지는 선언에서 유도한다. 여기 옮겨 적지 않는다.
+// 코어가 무엇을 찾는지는 선언에서 유도한다.
 const capabilities = new Map()
 for (const path of walk(join(HARNESS, 'capabilities'), (p) => basename(p) === 'capability.yaml')) {
   const doc = parseYaml(readFileSync(path, 'utf8'))
@@ -111,8 +108,7 @@ console.log('\n다음')
 console.log(`  node ${join('<하네스>', 'tooling', 'validators', 'validate.mjs')} --profile ${join('.agent-harness', 'profile.yaml')}`)
 console.log('  채우지 않은 계층 규약은 고른 팩의 것을 제안받는다 (ADR-0037)')
 
-// 프로파일만 있으면 이 저장소에서 흐름을 시작할 수 없다 — 역할·스킬·커맨드가
-// 하네스 안에만 있기 때문이다. 실제로 `commands`가 0인 저장소를 봤다 (ADR-0040).
+// 프로파일만 있으면 흐름을 시작할 수 없다 — 역할·스킬·커맨드가 하네스 안에만 있기 때문이다 (ADR-0040).
 const mirrored = existsSync(join(dir, 'generated.json'))
 console.log(`\n생성물  ${mirrored ? '이 저장소에 있다 — 하네스를 올렸으면 다시 낸다' : '아직 없다 — /step 같은 커맨드를 칠 수 없다'}`)
 console.log(`  npm run generate -- --check --into ${shellArg(repo)}   먼저 무엇이 바뀌는지 본다`)
