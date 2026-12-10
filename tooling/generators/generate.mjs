@@ -416,7 +416,7 @@ function renderCodexEntry({ capabilities, workflows, profiles }) {
   return (
     `# Codex Agent Harness\n\n` +
     `**이 파일은 생성물이다. 직접 편집하지 않는다.** 소스를 고치고 \`npm run generate\`를 돌린다.\n\n` +
-    renderCodexFlowSection(flowChoices(workflows)) +
+    renderCodexFlowSection(flowChoices(workflows), HARNESS_PATH) +
     `## 단일 출처\n\n` +
     `| 영역 | 위치 |\n|---|---|\n` +
     `| 작업 계약 | \`capabilities/<id>/capability.yaml\` |\n` +

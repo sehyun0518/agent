@@ -6760,7 +6760,7 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
   const RULES = [
     '고른 흐름과 이유를 한 줄로 말하고 그 흐름의 명령(`/change` 등)으로 넘어간다. 매번 확인을 구하지 않는다.',
     '둘 이상에 걸치거나 어느 것에도 맞지 않으면 고르지 않고 사용자에게 묻는다. 후보와 갈리는 점을 함께 말한다.',
-    '코드를 바꾸기 전에 사용자가 정해야 하는 것이 있으면 `decide`가 먼저다. 원인을 모르면 `investigate`가 먼저다.',
+    '코드를 바꾸기 전에 사용자가 정해야 하는 것이 있으면 `decide`가 먼저다. 원인을 모르면 `investigate`가 먼저다 — 다만 출시된 것에서 지금 나고 있는 문제는 `incident`가 먼저다.',
     '`change-light`는 그 흐름의 설명에 적힌 시작 조건에 답한 뒤에만 고른다. 망설여지면 `change`다.',
     '고른 뒤의 순서는 여기 옮겨 적지 않는다. 그 흐름의 명령과 워크플로 파일이 단일 출처다.',
   ]
@@ -6906,6 +6906,15 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
       fe.CODEX_FLOW_NOTE,
       'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 `workflows/<흐름 id>.yaml`을 읽고 그 순서대로 진행한다.',
     )
+  })
+
+  test('U7 codexFlowNote: 소비 저장소로 낼 때는 하네스 안의 워크플로 파일을 가리킨다', () => {
+    assert.equal(fe.codexFlowNote(null), fe.CODEX_FLOW_NOTE)
+    assert.equal(fe.codexFlowNote('.'), fe.CODEX_FLOW_NOTE)
+    assert.equal(fe.codexFlowNote('   '), fe.CODEX_FLOW_NOTE)
+    const out = fe.codexFlowNote('.agent-harness/harness')
+    assert.equal(out.includes('`.agent-harness/harness/workflows/<흐름 id>.yaml`'), true)
+    assert.equal(fe.renderCodexFlowSection(SYNTH, '.agent-harness/harness').includes(out), true)
   })
 
   test('U7 renderCodexFlowSection: 비면 빈 문자열이다', () => {

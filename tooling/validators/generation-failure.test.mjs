@@ -432,7 +432,7 @@ const WORK_LEAD = '**일을 받으면 먼저 흐름을 고른다.** 받은 일�
 const WORK_RULES = [
   '고른 흐름과 이유를 한 줄로 말하고 그 흐름의 명령(`/change` 등)으로 넘어간다. 매번 확인을 구하지 않는다.',
   '둘 이상에 걸치거나 어느 것에도 맞지 않으면 고르지 않고 사용자에게 묻는다. 후보와 갈리는 점을 함께 말한다.',
-  '코드를 바꾸기 전에 사용자가 정해야 하는 것이 있으면 `decide`가 먼저다. 원인을 모르면 `investigate`가 먼저다.',
+  '코드를 바꾸기 전에 사용자가 정해야 하는 것이 있으면 `decide`가 먼저다. 원인을 모르면 `investigate`가 먼저다 — 다만 출시된 것에서 지금 나고 있는 문제는 `incident`가 먼저다.',
   '`change-light`는 그 흐름의 설명에 적힌 시작 조건에 답한 뒤에만 고른다. 망설여지면 `change`다.',
   '고른 뒤의 순서는 여기 옮겨 적지 않는다. 그 흐름의 명령과 워크플로 파일이 단일 출처다.',
 ]
@@ -513,7 +513,12 @@ test('I12: 낸 .codex/AGENTS.md의 「흐름 고르기」 절이 단일 출처 �
     assert.notEqual(sourceAt, -1, '## 단일 출처 절이 있어야 한다')
     assert.ok(sectionAt < sourceAt, '흐름 고르기 절이 단일 출처 앞에 있어야 한다')
     assert.ok(codex.includes(body), 'work.md 본문이 글자 그대로 들어 있어야 한다')
-    assert.ok(codex.indexOf(CODEX_NOTE) > codex.indexOf(body), 'Codex 한 줄이 본문 뒤에 있어야 한다')
+    // 소비 저장소에는 워크플로 파일이 없다 — 하네스 안의 것을 가리켜야 따라갈 수 있다.
+    const note = /Codex에는 슬래시 명령이 없다\. 「그 흐름의 명령」 자리에서는 `(.+)\/workflows\/<흐름 id>\.yaml`을 읽고 그 순서대로 진행한다\./.exec(codex)
+    assert.ok(note, 'Codex 한 줄이 있어야 한다')
+    assert.ok(note.index > codex.indexOf(body), 'Codex 한 줄이 본문 뒤에 있어야 한다')
+    assert.equal(codex.includes(CODEX_NOTE), false, '소비 저장소 기준의 없는 경로를 가리키지 않는다')
+    assert.ok(existsSync(join(dir, note[1], 'workflows/change.yaml')), `${note[1]}에 워크플로 파일이 있어야 한다`)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

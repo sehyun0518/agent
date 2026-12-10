@@ -11,7 +11,7 @@ export const FLOW_ENTRY_LEAD =
 export const FLOW_ENTRY_RULES = [
   '고른 흐름과 이유를 한 줄로 말하고 그 흐름의 명령(`/change` 등)으로 넘어간다. 매번 확인을 구하지 않는다.',
   '둘 이상에 걸치거나 어느 것에도 맞지 않으면 고르지 않고 사용자에게 묻는다. 후보와 갈리는 점을 함께 말한다.',
-  '코드를 바꾸기 전에 사용자가 정해야 하는 것이 있으면 `decide`가 먼저다. 원인을 모르면 `investigate`가 먼저다.',
+  '코드를 바꾸기 전에 사용자가 정해야 하는 것이 있으면 `decide`가 먼저다. 원인을 모르면 `investigate`가 먼저다 — 다만 출시된 것에서 지금 나고 있는 문제는 `incident`가 먼저다.',
   '`change-light`는 그 흐름의 설명에 적힌 시작 조건에 답한 뒤에만 고른다. 망설여지면 `change`다.',
   '고른 뒤의 순서는 여기 옮겨 적지 않는다. 그 흐름의 명령과 워크플로 파일이 단일 출처다.',
 ]
@@ -44,11 +44,20 @@ export function renderFlowEntry(choices) {
   return `${FLOW_ENTRY_LEAD}\n\n${table}\n${rules}\n`
 }
 
-/** @param {FlowChoice[]} choices */
-export function renderCodexFlowSection(choices) {
+/** 소비 저장소로 낼 때는 워크플로 파일이 하네스 안에 있다. */
+export function codexFlowNote(harnessPath) {
+  if (!nonEmpty(harnessPath) || harnessPath === '.') return CODEX_FLOW_NOTE
+  return CODEX_FLOW_NOTE.replace('`workflows/<흐름 id>.yaml`', `\`${harnessPath}/workflows/<흐름 id>.yaml\``)
+}
+
+/**
+ * @param {FlowChoice[]} choices
+ * @param {string|null} [harnessPath] 소비 저장소 기준 하네스 경로
+ */
+export function renderCodexFlowSection(choices, harnessPath) {
   const entry = renderFlowEntry(choices)
   if (entry === '') return ''
-  return `## 흐름 고르기\n\n${entry}\n${CODEX_FLOW_NOTE}\n\n`
+  return `## 흐름 고르기\n\n${entry}\n${codexFlowNote(harnessPath)}\n\n`
 }
 
 /** @returns {Array<{name: 'work', kind: 'entry', title: string, description: string, choices: FlowChoice[]}>} */
