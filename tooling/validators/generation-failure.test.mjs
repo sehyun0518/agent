@@ -179,3 +179,55 @@ test('I7: Git 단계의 머리줄은 번호 없이 Git 단계라고 적는다', 
 test('I8: 팩이 없으면 끼운 단계가 개수에 들지 않는다', () => {
   assert.equal(headline('', 'change', 'documentation'), '단계  documentation   (change 21/23)')
 })
+
+// 문장의 글자는 고정이고 줄바꿈 위치는 고정이 아니다. 낱말 사이는 공백 덩어리로 본다.
+function sentence(text) {
+  const words = text.trim().split(/\s+/).map((w) => w.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&'))
+  return new RegExp(words.join('\\s+'))
+}
+
+// 소스 문서 → 생성기 프로세스(공백 접기 · 200자 자르기) → 소비 저장소의 파일.
+// 시작 조건 문장이 생성된 설명의 끝까지 남는지는 생성기를 돌려야만 보인다.
+function generateInto(prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  mkdirSync(join(dir, '.agent-harness'))
+  writeFileSync(join(dir, '.agent-harness/profile.yaml'), 'id: demo\nkind: repository\npacks: []\n')
+  const r = spawnSync(process.execPath,
+    ['tooling/generators/generate.mjs', '--into', dir], { cwd: root, encoding: 'utf8' })
+  return { dir, r }
+}
+
+test('I9: 소비 저장소로 낸 /change-light 명령의 설명 한 줄에 시작 조건 두 문장이 마침표까지 남는다', () => {
+  const { dir, r } = generateInto('harness-light-start-condition-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const text = readFileSync(join(dir, '.claude/commands/change-light.md'), 'utf8')
+    const description = text.match(/^description: (.*)$/m)?.[1]
+    assert.ok(description, 'description 줄이 있어야 한다')
+    const second = '프로파일이 사람이 보는 출력을 통합 · E2E 계층에 배정한 저장소에서는 그 출력을 바꾸는 변경을 이 흐름으로 시작하지 않는다.'
+    const third = '시작 전에 계약 고정 역할 문서의 통합 계층 두 질문에 답해 본다 (ADR-0072).'
+    const secondAt = description.indexOf(second)
+    const thirdAt = description.indexOf(third)
+    assert.notEqual(secondAt, -1, `둘째 문장이 설명에 마침표까지 있어야 한다: ${description}`)
+    assert.notEqual(thirdAt, -1, `셋째 문장이 (ADR-0072).까지 설명에 있어야 한다: ${description}`)
+    // 순서가 계약이다 — 둘째가 셋째 앞, 둘 다 200자 안에서 끝난다.
+    assert.ok(secondAt < thirdAt, '둘째 문장이 셋째 문장 앞에 있어야 한다')
+    assert.ok(thirdAt + third.length <= 200, `셋째 문장이 200자 안에서 끝나야 한다: ${thirdAt + third.length}`)
+    assert.match(description, /^통합 경계와 사용자 여정을 건드리지 않는 변경을 unit → ui 두 계층의 red-green으로 끝낸다\./)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I10: 소비 저장소가 받는 계약 고정 역할 문서에 통합 계층의 질문이 들어 있다', () => {
+  const { dir, r } = generateInto('harness-spec-role-questions-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const text = readFileSync(join(dir, '.claude/agents/spec.md'), 'utf8')
+    const head = sentence('**통합 계층은 아래 가운데 하나라도 참이면 해당 있음입니다** (ADR-0072).')
+    assert.match(text, head)
+    assert.match(text, /testing\.layers\.integration\.filePatterns/)
+    // 질문은 승인 문단 앞에 있다.
+    const approval = text.search(/통합 · E2E를\s+해당 없음으로\s+판정하면\s+사람의\s+승인이/)
+    assert.notEqual(approval, -1, '승인 문단이 있어야 한다')
+    assert.ok(text.search(head) < approval, '질문이 승인 문단 앞에 있어야 한다')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

@@ -16,6 +16,7 @@
 | ui | `test.ui.result`가 있거나, 계약 고정 단계가 `test.ui.applicability`를 `not-applicable`로 판정함 |
 | integration | `test.integration.result` 또는 `test.integration.manual-result`가 있거나, 계약 고정 단계가 `test.integration.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있음** |
 | e2e | `test.e2e.result` 또는 `test.e2e.manual-result`가 있거나, 계약 고정 단계가 `test.e2e.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있음** |
+| integration의 해당 없음 사유 | 사유가 통합 계층의 두 질문(계약 고정 역할 문서의 해당 여부 판정 · ADR-0072)에 각각 답하고, 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를 적었음. 하나라도 빠지면 **차단**. 사람이 읽어 본다 — 도구는 보지 않는다 |
 
 증거가 없는데 **해당 없음 판정도 없으면** 차단한다. 판정은 계약 고정 단계가 내고 그
 사유를 담는다 — 실행 계층이 자기 일의 유무를 스스로 선언하지 않는다 (ADR-0038).

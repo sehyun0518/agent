@@ -66,6 +66,9 @@
 - `test.integration.applicability`와 `test.e2e.applicability`가 둘 다 `not-applicable`이다.
   하나라도 해당 있음이면 **거기서 멈추고 `change`로 옮긴다** — 이 흐름에는 그 계층을
   돌릴 단계가 없고, `review`가 두 판정을 전이 조건으로 다시 본다.
+- 프로파일이 사람이 보는 출력을 통합 · E2E 계층에 배정한 저장소에서는 그 출력을 바꾸는 변경을
+  이 흐름으로 시작하지 않는다. 시작 전에 통합 계층의 두 질문(`capabilities/specification/agents/spec.md`의
+  해당 여부 판정 · ADR-0072)에 답해 본다. 하나라도 참이면 `change`로 시작한다.
 
 옮길 때 계약과 테스트 계획은 그대로 쓴다. `change`의 `requirements`부터 다시 밟고
 `specification`은 이미 고정한 것을 확인하는 것으로 지난다.
