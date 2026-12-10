@@ -76,11 +76,90 @@ export const APPROVAL_LAYERS = ['integration', 'e2e']
  */
 export function approvalOf(passThrough, evidence) {
   if (passThrough?.reason !== 'not-applicable' || !APPROVAL_LAYERS.includes(passThrough.layer)) return null
+  return approvalState(evidence)
+}
+
+/** 마지막 `approval-record`가 `granted`인가. */
+function approvalState(evidence) {
   let last = null
   for (const record of Array.isArray(evidence) ? evidence : []) {
     if (record?.kind === 'approval-record') last = record.status
   }
   return last === 'granted' ? 'granted' : 'missing'
+}
+
+/**
+ * 이 안내가 해당 없음 판정의 승인을 말해야 하는가.
+ * @param {{capability?: string|null, declaredKinds?: string[]|null, evidence?: object[]|null}} input
+ * @returns {null | {layers: string[], approval: 'granted' | 'missing'}}
+ */
+export function approvalNoticeOf(input) {
+  const { capability, declaredKinds, evidence } = input ?? {}
+  if (!Array.isArray(evidence)) return null
+  const kinds = Array.isArray(declaredKinds) ? declaredKinds : []
+  const placed = capability === 'review' || APPROVAL_LAYERS.some((layer) => kinds.includes(`test.${layer}.applicability`))
+  if (!placed) return null
+  const layers = APPROVAL_LAYERS.filter((layer) => {
+    let last = null
+    for (const record of evidence) {
+      if (record?.kind === `test.${layer}.applicability`) last = record.status
+    }
+    return last === 'not-applicable'
+  })
+  return layers.length > 0 ? { layers, approval: approvalState(evidence) } : null
+}
+
+/**
+ * 해당 여부 증거를 선언한 첫 단계의 id.
+ * @param {Array<{id?: string, capability?: string, variant?: string}>} steps
+ * @param {Map<string, object>} capabilities
+ * @returns {string | null}
+ */
+export function applicabilityJudgeStep(steps, capabilities) {
+  for (const step of Array.isArray(steps) ? steps : []) {
+    if (typeof step?.id !== 'string') continue
+    const capability = capabilities?.get?.(step.capability)
+    const declared = capability?.variants?.[step.variant]?.evidence ?? capability?.evidence ?? []
+    const kinds = Array.isArray(declared) ? declared.map((e) => e?.kind) : []
+    if (APPROVAL_LAYERS.some((layer) => kinds.includes(`test.${layer}.applicability`))) return step.id
+  }
+  return null
+}
+
+/**
+ * 승인 묶음의 줄.
+ * @param {{layers: string[], approval: 'granted' | 'missing', recordStep: string} | null | undefined} notice
+ * @returns {string[]}
+ */
+export function renderApprovalNotice(notice, workflowId, selectors = '') {
+  if (!notice) return []
+  const layers = (notice.layers ?? []).join(' · ')
+  const out = ['', `해당 없음 판정의 승인  (${layers} 계층)`]
+  if (notice.approval === 'granted') {
+    out.push('  ✓ 사람의 승인 기록이 있다 (approval-record = granted)')
+  } else {
+    out.push(`  ⚠ 사람의 승인 기록이 없다 — ${layers} 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다`)
+    out.push(`    적는 법  npm run record -- ${workflowId} ${notice.recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${selectors}`)
+  }
+  return out
+}
+
+/** 안내를 부를 때 고른 프로파일과 실행을 기록 명령에 그대로 붙인다. @returns {string} */
+export function recordSelectors(b) {
+  const quote = (v) => (/^[\w@%+=:,./-]+$/.test(v) ? v : JSON.stringify(v))
+  const profiles = Array.isArray(b?.profilePaths) ? b.profilePaths.filter((v) => typeof v === 'string' && v !== '') : []
+  const parts = profiles.map((v) => `--profile ${quote(v)}`)
+  if (typeof b?.runId === 'string' && b.runId !== '') parts.push(`--run ${quote(b.runId)}`)
+  return parts.length ? ` ${parts.join(' ')}` : ''
+}
+
+/** 안내 마지막의 증거 위치 줄. @returns {string} */
+export function evidenceLocationLine(shown) {
+  const tail = '격리(worktree)로 돈 역할의 작업 트리에는 쓰지 않는다 (ADR-0018 · operations.md §1.4.2).'
+  if (typeof shown === 'string' && shown !== '') {
+    return `증거는 ${shown}/.harness/runs/ 아래에 쓴다 — 프로파일이 있는 저장소다. ${tail}`
+  }
+  return `증거는 프로파일이 있는 저장소의 .harness/runs/ 아래에 쓴다 — ${tail}`
 }
 
 /**
@@ -292,6 +371,11 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     filePatterns: testLayerFor('integration', profiles)?.filePatterns,
   })
 
+  const declaredKinds = (variant?.evidence ?? capability?.evidence ?? []).map((e) => e?.kind)
+  const approval = approvalOf(passThrough, evidence)
+  const approvalNotice = approvalNoticeOf({ capability: step.capability, declaredKinds, evidence })
+  const recordStep = approval !== null || approvalNotice ? (applicabilityJudgeStep(steps, capabilities) ?? step.id) : null
+
   return {
     workflow: workflow.id,
     step: step.id,
@@ -316,6 +400,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     // 요구사항 단계에 넘길 프로파일의 사실 (ADR-0069).
     ...(step.capability === REQUIREMENTS_CAPABILITY && hasNoUiLayer(profiles) ? { noUiLayer: true } : {}),
     ...(crossCheck ? { crossCheck } : {}),
+    ...(approvalNotice ? { approvalNotice: { ...approvalNotice, recordStep } } : {}),
     rerun: rerunFor(capability, variant, profiles, evidence),
     testLayer: testLayerFor(step.variant, profiles),
     specification: specificationFor(capability, variant, profiles),
@@ -330,13 +415,11 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     matches: evidence ? matchExpectations(evidence, step.expect) : null,
     anyOfMatches,
     passThrough,
-    approval: approvalOf(passThrough, evidence),
+    approval,
+    ...(approval !== null ? { approvalRecordStep: recordStep } : {}),
     neededBy: neededByOf(steps, step.id),
     blocked: blockedByJudgement(steps, evidence),
-    external: externalConditions(
-      step,
-      (variant?.evidence ?? capability?.evidence ?? []).map((e) => e?.kind),
-    ),
+    external: externalConditions(step, declaredKinds),
     assumed: Array.isArray(workflow.assumes) ? workflow.assumes : [],
     requires: variant?.requires ?? capability?.requires ?? [],
     // 허용 status를 함께 낸다 (ADR-0052).
@@ -533,11 +616,13 @@ export function renderStepBriefing(b) {
     for (const agent of b.agents) {
       const flags = [agent.background && 'background', `isolation: ${agent.isolation}`].filter(Boolean)
       out.push(`      agent: ${agent.id}  (${flags.join(' · ')})`)
-      if (agent.toolless && b.evidence.some((e) => e?.artifactRequired)) {
+      const leavesArtifact = Array.isArray(b.evidence) && b.evidence.some((e) => e?.artifactRequired)
+      if (agent.toolless && leavesArtifact) {
         out.push('             도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다')
+        out.push('             읽을 것도 파일 경로가 아니라 글로 넘긴다')
       }
-      if (agent.readOnly && b.evidence.some((e) => e?.artifactRequired)) {
-        out.push('             파일을 쓰는 도구(Write · Edit)가 없다 — 증거 원본 파일을 남기지 못하면 부른 쪽이 반환을 그대로 옮겨 적는다')
+      if (agent.readOnly && leavesArtifact) {
+        out.push('             Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다')
       }
     }
   }
@@ -567,12 +652,14 @@ export function renderStepBriefing(b) {
   }
 
   out.push(...renderCrossCheck(findCrossCheck(b.crossCheck)))
+  out.push(...renderApprovalNotice(b.approvalNotice, b.workflow, recordSelectors(b)))
 
   if (b.passThrough) {
     const why =
       b.passThrough.reason === 'not-applicable'
         ? `${b.passThrough.layer} 계층이 이 변경에 해당 없다고 판정됐다 (ADR-0038)`
         : `${b.passThrough.layer} 계층의 테스트가 처음부터 통과했다 — 고칠 것이 없다 (ADR-0056)`
+    const recordStep = typeof b.approvalRecordStep === 'string' && b.approvalRecordStep !== '' ? b.approvalRecordStep : b.step
     out.push('', '넘어간다 — 이 단계는 하지 않는다')
     out.push(bullet([why, '역할을 부르지 않고 증거도 남기지 않는다. 다음 단계로 간다.']))
     if (b.approval === 'granted') out.push(bullet(['✓ 사람의 승인 기록이 있다 (approval-record = granted)']))
@@ -580,7 +667,7 @@ export function renderStepBriefing(b) {
       out.push(
         bullet([
           '⚠ 사람의 승인 기록이 없다 — 이 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다',
-          `  적는 법  npm run record -- ${b.workflow} specification approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>`,
+          `  적는 법  npm run record -- ${b.workflow} ${recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${recordSelectors(b)}`,
         ]),
       )
     }
@@ -737,7 +824,7 @@ export function renderStepBriefing(b) {
       out.push(bullet([`${e.evidence} = ${e.status}`]))
       out.push(
         bullet([
-          `  적는 법  npm run record -- ${b.workflow} ${b.step} ${e.evidence} ${e.status} --summary "<한 줄>" --artifact <경로> --produced-by <남긴 쪽>`,
+          `  적는 법  npm run record -- ${b.workflow} ${b.step} ${e.evidence} ${e.status} --summary "<한 줄>" --artifact <경로> --produced-by <남긴 쪽>${recordSelectors(b)}`,
         ]),
       )
     }
@@ -797,7 +884,7 @@ export function renderStepBriefing(b) {
   out.push(
     '',
     '하네스가 단계를 스스로 부르지 않는다 — 단계 호출과 증거 기록은 사람 또는 메인 에이전트가 한다 (ADR-0002). 기록은 npm run record로 적는다 (ADR-0052).',
-    '증거는 주 체크아웃에 쓴다 (ADR-0018 · operations.md §1.4.2).',
+    evidenceLocationLine(b.evidenceAt),
   )
   return out.join('\n')
 }

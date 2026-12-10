@@ -1,6 +1,6 @@
 // 브리핑과 기록 명령이 함께 쓰는 읽기 (ADR-0052).
 
-import { readFileSync, readdirSync, existsSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync, realpathSync } from 'node:fs'
 import { join, dirname, basename, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
@@ -84,6 +84,24 @@ export function resolveRun(requested, base) {
   if (runs.length === 0) return { runId: null }
   // "가장 최근"을 고르지 않는다. 틀리면 다른 흐름의 증거로 통과했다고 말하게 된다.
   return { runId: null, ambiguous: runs }
+}
+
+/** 증거가 있는 저장소를 부른 자리 기준의 상대 경로로 보인다. @returns {string} */
+export function shownEvidenceRoot(base, from) {
+  const ok = (v) => typeof v === 'string' && v !== ''
+  if (!ok(base) || !ok(from)) return ''
+  return relative(real(from), real(base)).split(sep).join('/') || '.'
+}
+
+// 한쪽만 심볼릭 링크를 지난 경로면 같은 폴더가 다른 경로로 나온다. 없는 경로는 있는 조상까지만 푼다.
+function real(path) {
+  const full = resolve(path)
+  try {
+    return realpathSync(full)
+  } catch {
+    const parent = dirname(full)
+    return parent === full ? full : join(real(parent), basename(full))
+  }
 }
 
 export const evidencePath = (base, runId) => join(base, '.harness', 'runs', runId, 'evidence.yaml')
