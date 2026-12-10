@@ -1,5 +1,6 @@
 id: change-light
 title: 작은 변경
+when: 통합 경계와 사용자 여정을 건드리지 않는 작은 변경
 description: >-
   통합 경계와 사용자 여정을 건드리지 않는 변경을 unit → ui 두 계층의 red-green으로
   끝낸다. 프로파일이 사람이 보는 출력을 통합 · E2E 계층에 배정한 저장소에서는 그 출력을

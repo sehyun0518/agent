@@ -39,6 +39,7 @@ import {
   transitionParagraph,
 } from './commands.mjs'
 import { collectExecutors, withForkFrontmatter } from './executors.mjs'
+import { commandsFromFlowEntry, flowChoices, renderFlowEntry, renderCodexFlowSection } from './flow-entry.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const CHECK_ONLY = process.argv.includes('--check')
@@ -274,6 +275,7 @@ function collectSources() {
   const capabilityMap = new Map(capabilities.map((c) => [c.id, c]))
   const commands = [
     ...commandsFromWorkflows(workflows, profiles),
+    ...commandsFromFlowEntry(workflows),
     ...commandsFromCapabilities(capabilityMap),
     ...profiles.flatMap((profile) => commandsFromProfile(profile)),
     ...commandsFromTools(),
@@ -350,6 +352,10 @@ function renderCommand(command) {
     )
   }
 
+  if (command.kind === 'entry') {
+    return `---\n${stringifyYaml(front, { lineWidth: 0 })}---\n\n${renderFlowEntry(command.choices)}`
+  }
+
   // 도구는 절차를 담지 않고 스크립트를 가리킨다. 스크립트가 호출 시점에 선언을 읽는다.
   if (command.kind === 'tool') {
     return (
@@ -410,6 +416,7 @@ function renderCodexEntry({ capabilities, workflows, profiles }) {
   return (
     `# Codex Agent Harness\n\n` +
     `**이 파일은 생성물이다. 직접 편집하지 않는다.** 소스를 고치고 \`npm run generate\`를 돌린다.\n\n` +
+    renderCodexFlowSection(flowChoices(workflows), HARNESS_PATH) +
     `## 단일 출처\n\n` +
     `| 영역 | 위치 |\n|---|---|\n` +
     `| 작업 계약 | \`capabilities/<id>/capability.yaml\` |\n` +

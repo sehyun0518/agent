@@ -1,5 +1,6 @@
 id: bugfix
 title: 계층별 TDD 버그 수정
+when: 버그 수정
 description: >-
   버그를 가장 낮은 책임 경계에서 먼저 재현하고 unit부터 E2E까지 필요한 계층을
   red-green으로 진행한다. 기존 계약의 변경이 없어도 테스트 계획은 고정한다.

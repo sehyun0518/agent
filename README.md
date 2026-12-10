@@ -185,6 +185,7 @@ npm run check
 
 | 커맨드 | 무엇 | 어디서 유도하나 |
 |---|---|---|
+| `/work` | 흐름 고르기. 어느 흐름인지 정해지지 않았을 때 먼저 부릅니다 | `workflows/*.yaml`의 `when` (ADR-0074) |
 | `/change` `/change-light` `/bugfix` `/review` `/rollout` `/investigate` `/decide` `/incident` `/performance` | 흐름 전체 | `workflows/*.yaml` |
 | `/git-*` | Git 작업 하나씩 | `chaining.autoTriggerable: false`인 변형 |
 | `/project-design-*` `/design` | 프로젝트 상수 · 디자인 표준 | 사람이 부를 때만 도는 스킬(`run.manual`). 커맨드가 아니라 스킬 자체가 진입점입니다 |
@@ -284,6 +285,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0071](docs/adr/0071-investigate-run-gaps.md) | 계층 문단은 계층을 보는 흐름에만 붙이고, 레코드에 흐름을 적고, 조사의 `concluded` 조건은 게이트가 정합니다. |
 | [ADR-0072](docs/adr/0072-integration-applicability-condition.md) | 통합 계층의 해당 여부를 두 질문으로 가르고, 가벼운 흐름의 시작 조건을 시작 전에 읽게 적습니다. |
 | [ADR-0073](docs/adr/0073-applicability-cross-check.md) | 판정 단계의 안내가 통합 계층 해당 없음 판정과 작업 트리의 변경을 대조해 경고합니다. 막지 않습니다. |
+| [ADR-0074](docs/adr/0074-flow-entry-command.md) | 흐름마다 「언제 고르나」를 선언하고, 그 선언에서 만든 고르기 표를 진입 명령 `/work`와 Codex 진입 문서에 냅니다. |
 | [ADR-0069](docs/adr/0069-unattended-run-gaps.md) | 사람 없는 실행이 헛도는 안내 넷을 고칩니다. 프로파일이 선언한 사실은 추론이 아닙니다. |
 | [ADR-0068](docs/adr/0068-briefing-counts-without-git.md) | 단계 안내의 번호는 Git 단계를 빼고 팩이 끼운 단계를 넣어 셉니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |

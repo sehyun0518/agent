@@ -102,6 +102,7 @@ export function findDuplicateCommands(commands) {
 function sourceOf(c) {
   if (c.kind === 'variant') return `${c.capability}#${c.variant}`
   if (c.kind === 'workflow') return `workflows/${c.workflow}.yaml`
+  if (c.kind === 'entry') return 'tooling/generators/flow-entry.mjs'
   return c.runner
 }
 
