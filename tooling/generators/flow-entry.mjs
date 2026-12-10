@@ -19,7 +19,7 @@ export const FLOW_ENTRY_RULES = [
 export const CODEX_FLOW_NOTE =
   'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 `workflows/<흐름 id>.yaml`을 읽고 그 순서대로 진행한다.'
 
-const nonEmpty = (value) => typeof value === 'string' && value.length > 0
+const nonEmpty = (value) => typeof value === 'string' && value.trim().length > 0
 
 /** 입력 순서를 지키고 `id`·`when`이 문자열인 원소만 남긴다. */
 export function flowChoices(workflows) {

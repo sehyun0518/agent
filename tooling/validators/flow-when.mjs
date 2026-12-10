@@ -21,7 +21,7 @@ export function guideSituations(markdown) {
     }
     if (!line.startsWith('|')) break
     const cells = line.split('|').slice(1, -1).map((cell) => cell.trim())
-    if (cells.length < 2 || /^-+$/.test(cells[0])) continue
+    if (cells.length < 2 || /^:?-+:?$/.test(cells[0])) continue
     rows.push({ id: cells[1].replace(/`/g, ''), situation: cells[0] })
   }
   return rows
