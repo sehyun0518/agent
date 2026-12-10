@@ -2,9 +2,6 @@
 //
 //   node tooling/vendoring/check.mjs            대조한다. 어긋나면 실패
 //   node tooling/vendoring/check.mjs --record   지금 상태를 기록한다 (벤더링 직후에만)
-//
-// --record는 무엇이든 통과시키는 문이다. 그래서 기록 파일을 커밋 대상으로 두고
-// 리뷰에서 보이게 한다 — 미러 드리프트를 다루는 방식과 같다(ADR-0006).
 
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
@@ -34,7 +31,7 @@ function walk(dir) {
 const problems = []
 const current = {}
 
-// 벤더링한 스킬은 팩 목록 옆에 있다 (ADR-0059). 루프는 자리가 하나여도 그대로 둔다.
+// 벤더링한 스킬은 팩 목록 옆에 있다 (ADR-0059).
 for (const profile of ['packs']) {
   const skillsDir = join(ROOT, profile, 'skills')
   let packs
@@ -73,8 +70,7 @@ for (const profile of ['packs']) {
       // 본문을 다시 쓴 팩의 SKILL.md는 대조하지 않는다 (ADR-0008 종류 C).
       if (kind === 'body-rewritten') continue
 
-      // frontmatter도 기록한다. 마커 밖이지만 ADR-0008이 상류 키의 값까지 같기를
-      // 요구하므로, 여기가 바뀌는 것도 드리프트다.
+      // 마커 밖이지만 frontmatter가 바뀌는 것도 드리프트다 (ADR-0008).
       current[`${rel}#frontmatter`] = digest(front.raw ?? '')
 
       const extracted = extractVendoredBody(skill)

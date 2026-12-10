@@ -4,9 +4,6 @@
 //   node tooling/generators/generate.mjs           미러를 쓴다
 //   node tooling/generators/generate.mjs --check   쓰지 않고 드리프트만 보고한다 (CI 게이트)
 //   node tooling/generators/generate.mjs --into <경로>   소비 저장소로 낸다 (ADR-0040)
-//
-// 생성 대상(.claude · .codex)은 직접 편집하지 않는다. 소스를 고치고 다시 생성한다.
-// 생성 집합에 없는데 관리 디렉터리에 남아 있는 파일은 고아로 보고하고 제거한다.
 
 import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync, statSync, realpathSync, rmSync } from 'node:fs'
 import { join, dirname, relative, resolve, sep } from 'node:path'
@@ -46,8 +43,7 @@ import { collectExecutors, withForkFrontmatter } from './executors.mjs'
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const CHECK_ONLY = process.argv.includes('--check')
 
-// `--into <경로>`면 소비 저장소로 낸다. 소스는 언제나 하네스에서 읽고 출력만 옮긴다
-// (ADR-0040). 안 주면 하네스 자기 미러다.
+// `--into <경로>`면 소비 저장소로 낸다. 안 주면 하네스 자기 미러다 (ADR-0040).
 const intoFlag = process.argv.indexOf('--into')
 if (intoFlag !== -1 && !process.argv[intoFlag + 1]) {
   console.error('--into 뒤에 경로가 없다.')
@@ -59,15 +55,13 @@ if (INTO && !existsSync(INTO)) {
   console.error(`--into ${process.argv[intoFlag + 1]} 가 없다.`)
   process.exit(2)
 }
-// existsSync는 일반 파일도 통과시킨다. 그대로 두면 나중에 ENOTDIR로 죽어서
-// 인자가 잘못됐다는 것이 안 보인다 — init-cli가 이미 같은 검사를 한다.
+// existsSync는 일반 파일도 통과시킨다.
 if (INTO && !statSync(INTO).isDirectory()) {
   console.error(`--into ${process.argv[intoFlag + 1]} 은 디렉터리가 아니다.`)
   process.exit(2)
 }
 
-// 소비 저장소의 프로파일. 팩을 고르는 자리다 (ADR-0051). 없거나 깨졌으면 팩 없이 낸다 —
-// 프로파일 자체의 검증은 이 명령의 일이 아니다.
+// 소비 저장소의 프로파일. 없거나 깨졌으면 팩 없이 낸다 (ADR-0051).
 const MANIFEST_DIR_PROFILE = '.agent-harness/profile.yaml'
 const CATALOG_LABEL = `${PACK_CATALOG_DIR}/${PACK_CATALOG_FILE}`
 function readConsumerProfile() {
@@ -82,18 +76,11 @@ function readConsumerProfile() {
   }
 }
 const CONSUMER_PROFILE = readConsumerProfile()
-// 소비 저장소로 낼 때는 그 저장소가 고른 팩만 더한다. 하네스 자신의 생성물은 목록 전체를
-// 담는다 — 목록에 있는 것이 생성까지 되는지 여기서 확인된다.
+// 소비 저장소로 낼 때는 그 저장소가 고른 팩만, 하네스 자신의 생성물은 목록 전체를 담는다.
 const CONSUMER_PACKS = chosenPacks(CONSUMER_PROFILE ? [CONSUMER_PROFILE] : [])
 const PACKS = INTO ? (CONSUMER_PACKS ?? []) : 'all'
 
-/**
- * 쓰려는 디렉터리가 정말 소비 저장소 안인지.
- *
- * 남의 저장소를 받아 여기에 겨눌 수 있다. `.claude`가 저장소 밖을 가리키는
- * 심볼릭 링크면 `writeFileSync`가 **그 밖에** 425개를 쓴다. 문자열 담김으로는
- * 안 걸리므로 실제 경로로 본다 (#102 리뷰).
- */
+/** 쓰려는 디렉터리가 실제 경로(심볼릭 링크를 푼)로도 소비 저장소 안인지 본다. */
 function refuseEscapingOutput(dir) {
   if (!INTO) return
   let probe = dir
@@ -260,8 +247,7 @@ function collectSources() {
     }
   }
 
-  // 저장소가 적은 팩이 목록에 없으면 그 팩의 규칙이 빠진 생성물이 정상처럼 나온다.
-  // 조용히 내지 않는다.
+  // 저장소가 적은 팩이 목록에 없으면 조용히 내지 않는다.
   for (const problem of findPackProblems({ catalogs, profiles: CONSUMER_PROFILE ? [CONSUMER_PROFILE] : [] })) {
     if (problem.problem === 'unknown-pack') errors.push(`${MANIFEST_DIR_PROFILE}: ${describePackProblem(problem)}`)
   }
@@ -284,8 +270,7 @@ function collectSources() {
     workflows.push(workflow)
   }
 
-  // 수동 실행 대상은 계약에서 유도한다. 중앙 목록을 두면 새 변형을 넣으면서
-  // 목록을 안 고쳤을 때 조용히 빠진다.
+  // 수동 실행 대상은 계약에서 유도한다.
   const capabilityMap = new Map(capabilities.map((c) => [c.id, c]))
   const commands = [
     ...commandsFromWorkflows(workflows, profiles),
@@ -308,9 +293,7 @@ function renderClaudeAgent(agent, config) {
   const model = config.modelMap[agent.modelTier ?? 'inherit']
   if (model) front.model = model
 
-  // 비어 있지 않은 도구 목록은 기존 관행대로 쉼표 구분으로 낸다.
-  // 빈 목록은 `tools: []`로 낸다 — 빈 스칼라(`tools:`)는 플랫폼이 "모든 도구"로
-  // 해석하므로 도구를 주지 않으려는 의도와 정반대가 된다.
+  // 빈 목록은 `tools: []`로 낸다 — 빈 스칼라(`tools:`)는 플랫폼이 "모든 도구"로 해석한다.
   const tools = agent.tools ?? []
   front.tools = tools.length > 0 ? tools.join(', ') : []
 
@@ -330,13 +313,7 @@ function renderClaudeAgent(agent, config) {
 
 // ------------------------------------------------------------------ 공통
 
-/**
- * 빈 파일이나 깨진 YAML은 `null`로 파싱된다.
- *
- * 걸러내지 않고 오류로 세운다. 조용히 버리면 워크플로 하나가 통째로 빠진 미러가
- * 정상처럼 생성되고, 그것이 이 PR이 고치는 바로 그 실패다 (#52). 스키마 위반은
- * `npm run validate`가 잡지만 `npm run generate`는 단독으로도 돈다.
- */
+/** 빈 파일이나 깨진 YAML은 `null`로 파싱된다. */
 function isDocument(doc) {
   return doc !== null && typeof doc === 'object' && !Array.isArray(doc)
 }
@@ -353,16 +330,11 @@ function ownerLabel(agent) {
 
 // ------------------------------------------------------------------ 커맨드
 
-/**
- * 수동 실행 대상의 진입점. 본문은 얇은 래퍼다 — 절차를 여기 요약하면 소스가 바뀔 때
- * 함께 안 바뀌어 조용히 틀린 문서가 된다(ADR-0006).
- */
 const HARNESS_PATH = harnessPathFrom(INTO, ROOT, relative)
 
 function renderCommand(command) {
   const front = { description: command.description.replace(/\s+/g, ' ').slice(0, 200) }
-  // 워크플로는 흐름 전체를 건네므로 본문이 다르다. 다만 순서를 여기 옮겨 적지
-  // 않는 원칙은 같다 — 워크플로 파일이 바뀌면 이 파일은 그대로여야 한다.
+  // 워크플로 본문에도 순서를 옮겨 적지 않는다 (ADR-0006).
   if (command.kind === 'workflow') {
     const source = `workflows/${command.workflow}.yaml`
     return (
@@ -527,8 +499,7 @@ const stepAgents = stepRunners.steps.map((step) => {
   }
 })
 const forkTargets = new Map(stepRunners.steps.map((step) => [step.skill, step]))
-// 같은 플랫폼에 나가는 것끼리 이름이 겹치면 파일을 덮어쓴다. Claude에는 역할과 실행자가,
-// Codex에는 역할과 스킬마다의 서브 에이전트가 나간다.
+// 같은 플랫폼에 나가는 것끼리 이름이 겹치면 파일을 덮어쓴다.
 for (const generated of [executorAgents, stepAgents]) {
   const seen = new Set(sources.agents.map((agent) => agent.id))
   for (const { id } of generated) {
@@ -617,10 +588,7 @@ for (const [platform, config] of Object.entries(platforms)) {
     errors.push(`플랫폼 "${platform}"이 켜져 있지만 렌더러가 없다.`)
   }
 
-  // 승인 선언을 이 플랫폼의 permission 런타임으로 투영한다 (ADR-0015). 이 저장소에는
-  // 런타임이 없지만 플랫폼에는 있다 — 여기가 실제 강제를 얻는 유일한 자리다.
-  // 투영 대상이 없는 플랫폼은 건너뛴다. 사유는 permissions.json이 갖고 있고, 사유
-  // 없이 비어 있으면 아래 findUndeclaredPlatforms가 잡는다.
+  // 승인 선언을 이 플랫폼의 permission 런타임으로 투영한다 (ADR-0015).
   if (!config.permissionFile) continue
   for (const { key, problem } of findPermissionMismatches(CAPABILITY_MAP, permissionTable, platform)) {
     errors.push(
@@ -644,9 +612,6 @@ for (const [platform, config] of Object.entries(platforms)) {
   }
 }
 
-// 켜져 있는데 투영도 안 하고 사유도 없는 플랫폼. 투영하지 않는 것 자체는 정당할 수
-// 있고, 조용한 것이 문제다 — 사유가 없으면 그 플랫폼에서 승인이 강제되지 않는다는
-// 사실을 아무도 모른다.
 for (const name of findUndeclaredPlatforms(platforms, permissionTable)) {
   errors.push(
     `플랫폼 "${name}": permissionFile도 없고 permissions.json의 unprojected에도 없다. ` +
@@ -654,8 +619,7 @@ for (const name of findUndeclaredPlatforms(platforms, permissionTable)) {
   )
 }
 
-// 선언·렌더·병합 검증이 모두 끝나기 전에는 어떤 생성물도 바꾸지 않는다.
-// 실패한 출력이 expected에서 빠져도 정리 단계가 기존 개인 설정을 지우지 못하게 한다.
+// 검증이 모두 끝나기 전에는 어떤 생성물도 쓰지 않는다 — 실패한 실행의 정리 단계가 기존 개인 설정을 지우지 못하게 한다.
 if (errors.length > 0) {
   console.error('\n오류:')
   for (const message of errors) console.error(`  ✗ ${message}`)
@@ -668,18 +632,15 @@ for (const [path, content] of pendingWrites) {
 }
 
 // ------------------------------------------------- 고아 정리
-// 생성 집합에 없는데 관리 디렉터리에 남아 있는 파일. 이름이 바뀐 역할의 옛 파일이
-// 그대로 남으면 플랫폼이 그걸 계속 읽는다.
+// 생성 집합에 없는데 관리 디렉터리에 남아 있는 파일.
 
 const unmanaged = []
 
 if (INTO) {
-  // 소비 저장소는 자기 역할·스킬을 가질 수 있다. **생성 집합에 없다고 지우지 않는다** —
-  // 지난번에 우리가 놓은 것만 지운다 (ADR-0040).
+  // 소비 저장소에서는 지난번에 우리가 놓은 것만 지운다 (ADR-0040).
   const manifestPath = join(INTO, MANIFEST_PATH)
   refuseEscapingOutput(dirname(manifestPath))
-  // 손으로 고칠 파일이다 — ADR-0040이 고치지 말라고 적어 둔 것이 그 증거다. 여기서
-  // 죽으면 다시 내서 고칠 길까지 막힌다. 조용히 넘기지는 않는다.
+  // 매니페스트가 깨져 있어도 죽지 않는다 — 다시 내서 고칠 길이 막힌다.
   let previous = {}
   if (existsSync(manifestPath)) {
     try {
@@ -715,8 +676,6 @@ if (INTO) {
 } else {
   for (const [platform, config] of Object.entries(platforms)) {
     if (platform.startsWith('$') || !config.enabled) continue
-    // 커맨드도 본다. 빠져 있어서 수동 역할이 사라진 뒤에도 그 커맨드가 남아 없는 역할을
-    // 부르라고 안내했다 (ADR-0057).
     for (const sub of [config.agentDir, config.skillDir, config.commandDir, 'rules'].filter(Boolean)) {
       for (const path of listFiles(join(ROOT, config.outputDir, sub))) {
         const rel = toPosix(relative(ROOT, path))
@@ -736,7 +695,6 @@ console.log(
 )
 
 if (unmanaged.length > 0) {
-  // 지우지 않는다. 저장소가 일부러 둔 것일 수 있고 그 판단은 저장소가 한다.
   console.log(`\n하네스가 관리하지 않는 파일 ${unmanaged.length}개 — 손대지 않는다:`)
   for (const rel of unmanaged) console.log(`  · ${rel}`)
   console.log('  손으로 복사한 것이면 이제 하네스가 내는 것으로 바뀌었는지 본다 (ADR-0040)')

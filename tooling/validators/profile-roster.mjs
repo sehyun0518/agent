@@ -1,11 +1,4 @@
-/**
- * 프로파일이 이름으로 부르는 실행자가 실재하는지 해석한다.
- *
- * 해석 규칙은 새로 만든 것이 아니다. `checkWorkflowExtensions`가 함수 안에서 만들던
- * 집합과 같고, profile.schema.json이 `roster[].runner`에 적어 둔 설명
- * ("capability id, <capability>#<variant>, 또는 프로파일 agent id")과도 같다.
- * 같은 규칙을 세 곳이 따로 알고 있으면 한 곳만 고쳐지므로 여기로 모은다.
- */
+// 프로파일이 이름으로 부르는 실행자가 실재하는지 해석한다.
 
 /**
  * @param {Map<string, any>|Iterable<[string, any]>} capabilities capability id → manifest
@@ -28,13 +21,7 @@ export function resolveRunners(capabilities, agents = [], skills = []) {
 
 /**
  * roster와 routing이 부르는 이름 중 해석되지 않는 것을 모은다.
- *
- * 오케스트레이터는 roster를 통해서만 실행자 이름을 알고, 판정 결과는 routing이 정한
- * 소유자로 되돌아간다. 둘 중 하나라도 실재하지 않는 이름을 담고 있으면 그 경로는
- * 런타임에 끊긴다 — 선언 시점에 잡는다.
- *
  * @param {{roster?: Array, routing?: Array}} profile
- * @param {Set<string>} runners resolveRunners의 결과
  * @returns {Array<{field: string, index: number, name: string, label: string}>}
  */
 export function findUnresolvedRunners(profile, runners) {
@@ -56,17 +43,7 @@ export function findUnresolvedRunners(profile, runners) {
 }
 
 /**
- * 한 워크플로에 같은 id가 두 번 삽입되는지 본다.
- *
- * `workflow: "*"`는 모든 워크플로를 대상으로 하므로, 특정 워크플로 블록과 겹치면 같은
- * 단계가 두 번 들어간다. 기존 검사는 삽입 하나씩만 보기 때문에 이 겹침을 놓친다.
- *
- * 워크플로 파일에 같은 step id를 두 번 쓰면 createWorkflowGraph가 잡는다. 프로파일
- * 삽입은 step으로 실체화되지 않아 그 검사에 걸리지 않는다 — 같은 규칙을 여기서 적용한다.
- *
- * 같은 runner가 서로 다른 id로 두 번 들어가는 것은 막지 않는다. 한 흐름에서 같은 역할을
- * 다른 지점에 두는 것이 의도일 수 있다. id 중복은 의도일 수 없다.
- *
+ * 한 워크플로에 같은 id가 두 번 삽입되는지 본다. `workflow: "*"`는 특정 워크플로 블록과 겹칠 수 있다.
  * @param {{workflowExtensions?: Array}} profile
  * @param {Map<string, any>|Iterable<[string, any]>} workflows 워크플로 id → 문서
  * @returns {Array<{workflowId: string, insertId: string, count: number}>}

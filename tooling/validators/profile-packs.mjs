@@ -1,36 +1,21 @@
 // 팩 목록에서 저장소가 고른 것을 팩 목록에 더한다 (ADR-0051).
-//
-// 프론트엔드 프로파일 하나에 웹 · React Native · Lynx의 규칙 팩과 도구가 함께 있었고
-// 전부 주입됐다. Lynx 저장소의 역할에 웹 브라우저 도구가 붙고, E2E 계층의 기본값이 웹
-// 러너였다. 이제 프로파일은 실행 환경에 묶인 것을 갖지 않는다. 그것들은 프로파일 옆
-// 팩 목록(packs.yaml)에 있고, 저장소가 자기 프로파일의 `packs`에 적은 것만 더해진다.
-//
-// 여기는 순수 함수만 둔다. 파일을 읽는 일은 pack-catalog.mjs가 한다.
-//
-// 브리핑은 검증을 거치지 않은 선언도 읽는다. 스키마가 깨진 문서(빈 항목 · id 없는 역할)에서
-// 죽지 않게 항목을 방어적으로 읽는다. 깨진 것을 알리는 일은 스키마 검증이 한다.
 
 import { findIndistinctLayers, describeIndistinctLayers, findTestLayerConflicts } from './profile-testing.mjs'
 
 const hasId = (entry) => typeof entry?.id === 'string'
-// 검증 안 된 선언을 읽는다. 배열이어야 할 자리에 문자열이 오면 글자 단위로 돌고, 객체여야
-// 할 자리에 문자열이 오면 인덱스가 키로 섞인다 — 모양이 틀리면 없는 것으로 본다.
+// 검증 안 된 선언을 읽는다 — 모양이 틀리면 없는 것으로 본다.
 const list = (value) => (Array.isArray(value) ? value : [])
 const record = (value) => (value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {})
 const packEntries = (catalog) =>
   Object.entries(catalog?.packs ?? {}).filter(([, pack]) => pack !== null && typeof pack === 'object')
 
-/** 목록에 있는 팩 id들. */
 export function packIds(catalog) {
   return Object.keys(catalog?.packs ?? {})
 }
 
 /**
- * 저장소 프로파일이 고른 팩. 저장소 프로파일이 `packs`를 아예 안 적었으면 null —
- * "하나도 안 쓴다"(`[]`)와 "아직 안 정했다"를 구분한다.
- *
+ * 저장소 프로파일이 고른 팩. `packs`를 아예 안 적었으면 null — "하나도 안 쓴다"(`[]`)와 구분한다.
  * @param {Array<{kind?: string, packs?: string[]}>} profiles
- * @returns {string[] | null}
  */
 export function chosenPacks(profiles) {
   let chosen = null
@@ -64,14 +49,8 @@ function mergeAgents(base, additionsRaw) {
 }
 
 /**
- * 고른 팩에, 그 팩들이 `requires`로 기대는 팩을 더한 목록. 기대는 쪽이 먼저 온다 —
- * 뒤에 오는 팩이 앞 팩의 스킬에 도구를 더할 수 있어야 한다.
- *
- * 목록에 없는 이름과 순환은 건너뛴다. 알리는 일은 `findPackProblems`가 한다.
- *
+ * 고른 팩에, 그 팩들이 `requires`로 기대는 팩을 더한 목록. 기대는 쪽이 먼저 온다. 목록에 없는 이름과 순환은 건너뛴다.
  * @param {{packs?: Record<string, object>} | null} catalog
- * @param {string[]} ids
- * @returns {string[]}
  */
 export function expandPacks(catalog, ids) {
   const usable = new Map(packEntries(catalog))
@@ -89,17 +68,8 @@ export function expandPacks(catalog, ids) {
 }
 
 /**
- * 팩을 더한 문서 — 팩 목록의 base에서 만든 것이다 (ADR-0059). 목록이 없거나 고른 팩이 아니면 그대로 돌려준다.
- *
- * - 고른 팩과 그것이 `requires`로 기대는 팩의 스킬 · 바인딩 · 역할 도구 · 끼워 넣는 단계 ·
- *   배정표 · 연결표 · 지식 경로를 더한다 (ADR-0058). 목록에 없는 이름은 건너뛴다 — 틀린
- *   이름을 알리는 일은 `findPackProblems`가 한다.
- * - 테스트 계층은 **고른 팩 가운데 하나만 그 계층을 적었을 때** 받는다. 둘이 같은 계층을
- *   적었으면 러너를 합칠 수 없으므로 아무것도 제안하지 않고 저장소가 정하게 둔다.
- * - `'all'`은 목록 전체를 더한다. 하네스가 자기 생성물을 낼 때와 검증기가 모든 팩의
- *   주입을 검사할 때 쓴다. 테스트 계층은 더하지 않는다.
- *
- * @param {object} profile
+ * 팩을 더한 문서 (ADR-0058 · ADR-0059). 목록이 없거나 고른 팩이 아니면 그대로 돌려준다.
+ * 테스트 계층은 고른 팩 가운데 하나만 그 계층을 적었을 때 받는다. `'all'`은 목록 전체를 더하되 테스트 계층은 더하지 않는다.
  * @param {{packs?: Record<string, object>} | null} catalog
  * @param {string[] | 'all'} chosen
  */
@@ -158,15 +128,11 @@ export function applyPacks(profile, catalog, chosen) {
 
 /**
  * 팩 선언의 문제.
- *
- * - `unknown-pack` — 저장소가 적은 팩이 어느 목록에도 없다. 조용히 지나가면 그 팩의
- *   규칙이 빠진 생성물이 정상처럼 나온다.
- * - `unknown-agent` — 팩이 도구를 더하려는 역할이나 따로 도는 스킬이 프로파일에도, 그 팩과
- *   그 팩이 기대는 팩에도 없다.
+ * - `unknown-pack` — 저장소가 적은 팩이 어느 목록에도 없다.
+ * - `unknown-agent` — 팩이 도구를 더하려는 역할이나 따로 도는 스킬이 프로파일에도, 그 팩과 그 팩이 기대는 팩에도 없다.
  * - `duplicate-skill` — 팩의 스킬 id가 프로파일이나 다른 팩의 것과 겹친다.
  * - `unknown-requirement` — `requires`가 목록에 없는 팩을 가리킨다.
  * - `requirement-cycle` — `requires`가 돌아서 자기에게 온다.
- *
  * @param {{catalogs?: Array<{profile: object, catalog: object}>, profiles?: object[]}} input
  */
 /** `from`의 `requires`를 따라가면 `target`에 닿는가. */
@@ -221,15 +187,9 @@ export function findPackProblems({ catalogs = [], profiles = [] }) {
 }
 
 /**
- * 팩의 테스트 계층 문제. **팩 하나만 고른 저장소가 받는 모양**으로 본다 — 프로파일이
- * 공통 계층을 가지면 그것과 합친 뒤에 본다. 팩 안에서만 보면 공통 `ui`와 팩의 `unit`이
- * 같은 도구를 써도 지나간다.
- *
+ * 팩의 테스트 계층 문제. 팩 하나만 고른 저장소가 받는 모양으로 본다 — 프로파일의 공통 계층과 합친 뒤에 본다.
  * - `same-signature` — 두 계층의 라이브러리 집합이 같고 파일로도 갈리지 않는다 (ADR-0061).
  * - `both-runner-and-manual` — 팩의 계층이 러너와 수동 절차를 함께 적었다 (ADR-0013).
- *
- * @param {object} profile 팩 목록의 base에서 만든 문서
- * @param {object} catalog
  * @returns {Array<{pack: string, layer: string, problem: string, other?: string}>}
  */
 export function findPackLayerProblems(profile, catalog) {
@@ -272,9 +232,7 @@ export function describePackProblem(p) {
 
 /**
  * 의존성으로 보아 쓸 만한 팩. 초기 설정이 제안할 때 쓴다 — 주입하지 않는다.
- *
  * @param {Array<{packs?: Record<string, {detect?: {dependencies?: string[]}}>}>} catalogs
- * @param {Iterable<string>} dependencies 저장소의 package.json들에 있는 의존성 이름
  * @returns {Array<{id: string, because: string[]}>}
  */
 export function detectPacks(catalogs, dependencies) {

@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 // `npm run step <workflow> <step>` — 단계 브리핑을 인쇄한다.
-//
-// 파일을 읽어 순수 함수에 넘기는 것까지가 이 파일의 일이다. 판단은 step.mjs에 있고
-// 회귀 케이스가 거기 붙는다.
 
 import { TREE_KINDS, workingTreeSha } from './tree.mjs'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
@@ -35,9 +32,7 @@ function loadGates() {
   return map
 }
 
-// 증거는 실행 산출물이라 손으로도 쓴다. 깨졌다고 브리핑 전체를 막지 않는다 —
-// ADR-0033이 "읽는 쪽이 건너뛰고 그 사실을 말한다"고 적었다. 선언과 다른 자리다:
-// 선언이 깨지면 브리핑을 만들 수 없지만, 증거가 깨져도 단계 설명은 나온다.
+// 증거가 깨져도 브리핑은 막지 않는다 — 건너뛰고 그 사실을 말한다 (ADR-0033).
 function loadEvidence(runId, base) {
   if (!runId) return null
   const path = evidencePath(base, runId)
@@ -63,8 +58,7 @@ if (runFlag !== -1 && (!requestedRun || requestedRun.startsWith('-'))) {
 const drop = new Set()
 if (runFlag !== -1) drop.add(runFlag).add(runFlag + 1)
 for (const i of profileUsed) drop.add(i)
-// --strict: 증거를 대조하지 못했거나 대조될 수 없는 레코드가 있으면 0이 아닌 코드로 끝난다.
-// 기록한 직후에 부르면 모양이 틀린 것을 그 자리에서 안다 (ADR-0044).
+// --strict: 대조하지 못했거나 대조될 수 없는 레코드가 있으면 0이 아닌 코드로 끝난다 (ADR-0044).
 const strict = args.includes('--strict')
 args.forEach((arg, i) => arg === '--strict' && drop.add(i))
 const [workflowId, stepId] = args.filter((_, i) => !drop.has(i))
@@ -102,22 +96,19 @@ const briefing = buildStepBriefing({
 
 if (!briefing) {
   console.error(`'${workflowId}'에 단계 '${stepId}'가 없다.\n`)
-  // 팩이 끼운 단계도 이 흐름의 단계다. 없다고 답하면서 목록에서 빼면 있는 줄 모른다.
   const known = knownStepIds(workflow, profiles)
   console.error(`단계 ${known.length}개:`)
   console.error(known.map((id) => `  ${id}`).join('\n'))
   process.exit(2)
 }
 
-// 트리를 적은 증거에 기대는 단계면 지금 트리를 구해 견준다 (ADR-0064). 그런 증거가 없으면
-// git을 부르지 않는다.
+// 트리를 적은 증거에 기대는 단계에서만 git을 불러 지금 트리와 견준다 (ADR-0064).
 const treeRecords = [...(briefing.matches ?? []), ...(briefing.anyOfMatches ?? []).flat()]
   .map((match) => match?.found)
   .filter((record) => record && TREE_KINDS.includes(record.kind) && record.tree)
 if (treeRecords.length > 0) {
   const result = workingTreeSha(evidenceBase)
   briefing.currentTree = result.tree ?? null
-  // 못 구했으면 왜인지 말한다. 조용히 넘어가면 "같았다"로 읽힌다.
   if (result.error) briefing.currentTreeError = result.error
 }
 
@@ -140,12 +131,9 @@ if (run.ambiguous) {
   console.log(`\n흐름 ${run.runId} · 증거 ${evidence.records.length}건과 대조했다.${note}`)
 }
 
-// 대조될 수 없는 레코드를 건수가 아니라 무엇이 틀렸는지로 말한다. 판정이 아니다 —
-// 증거가 옳은지는 보지 않고, 어떤 expect에도 맞을 수 없는 모양인지만 본다 (ADR-0044).
+// 판정이 아니다 — 어떤 expect에도 맞을 수 없는 모양인지만 본다 (ADR-0044).
 let problems = []
 if (!unreadable) {
-  // 팩이 끼운 단계도 이 흐름의 단계다. 워크플로 파일의 단계만 알면 그 단계의
-  // 레코드를 전부 "없는 단계"라고 짚는다 (ADR-0052).
   problems = lintEvidenceRecords(evidence.doc, {
     evidenceVocabulary,
     stepIds: knownStepIds(workflow, profiles),
