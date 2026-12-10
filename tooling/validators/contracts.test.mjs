@@ -6227,6 +6227,7 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
     assert.match(role, /하나라도 「추정」이나 「확인 못\s+함」이면 `inconclusive`입니다/)
     assert.match(role, /\.harness\/runs\/<runId>\//)
     assert.match(role, /파일 쓰기가 거부되면/)
+    assert.match(role, /앞 문서를 덮어쓰지 않습니다/)
   })
 
   test('change-light의 설명이 어느 두 계층인지 이름으로 말한다', () => {
