@@ -1,5 +1,5 @@
 ---
-description: 통합 경계와 사용자 여정을 건드리지 않는 변경을 unit → ui 두 계층의 red-green으로 끝낸다. 요구사항 단계가 없고 integration · e2e 단계가 없다. 계약 고정에서 두 계층이 해당 없음으로 판정되지 않으면 이 흐름을 쓰지 않고 change로 옮긴다 (ADR-0045).
+description: 통합 경계와 사용자 여정을 건드리지 않는 변경을 unit → ui 두 계층의 red-green으로 끝낸다. 요구사항 단계가 없고 integration · e2e 단계가 없다. 계약 고정에서 integration · e2e가 둘 다 해당 없음으로 판정되지 않으면 이 흐름을 쓰지 않고 change로 옮긴다 (ADR-0045).
 ---
 
 `workflows/change-light.yaml`를 읽고 그 순서대로 진행한다. 단계 14개다. 수동인 Git 단계 6개는 순서에 들지 않는다.

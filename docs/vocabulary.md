@@ -221,9 +221,10 @@ frontend:visual.snapshot-result    # 비주얼 스냅샷 증거
 evidence:
   - kind: test.unit.result          # §3 등록 토큰
     status: failed                  # 해당 kind의 허용 status 중 하나
+    step: unit-red                  # 흐름의 어느 단계인가
+    workflow: change                # 어느 흐름으로 돌리다 적었나 (기록 명령이 적는다)
     summary: "3 failed, 12 passed"  # 사람이 읽는 한 줄
     artifact: .harness/runs/{runId}/unit.json   # 원본 경로 (코어 증거는 필수)
-    step: unit-red                  # 흐름의 어느 단계인가
     producedBy: test-execution#unit # <capability>[#<variant>]
 ```
 
@@ -231,6 +232,9 @@ evidence:
   `step`은 흐름의 **어디**인가(위치)다. 역할로는 단계를 못 가린다 — `test-execution#unit`이
   `unit-red`와 `unit-green` 둘 다이고, `change`·`bugfix`에서 여덟 곳이 그렇다. 게이트의
   `expect.from`이 찾는 것은 `step`이다 (ADR-0033).
+- **`workflow`는 기록 명령이 적는다.** 단계 id는 흐름끼리 겹친다 — `change`와 `change-light`의
+  `specification`이 그렇다. 이 값이 없으면 어느 흐름으로 돌리다 적은 레코드인지 기록만으로는
+  알 수 없다. 전이 조건은 이 값을 보지 않고, 없는 레코드도 그대로 읽는다 (ADR-0071).
 - `status`는 워크플로 전이 조건이 대조하는 값이다. 상태 머신이 아니라 이 값이 전이를 결정한다.
 - 레코드는 `npm run record`로 적는다. 이 형식에 맞지 않으면 적지 않는다 (ADR-0052).
 - `artifact`는 코어 증거에서 **필수**다. capability manifest가 `artifactRequired: true`로

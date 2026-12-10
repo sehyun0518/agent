@@ -5,9 +5,7 @@ description: 출시된 것에서 난 문제를 영향 범위 확인 → 완화 �
 `workflows/incident.yaml`를 읽고 그 순서대로 진행한다. 단계 4개다.
 
 각 step의 `expect`·`expectAnyOf`가 전이 조건이고, `gate`가 가리키는
-`workflows/gates/*.md`가 무엇을 봐야 하는지 정한다. 계층은 전부 필수다 —
-건너뛰는 것이 아니라 계약 고정 단계의 `test.<layer>.applicability` 판정이
-`not-applicable`일 때 넘어간다 (ADR-0038).
+`workflows/gates/*.md`가 무엇을 봐야 하는지 정한다.
 
 순서를 여기 옮겨 적지 않는다. 워크플로 파일이 단일 출처다.
 
