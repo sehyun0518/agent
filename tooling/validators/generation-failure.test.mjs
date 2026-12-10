@@ -873,3 +873,301 @@ test('I30: 생성기가 낸 test-runner · review에는 memory 줄이 없고 git
     for (const name of ['git-operator', 'rollout-operator']) assert.match(front(name), /^memory: project$/m, name)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+const EXEC_CLI = join(root, 'tooling/briefing/exec-cli.mjs')
+const EXEC_TIME = /^  걸린 시간: \d+\.\d초$/
+const EXEC_PROBE = [
+  "import { appendFileSync } from 'node:fs'",
+  'const [code, marker, label, mode] = process.argv.slice(2)',
+  "process.stdout.write('out-line\\n')",
+  "process.stderr.write('err-line\\n')",
+  "appendFileSync(marker, `${label}\\n`)",
+  "if (mode === 'cwd') process.stdout.write(`cwd=${process.cwd()}\\n`)",
+  "if (mode === 'kill') process.kill(process.pid, 'SIGKILL')",
+  'process.exitCode = Number(code)',
+  '',
+].join('\n')
+
+/** 표시 파일(marks)에 한 줄씩 남기는 스크립트를 node로 돌리는 셸 명령. 경로에 공백이 있어도 돈다. */
+function probeCommand(dir, { code = 0, label = 'x', mode = '' } = {}) {
+  return `"${process.execPath}" "${join(dir, 'probe.mjs')}" ${code} "${join(dir, 'marks')}" ${label} ${mode}`.trimEnd()
+}
+
+/** @param {(dir: string) => object} commands 프로파일의 commands를 만든다 */
+function execFixture(commands) {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-exec-'))
+  mkdirSync(join(dir, '.agent-harness'))
+  writeFileSync(join(dir, 'probe.mjs'), EXEC_PROBE)
+  // JSON은 YAML이다 — 경로의 따옴표와 역슬래시를 그대로 둔다.
+  writeFileSync(join(dir, '.agent-harness/profile.yaml'),
+    JSON.stringify({ id: 'demo', kind: 'repository', packs: [], commands: commands(dir) }))
+  return dir
+}
+
+const execProfile = (dir) => join(dir, '.agent-harness/profile.yaml')
+
+/** run: null이면 --run을 주지 않는다. */
+function execRun(dir, args, { run = 'r1' } = {}) {
+  return spawnSync(process.execPath,
+    [EXEC_CLI, ...args, '--profile', execProfile(dir), ...(run === null ? [] : ['--run', run])],
+    { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() } })
+}
+
+function execMarks(dir) {
+  const file = join(dir, 'marks')
+  return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : []
+}
+
+function execTxt(dir, run = 'r1') {
+  const folder = join(dir, '.harness/runs', run)
+  return existsSync(folder) ? readdirSync(folder).filter((n) => n.endsWith('.txt')).sort() : []
+}
+
+/** 묶음의 `원본` 줄이 알린 경로(임시 폴더 기준). */
+function execArtifact(stdout) {
+  const m = stdout.match(/^ {2}원본: (\.harness\/runs\/[^/\n]+\/[^/\n]+\.txt)$/m)
+  assert.ok(m, `원본 줄이 없다:\n${stdout}`)
+  return m[1]
+}
+
+function execLastLine(file) {
+  assert.ok(existsSync(file), `${file}이 없다`)
+  return readFileSync(file, 'utf8').trimEnd().split('\n').at(-1)
+}
+
+function execTopLevel(dir) {
+  return readdirSync(dir).filter((n) => n !== '.harness').sort()
+}
+
+const execUnit = (dir, opts) => ({ 'test.unit': { command: probeCommand(dir, opts) } })
+
+test('I31: 0으로 끝나는 명령은 묶음을 끝에 내고 원본에 머리 · 출력 · 꼬리를 남기며 표준 출력에 출력을 옮기지 않는다', () => {
+  const dir = execFixture((d) => execUnit(d))
+  try {
+    const command = probeCommand(dir)
+    const r = execRun(dir, ['test.unit'])
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const tail = r.stdout.trimEnd().split('\n').slice(-5)
+    assert.deepEqual(tail.slice(0, 4), [
+      '실행했다 — test.unit',
+      `  돌린 명령: ${command}`,
+      '  종료 코드: 0',
+      '  원본: .harness/runs/r1/test.unit.txt',
+    ])
+    assert.match(tail[4] ?? '', EXEC_TIME)
+    assert.doesNotMatch(r.stdout, /out-line/)
+    const file = join(dir, execArtifact(r.stdout))
+    assert.ok(existsSync(file), file)
+    const text = readFileSync(file, 'utf8')
+    assert.equal(text.split('\n')[0], `# 명령: ${command}`)
+    assert.match(text, /^# 시작: \d{4}-\d\d-\d\dT[\d:.]+Z$/m)
+    assert.match(text, /out-line/)
+    assert.match(text, /err-line/)
+    assert.equal(execLastLine(file), '# 종료 코드: 0')
+    assert.deepEqual(execMarks(dir), ['x'])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I32: 3으로 끝나는 명령도 도구의 종료 코드는 0이고 묶음과 원본 꼬리가 3을 알린다', () => {
+  const dir = execFixture((d) => execUnit(d, { code: 3 }))
+  try {
+    const r = execRun(dir, ['test.unit'])
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.match(r.stdout, /^ {2}종료 코드: 3$/m)
+    const file = join(dir, execArtifact(r.stdout))
+    assert.equal(execLastLine(file), '# 종료 코드: 3')
+    assert.match(readFileSync(file, 'utf8'), /out-line/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I33: 키가 없거나 프로파일에 없거나 명령 문자열이면 2로 끝나고 돌지 않으며 프로파일의 키를 보여 준다', () => {
+  const dir = execFixture((d) => ({ ...execUnit(d), 'test.integration': { command: probeCommand(d) } }))
+  try {
+    const cases = { 'a 키 없음': [], 'b 없는 키': ['nope'], 'c 명령 문자열': ['node x.mjs'] }
+    for (const [name, args] of Object.entries(cases)) {
+      const r = execRun(dir, args)
+      assert.equal(r.status, 2, `${name}: ${r.stdout}${r.stderr}`)
+      assert.match(r.stderr, /test\.unit/, name)
+      assert.match(r.stderr, /test\.integration/, name)
+      assert.doesNotMatch(r.stdout, /실행했다/, name)
+      assert.deepEqual(execMarks(dir), [], name)
+      assert.deepEqual(execTxt(dir), [], name)
+    }
+    assert.match(execRun(dir, ['nope']).stderr, /^명령 키 'nope'가 프로파일에 없다\.$/m)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I34: 실행이 여럿이거나 없거나 runId가 경로면 2로 끝나고 돌지 않으며 밖에 아무것도 만들지 않는다', () => {
+  const dir = execFixture((d) => execUnit(d))
+  try {
+    const before = execTopLevel(dir)
+    const none = execRun(dir, ['test.unit'], { run: null })
+    assert.equal(none.status, 2, none.stdout + none.stderr)
+    assert.match(none.stderr, /흐름이 없다/)
+    const escape = execRun(dir, ['test.unit'], { run: '../x' })
+    assert.equal(escape.status, 2, escape.stdout + escape.stderr)
+    assert.equal(existsSync(join(dir, '.harness/x')), false)
+    mkdirSync(join(dir, '.harness/runs/r1'), { recursive: true })
+    mkdirSync(join(dir, '.harness/runs/r2'), { recursive: true })
+    const many = execRun(dir, ['test.unit'], { run: null })
+    assert.equal(many.status, 2, many.stdout + many.stderr)
+    assert.match(many.stderr, /r1/)
+    assert.match(many.stderr, /r2/)
+    for (const r of [none, escape, many]) assert.doesNotMatch(r.stdout, /실행했다/)
+    assert.deepEqual(execMarks(dir), [])
+    assert.deepEqual(execTxt(dir, 'r1'), [])
+    assert.deepEqual(execTxt(dir, 'r2'), [])
+    assert.deepEqual(execTopLevel(dir), before)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I35: 실행 폴더 자리가 파일이면 1로 끝나고 「돌리지 않았다 —」를 내며 돌지 않는다', () => {
+  const dir = execFixture((d) => execUnit(d))
+  try {
+    mkdirSync(join(dir, '.harness/runs'), { recursive: true })
+    writeFileSync(join(dir, '.harness/runs/r1'), 'file\n')
+    const r = execRun(dir, ['test.unit'])
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.match(r.stderr, /돌리지 않았다 —/)
+    assert.doesNotMatch(r.stdout, /실행했다/)
+    assert.deepEqual(execMarks(dir), [])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I36: 작업 폴더가 없으면 1로 끝나고 기동 실패 꼬리를 원본에 남기며 알리지 않는다', () => {
+  const dir = execFixture((d) => ({ 'test.unit': { command: probeCommand(d), cwd: 'no-such-dir' } }))
+  try {
+    const r = execRun(dir, ['test.unit'])
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.match(r.stderr, /돌리지 못했다 — 명령을 띄우지 못했다/)
+    const m = r.stderr.match(/^ {2}원본: (.+)$/m)
+    assert.ok(m, r.stderr)
+    const file = join(dir, m[1])
+    assert.ok(execLastLine(file).startsWith('# 기동 실패:'), execLastLine(file))
+    assert.doesNotMatch(r.stdout, /실행했다/)
+    assert.deepEqual(execMarks(dir), [])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I37: 이름을 주든 안 주든 있는 원본은 열지 않고 빈 가장 작은 번호를 받으며 나쁜 이름은 2로 거절한다', () => {
+  const dir = execFixture((d) => execUnit(d))
+  try {
+    const first = execRun(dir, ['test.unit', '--name', 'unit-red'])
+    assert.equal(first.status, 0, first.stdout + first.stderr)
+    assert.equal(execArtifact(first.stdout), '.harness/runs/r1/unit-red.txt')
+    const kept = readFileSync(join(dir, '.harness/runs/r1/unit-red.txt'))
+    const names = [execRun(dir, ['test.unit', '--name', 'unit-red']), execRun(dir, ['test.unit']), execRun(dir, ['test.unit'])]
+      .map((r) => { assert.equal(r.status, 0, r.stdout + r.stderr); return execArtifact(r.stdout).split('/').at(-1) })
+    assert.deepEqual(names, ['unit-red-2.txt', 'test.unit.txt', 'test.unit-2.txt'])
+    assert.deepEqual(execTxt(dir), ['test.unit-2.txt', 'test.unit.txt', 'unit-red-2.txt', 'unit-red.txt'])
+    assert.ok(kept.equals(readFileSync(join(dir, '.harness/runs/r1/unit-red.txt'))))
+    const marks = execMarks(dir).length
+    const bad = execRun(dir, ['test.unit', '--name', 'a/b'])
+    assert.equal(bad.status, 2, bad.stdout + bad.stderr)
+    assert.equal(execMarks(dir).length, marks)
+    assert.equal(execTxt(dir).length, 4)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I38: 대상별 키는 대상을 골라야 돌고 고른 대상의 명령만 돌며 원본 이름과 머리에 대상이 남는다', () => {
+  const dir = execFixture((d) => ({
+    'test.e2e': { targets: { a: { command: probeCommand(d, { label: 'a' }) }, b: { command: probeCommand(d, { label: 'b' }) } } },
+  }))
+  try {
+    const none = execRun(dir, ['test.e2e'])
+    assert.equal(none.status, 2, none.stdout + none.stderr)
+    assert.match(none.stderr, /^ {2}a$/m)
+    assert.match(none.stderr, /^ {2}b$/m)
+    assert.doesNotMatch(none.stdout, /실행했다/)
+    assert.deepEqual(execMarks(dir), [])
+    const a = execRun(dir, ['test.e2e', '--target', 'a'])
+    assert.equal(a.status, 0, a.stdout + a.stderr)
+    assert.deepEqual(execMarks(dir), ['a'])
+    assert.ok(a.stdout.split('\n').includes('실행했다 — test.e2e (대상 a)'), a.stdout)
+    assert.equal(execArtifact(a.stdout), '.harness/runs/r1/test.e2e.a.txt')
+    assert.match(readFileSync(join(dir, execArtifact(a.stdout)), 'utf8'), /^# 대상: a$/m)
+    const zz = execRun(dir, ['test.e2e', '--target', 'zz'])
+    assert.equal(zz.status, 2, zz.stdout + zz.stderr)
+    assert.deepEqual(execMarks(dir), ['a'])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I39: 알린 원본 경로를 기록 명령에 그대로 주면 같은 폴더에 적히고 --run 없이도 그 실행 폴더에 쓴다', () => {
+  const dir = execFixture((d) => execUnit(d))
+  try {
+    const ran = execRun(dir, ['test.unit'])
+    assert.equal(ran.status, 0, ran.stdout + ran.stderr)
+    const artifact = execArtifact(ran.stdout)
+    const rec = spawnSync(process.execPath,
+      ['tooling/briefing/record-cli.mjs', 'change', 'unit-red', 'test.unit.result', 'failed',
+        '--artifact', artifact, '--profile', execProfile(dir), '--run', 'r1'],
+      { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() } })
+    assert.equal(rec.status, 0, rec.stdout + rec.stderr)
+    const evidence = join(dir, '.harness/runs/r1/evidence.yaml')
+    assert.ok(existsSync(evidence))
+    assert.equal(join(evidence, '..'), join(dir, artifact, '..'))
+    const records = parseYaml(readFileSync(evidence, 'utf8'))
+    assert.equal(records.at(-1).artifact, artifact)
+    const again = execRun(dir, ['test.unit'], { run: null })
+    assert.equal(again.status, 0, again.stdout + again.stderr)
+    assert.ok(execArtifact(again.stdout).startsWith('.harness/runs/r1/'))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I40: 단계 안내가 낸 「돌리는 법」의 인자를 그대로 도구에 주면 돈다', () => {
+  const dir = execFixture((d) => execUnit(d))
+  try {
+    const profile = execProfile(dir)
+    const step = spawnSync(process.execPath,
+      ['tooling/briefing/cli.mjs', 'change', 'unit-red', '--profile', profile, '--run', 'r1'],
+      { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() } })
+    assert.equal(step.status, 0, step.stderr)
+    assert.ok(step.stdout.includes(probeCommand(dir)), step.stdout)
+    const prefix = 'npm run exec -- '
+    const how = `${prefix}test.unit --name unit-red --profile ${profile} --run r1`
+    const lines = step.stdout.split('\n').filter((l) => l.includes('돌리는 법  '))
+    assert.equal(lines.length, 1, step.stdout)
+    assert.ok(lines[0].endsWith(`돌리는 법  ${how}`), lines[0])
+    const r = spawnSync(process.execPath, [EXEC_CLI, ...how.slice(prefix.length).split(' ')],
+      { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() } })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.ok(execArtifact(r.stdout).startsWith('.harness/runs/r1/'))
+    assert.ok(existsSync(join(dir, execArtifact(r.stdout))))
+    const verify = spawnSync(process.execPath,
+      ['tooling/briefing/cli.mjs', 'change', 'final-verification', '--profile', profile, '--run', 'r1'],
+      { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() } })
+    assert.equal(verify.status, 0, verify.stderr)
+    assert.ok(verify.stdout.split('\n').some((l) => l.endsWith(`돌리는 법  ${how.replace('--name unit-red', '--name final-verification-unit')}`)), verify.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I41: package.json의 exec 스크립트가 도구 파일을 가리키고 그 파일이 있다', () => {
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+  assert.equal(pkg.scripts.exec, 'node tooling/briefing/exec-cli.mjs')
+  assert.ok(existsSync(EXEC_CLI))
+})
+
+// 셸에 따라 신호로 죽은 자식을 신호 그대로 넘기기도 하고 128+번호의 종료 코드로 바꾸기도 한다.
+test('I42: 신호로 끝난 명령도 도구의 종료 코드는 0이고 묶음과 원본 꼬리가 신호나 128+번호를 알린다', () => {
+  const dir = execFixture((d) => execUnit(d, { mode: 'kill' }))
+  try {
+    const r = execRun(dir, ['test.unit'])
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const shown = /^ {2}종료 코드: (없음 \(신호 SIGKILL\)|137)$/m.exec(r.stdout)
+    assert.ok(shown, r.stdout)
+    assert.equal(execLastLine(join(dir, execArtifact(r.stdout))), `# 종료 코드: ${shown[1]}`)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I43: 선언한 작업 폴더에서 명령이 돌고 묶음과 머리에 선언한 글자 그대로 남는다', () => {
+  const dir = execFixture((d) => ({ 'test.unit': { command: probeCommand(d, { mode: 'cwd' }), cwd: 'sub' } }))
+  try {
+    mkdirSync(join(dir, 'sub'))
+    const r = execRun(dir, ['test.unit'])
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.match(r.stdout, /^ {2}작업 폴더: sub$/m)
+    const text = readFileSync(join(dir, execArtifact(r.stdout)), 'utf8')
+    assert.match(text, /^# 작업 폴더: sub$/m)
+    assert.ok(text.split('\n').includes(`cwd=${realpathSync(join(dir, 'sub'))}`), text)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

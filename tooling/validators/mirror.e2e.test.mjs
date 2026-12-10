@@ -151,3 +151,29 @@ test('E7: 범위 밖 생성물은 그대로다 — codex 둘은 read-only, git-o
     assert.ok(frontmatterLines(read(`.claude/agents/${name}.md`)).includes('memory: project'), name)
   }
 })
+
+const TEST_RUNNER_SENTENCES = [
+  '단계 안내의 「돌리는 법」 줄(`npm run exec`)을 그대로 돌린다.',
+  '명령 문자열을 직접 치지 않고, 출력을 리다이렉트나 이어 붙인 명령으로 받지 않는다.',
+  '종료 코드는 도구가 알린 「종료 코드:」 줄에서 읽는다. 러너의 요약 글에서 추론하지 않는다.',
+  '도구가 알린 「원본:」 줄의 경로를 그대로 적는다.',
+  '도구를 쓸 수 없으면 그 사실과 대신 한 것을 반환에 적는다.',
+]
+
+test('E8: 커밋된 test-runner 본문이 도구로 돌리는 문장 다섯을 담고 옛 원본 문장이 없다', () => {
+  const text = read('.claude/agents/test-runner.md')
+  for (const sentence of TEST_RUNNER_SENTENCES) assert.match(text, phrase(sentence))
+  assert.doesNotMatch(text, /러너가\s+남긴\s+파일이\s+원본/)
+})
+
+test('E9: test-runner 생성물이 쓰기 도구 · memory를 얻지 않고 Codex 래퍼는 원본을 가리키며 read-only다', () => {
+  const lines = frontmatterLines(read('.claude/agents/test-runner.md'))
+  assert.deepEqual(lines.filter((l) => l.startsWith('memory:')), [])
+  const tools = lines.find((l) => l.startsWith('tools:'))
+  assert.ok(tools, 'tools 줄이 있다')
+  assert.doesNotMatch(tools, /\b(Write|Edit|NotebookEdit)\b/)
+  const source = 'capabilities/test-execution/agents/test-runner.md'
+  assert.ok(read('.codex/agents/test-runner.md').includes(source))
+  assert.ok(read('.codex/agents/test-runner.toml').includes(source))
+  assert.match(read('.codex/agents/test-runner.toml'), /^sandbox_mode = "read-only"$/m)
+})
