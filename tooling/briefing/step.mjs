@@ -147,7 +147,8 @@ export function renderApprovalNotice(notice, workflowId, selectors = '') {
 
 /** 안내를 부를 때 고른 프로파일과 실행을 기록 명령에 그대로 붙인다. @returns {string} */
 export function recordSelectors(b) {
-  const quote = (v) => (/^[\w@%+=:,./-]+$/.test(v) ? v : JSON.stringify(v))
+  // 큰따옴표는 셸이 $ · ` 를 푼다. 작은따옴표로 글자 그대로 넘긴다.
+  const quote = (v) => (/^[\w@%+=:,./-]+$/.test(v) ? v : `'${v.replaceAll("'", `'\\''`)}'`)
   const profiles = Array.isArray(b?.profilePaths) ? b.profilePaths.filter((v) => typeof v === 'string' && v !== '') : []
   const parts = profiles.map((v) => `--profile ${quote(v)}`)
   if (typeof b?.runId === 'string' && b.runId !== '') parts.push(`--run ${quote(b.runId)}`)

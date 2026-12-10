@@ -8152,3 +8152,10 @@ test('exec U28 역할 문서: R1 – R5가 있고 옛 문장은 없고 지킬 �
   }
   assert.doesNotMatch(execRunnerDoc, execPhrase('러너가 남긴 파일이 원본'))
 })
+
+test('recordSelectors: 셸이 풀 글자가 든 경로는 작은따옴표로 글자 그대로 넘긴다', async () => {
+  const { recordSelectors } = await import('../briefing/step.mjs')
+  assert.equal(recordSelectors({ profilePaths: ['a b/$X.yaml'], runId: 'r1' }), ` --profile 'a b/$X.yaml' --run r1`)
+  assert.equal(recordSelectors({ profilePaths: ["it's.yaml"] }), ` --profile 'it'\\''s.yaml'`)
+  assert.equal(recordSelectors({ profilePaths: ['p.yaml'] }), ' --profile p.yaml')
+})

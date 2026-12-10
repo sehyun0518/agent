@@ -63,6 +63,16 @@ const runDir = join(base, '.harness', 'runs', run.runId)
 const shown = (file) => relative(base, file).split(sep).join('/')
 const errorText = (error) => String(error?.message ?? error)
 
+/** 다 쓸 때까지 쓴다. writeSync는 던지지 않고 일부만 쓸 수 있다. */
+const writeAll = (fd, text) => {
+  const bytes = Buffer.from(text, 'utf8')
+  for (let at = 0; at < bytes.length; ) {
+    const wrote = writeSync(fd, bytes, at, bytes.length - at)
+    if (wrote <= 0) throw new Error('더 쓸 수 없다')
+    at += wrote
+  }
+}
+
 /** 비어 있는 가장 작은 번호로 원본을 배타 생성한다. */
 const openArtifact = () => {
   mkdirSync(runDir, { recursive: true })
@@ -87,7 +97,7 @@ const artifactShown = shown(file)
 
 const startedAt = new Date()
 try {
-  writeSync(fd, renderArtifactHead({ command: selected.command, key: selected.key, target: selected.target, cwd: selected.cwd, startedAt: startedAt.toISOString() }))
+  writeAll(fd, renderArtifactHead({ command: selected.command, key: selected.key, target: selected.target, cwd: selected.cwd, startedAt: startedAt.toISOString() }))
 } catch (error) {
   closeSync(fd)
   fail([`돌리지 않았다 — ${artifactShown}을 쓰지 못했다`, `  ${errorText(error)}`])
@@ -104,7 +114,7 @@ const elapsedMs = Date.now() - startedAt.getTime()
 if (result.error && !result.pid) {
   const tail = renderArtifactTail({ spawnError: errorText(result.error) })
   try {
-    writeSync(fd, tail)
+    writeAll(fd, tail)
   } catch {
     // 꼬리를 못 써도 기동 실패를 알리는 일은 계속한다.
   }
@@ -115,7 +125,7 @@ if (result.error && !result.pid) {
 const outcome = typeof result.status === 'number' ? { code: result.status } : { signal: result.signal ?? 'UNKNOWN' }
 let tailError = null
 try {
-  writeSync(fd, renderArtifactTail(outcome))
+  writeAll(fd, renderArtifactTail(outcome))
 } catch (error) {
   tailError = error
 }
