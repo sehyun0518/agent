@@ -7645,7 +7645,7 @@ test('증거 위치의 상대 경로는 심볼릭 링크를 지난 경로와 실
     assert.equal(byId('capabilities/rollout/capability.yaml', 'rollout-operator')?.memory, 'project')
 
     const found = []
-    for (const file of walk(new URL('../../capabilities', import.meta.url).pathname, (p) => p.endsWith('/capability.yaml'))) {
+    for (const file of walk(new URL('../../capabilities', import.meta.url).pathname, (p) => p.endsWith('capability.yaml'))) {
       const doc = parseYaml(readFileSync(file, 'utf8'))
       found.push(...findReadonlyMemory(doc.entrypoints?.agents))
       for (const variant of Object.values(doc.variants ?? {})) found.push(...findReadonlyMemory(variant.entrypoints?.agents))
