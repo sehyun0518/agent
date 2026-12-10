@@ -270,9 +270,8 @@ export function stepCountLine(command) {
 export function commandDescription(text) {
   const folded = String(text ?? '').replace(/\s+/g, ' ').trim()
   if (folded.length <= 200) return folded
-  const head = folded.slice(0, 200)
-  const sentence = head.lastIndexOf('. ')
-  if (sentence > 0) return head.slice(0, sentence + 1)
-  const word = head.slice(0, 199).lastIndexOf(' ')
-  return `${head.slice(0, word > 0 ? word : 199)}…`
+  const sentence = folded.slice(0, 201).lastIndexOf('. ')
+  if (sentence > 0) return folded.slice(0, sentence + 1)
+  const word = folded.slice(0, 200).lastIndexOf(' ')
+  return `${folded.slice(0, word > 0 ? word : 199)}…`
 }

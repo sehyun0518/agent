@@ -8169,6 +8169,9 @@ test('commandDescription: 200자를 넘으면 문장 끝에서 끊고, 문장 �
   const noSentence = '낱말 '.repeat(80)
   const cut = commandDescription(noSentence)
   assert.ok(cut.length <= 200 && cut.endsWith('낱말…'), cut)
+  const edge = `${'가'.repeat(198)}다. 뒤`
+  assert.equal(commandDescription(edge), `${'가'.repeat(198)}다.`)
+  assert.equal(commandDescription(`${'가'.repeat(199)} ${'나'.repeat(20)}`), `${'가'.repeat(199)}…`)
   for (const file of ['change-light', 'change', 'work']) {
     const text = readFileSync(new URL(`../../.claude/commands/${file}.md`, import.meta.url), 'utf8')
     const d = /^description: (.*)$/m.exec(text)[1].replace(/^"|"$/g, '')
