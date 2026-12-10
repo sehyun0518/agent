@@ -3,6 +3,7 @@
 import { extensionApplies, anchoredAt } from '../generators/commands.mjs'
 import { matchExpectations } from './evidence.mjs'
 import { compareTree } from './tree.mjs'
+import { crossCheckTarget, findCrossCheck, renderCrossCheck } from './cross-check.mjs'
 import { layerOfStep } from '../validators/layer-applicability.mjs'
 import { DEFAULT_SPECIFICATION_DIRECTORY, findSpecificationDirectoryProblem } from '../validators/profile-specification.mjs'
 
@@ -285,6 +286,11 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     : null
 
   const passThrough = passThroughOf(step, anyOfMatches)
+  const crossCheck = crossCheckTarget({
+    capability: step.capability,
+    evidence,
+    filePatterns: testLayerFor('integration', profiles)?.filePatterns,
+  })
 
   return {
     workflow: workflow.id,
@@ -309,6 +315,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     command: commandFor(variant, profiles),
     // 요구사항 단계에 넘길 프로파일의 사실 (ADR-0069).
     ...(step.capability === REQUIREMENTS_CAPABILITY && hasNoUiLayer(profiles) ? { noUiLayer: true } : {}),
+    ...(crossCheck ? { crossCheck } : {}),
     rerun: rerunFor(capability, variant, profiles, evidence),
     testLayer: testLayerFor(step.variant, profiles),
     specification: specificationFor(capability, variant, profiles),
@@ -558,6 +565,8 @@ export function renderStepBriefing(b) {
     // 판정을 낸 단계는 예외다 — 판정을 정정하려면 거기에 다시 적어야 한다.
     if (!judgedHere) out.push(bullet(['아래는 참고다. 이 단계를 수행하지 않고 증거도 남기지 않는다.']))
   }
+
+  out.push(...renderCrossCheck(findCrossCheck(b.crossCheck)))
 
   if (b.passThrough) {
     const why =

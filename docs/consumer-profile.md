@@ -123,6 +123,8 @@ repository가 계층을 선언하면 같은 이름의 `commands.test.<layer>`도
 계층은 **도구나 파일로** 갈려야 한다. 두 계층의 `libraries`가 다르면 된다. 러너 하나로 여러
 계층을 돌려 `libraries`가 같으면, 두 계층 모두 `filePatterns`를 적고 같은 패턴을 함께 적지
 않는다 (ADR-0061).
+단계 안내가 통합 계층의 `filePatterns`를 읽어 변경과 대조할 때 뜻이 있는 글자는 `*` · `?` ·
+`**`뿐이고, 중괄호 · 대괄호는 글자 그대로 맞춘다 (ADR-0073).
 필요한 의존성이나 명령이 없으면 자동 설치하지 않는다.
 네 계층을 모두 선언한 예시는
 [`examples/consumer-repo/.agent-harness/profile.yaml`](../examples/consumer-repo/.agent-harness/profile.yaml)에 있다.

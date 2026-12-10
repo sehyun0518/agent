@@ -12,23 +12,24 @@ export const MEMORY_PATHS = ['.claude/agent-memory', '.claude/agent-memory-local
 /** 어느 트리의 것인지 적어야 하는 증거. */
 export const TREE_KINDS = ['test.final.result', 'review-verdict']
 
-/** @returns {{tree: string} | {error: string}} */
-export function workingTreeSha(root) {
+/** 작업 트리를 임시 인덱스에 담고 `use(git, hasHead)`를 부른다. 실패하면 한 줄 이유를 낸다. */
+function inTempIndex(root, use) {
   let dir = null
   try {
     dir = mkdtempSync(join(tmpdir(), 'harness-tree-'))
     const env = { ...process.env, GIT_INDEX_FILE: join(dir, 'index') }
     const git = (...args) =>
-      execFileSync('git', args, { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+      execFileSync('git', args, { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    let hasHead = true
     try {
       git('read-tree', 'HEAD')
     } catch {
       // 첫 커밋 전이다. 빈 인덱스에서 시작한다.
+      hasHead = false
     }
     // 역할의 메모리는 제품 변경이 아니다 — 추적되는 저장소에서도 뺀다.
     git('add', '-A', '--', ':(top)', ...MEMORY_PATHS.map((path) => `:(top,exclude,glob)**/${path}/**`))
-    const tree = git('write-tree')
-    return /^[0-9a-f]{40,64}$/.test(tree) ? { tree } : { error: `트리 SHA가 아니다: ${tree}` }
+    return use(git, hasHead)
   } catch (error) {
     const message = String(error?.stderr || error?.message || error).trim().split('\n')[0]
     return { error: message || 'git을 돌리지 못했다' }
@@ -40,6 +41,28 @@ export function workingTreeSha(root) {
       // 임시 폴더가 남는다. 결과에는 영향이 없다.
     }
   }
+}
+
+/** @returns {{tree: string} | {error: string}} */
+export function workingTreeSha(root) {
+  return inTempIndex(root, (git) => {
+    const tree = git('write-tree').trim()
+    return /^[0-9a-f]{40,64}$/.test(tree) ? { tree } : { error: `트리 SHA가 아니다: ${tree}` }
+  })
+}
+
+/**
+ * HEAD와 다른 파일의 경로(`root` 기준). 이름을 바꾼 파일은 옛 경로와 새 경로 둘 다다.
+ * @returns {{files: string[]} | {error: string}}
+ */
+export function workingTreeChanges(root) {
+  return inTempIndex(root, (git, hasHead) => {
+    // 첫 커밋 전에는 HEAD가 없어 인덱스에 든 것이 전부 변경이다.
+    const raw = hasHead
+      ? git('diff', '--cached', '--name-only', '--no-renames', '--relative', '-z')
+      : git('ls-files', '--cached', '-z')
+    return { files: [...new Set(raw.split('\0').filter(Boolean))].sort() }
+  })
 }
 
 /**
