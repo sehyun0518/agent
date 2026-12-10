@@ -233,6 +233,200 @@ test('I10: 소비 저장소가 받는 계약 고정 역할 문서에 통합 계�
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+const CROSS_TITLE = '⚠ 통합 계층을 해당 없음으로 판정했는데 통합 계층 파일이 바뀌었다'
+const CROSS_CLOSING = '  계약 고정 단계의 판정을 다시 본다 — 통합 계층의 둘째 질문 (ADR-0072 · ADR-0073)'
+const CROSS_UNKNOWN = /^⚠ 통합 계층 판정과 변경을 대조하지 못했다 — /gm
+const CROSS_PATTERN = 'tests/**/*.integration.test.ts'
+
+function git(dir, ...args) {
+  const r = spawnSync('git', ['-c', 'commit.gpgsign=false', ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com',
+      GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com',
+    },
+  })
+  assert.equal(r.status, 0, r.stderr)
+  return r.stdout
+}
+
+/** @param {{status?: string|null, patterns?: string[], evidence?: boolean, repo?: boolean}} options */
+function crossRepo({ status = 'not-applicable', patterns = [CROSS_PATTERN], evidence = true, repo = true } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-cross-check-'))
+  mkdirSync(join(dir, '.agent-harness'))
+  mkdirSync(join(dir, 'tests'))
+  mkdirSync(join(dir, '.harness/runs/r1'), { recursive: true })
+  const layer = patterns.length === 0 ? '' :
+    `testing:\n  layers:\n    integration:\n      libraries: ["node:test"]\n      filePatterns: [${patterns.map((p) => JSON.stringify(p)).join(', ')}]\n`
+  writeFileSync(join(dir, '.agent-harness/profile.yaml'), `id: demo\nkind: repository\npacks: []\n${layer}`)
+  writeFileSync(join(dir, '.gitignore'), '.harness/\ntests/ignored.integration.test.ts\n')
+  writeFileSync(join(dir, 'tests/a.integration.test.ts'), 'a\n')
+  writeFileSync(join(dir, 'README.md'), 'r\n')
+  if (evidence) {
+    const records = status === null ? '[]\n' : [
+      '- kind: test.integration.applicability',
+      `  status: ${status}`,
+      '  step: review',
+      '  workflow: change',
+      '  summary: "통합 계층 판정"',
+      '  artifact: .harness/runs/r1/spec.md',
+      '',
+    ].join('\n')
+    writeFileSync(join(dir, '.harness/runs/r1/evidence.yaml'), records)
+  }
+  if (repo) {
+    git(dir, 'init', '-q')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', 'init')
+  }
+  return dir
+}
+
+function dirtyMatching(dir) {
+  writeFileSync(join(dir, 'tests/a.integration.test.ts'), 'changed\n')
+  mkdirSync(join(dir, 'tests/deep'), { recursive: true })
+  writeFileSync(join(dir, 'tests/deep/b.integration.test.ts'), 'new\n')
+  writeFileSync(join(dir, 'tests/ignored.integration.test.ts'), 'ignored\n')
+}
+
+function cleanTree(dir) {
+  git(dir, 'checkout', '-q', '--', '.')
+  git(dir, 'clean', '-q', '-fd')
+  rmSync(join(dir, 'tests/ignored.integration.test.ts'), { force: true })
+}
+
+function stepCli(dir, flow, stepId, ...extra) {
+  const profile = join(dir, '.agent-harness/profile.yaml')
+  return spawnSync(process.execPath,
+    ['tooling/briefing/cli.mjs', flow, stepId, '--profile', profile, '--run', 'r1', ...extra],
+    { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() } })
+}
+
+test('I11: 통합 계층을 해당 없음으로 판정했는데 맞는 파일이 바뀌면 안내가 경고 한 묶음을 내고 종료 코드는 0이다', () => {
+  const dir = crossRepo()
+  try {
+    dirtyMatching(dir)
+    const r = stepCli(dir, 'change', 'review')
+    assert.equal(r.status, 0, r.stderr)
+    const lines = r.stdout.split('\n')
+    const title = lines.indexOf(CROSS_TITLE)
+    assert.notEqual(title, -1, r.stdout)
+    assert.deepEqual(lines.slice(title - 1, title + 4), [
+      '',
+      CROSS_TITLE,
+      '    tests/a.integration.test.ts',
+      '    tests/deep/b.integration.test.ts',
+      CROSS_CLOSING,
+    ])
+    assert.equal(lines.filter((line) => line === CROSS_TITLE).length, 1)
+    assert.doesNotMatch(r.stdout, /ignored\.integration/)
+    assert.doesNotMatch(r.stdout, /README\.md/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I12: 경고가 나와도 --strict의 종료 코드와 증거 파일이 바뀌지 않는다', () => {
+  const dir = crossRepo()
+  try {
+    const evidencePath = join(dir, '.harness/runs/r1/evidence.yaml')
+    const bytes = readFileSync(evidencePath)
+    dirtyMatching(dir)
+    const dirty = stepCli(dir, 'change', 'review', '--strict')
+    cleanTree(dir)
+    const clean = stepCli(dir, 'change', 'review', '--strict')
+    assert.equal(dirty.status, clean.status, dirty.stderr)
+    assert.deepEqual(readFileSync(evidencePath), bytes)
+    assert.equal(dirty.stderr, clean.stderr)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+// 맞는 파일을 고친 작업 트리와 깨끗한 작업 트리의 출력이 같아야 하는 경우.
+const NO_LINE_CASES = {
+  '레코드가 applicable': { status: 'applicable' },
+  '레코드가 없음': { status: null },
+  '통합 계층 패턴이 없음': { patterns: [] },
+  '증거 파일이 없음': { evidence: false },
+}
+
+for (const [name, options] of Object.entries(NO_LINE_CASES)) {
+  test(`I13: ${name}이면 맞는 파일이 바뀌어도 안내에 줄이 더해지지 않는다`, () => {
+    const dir = crossRepo(options)
+    try {
+      const clean = stepCli(dir, 'change', 'review')
+      assert.equal(clean.status, 0, clean.stderr)
+      dirtyMatching(dir)
+      const dirty = stepCli(dir, 'change', 'review')
+      assert.equal(dirty.status, 0, dirty.stderr)
+      assert.equal(dirty.stdout, clean.stdout)
+      assert.doesNotMatch(dirty.stdout, /문제 없음/)
+      assert.doesNotMatch(dirty.stdout, /통합 계층을 해당 없음으로 판정했는데/)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+}
+
+test('I13: 해당 없음이어도 맞지 않는 파일만 바뀌면 안내에 줄이 더해지지 않는다', () => {
+  const dir = crossRepo()
+  try {
+    const clean = stepCli(dir, 'change', 'review')
+    assert.equal(clean.status, 0, clean.stderr)
+    writeFileSync(join(dir, 'README.md'), 'changed\n')
+    writeFileSync(join(dir, 'tests/notes.txt'), 'new\n')
+    const dirty = stepCli(dir, 'change', 'review')
+    assert.equal(dirty.stdout, clean.stdout)
+    assert.doesNotMatch(dirty.stdout, /문제 없음/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I14: git 저장소가 아니면 대조하지 못했다는 한 줄과 이유가 나오고 종료 코드는 0이다', () => {
+  const dir = crossRepo({ repo: false })
+  try {
+    const r = stepCli(dir, 'change', 'review')
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.stdout.match(CROSS_UNKNOWN)?.length, 1, r.stdout)
+    const line = r.stdout.split('\n').find((l) => l.startsWith('⚠ 통합 계층 판정과 변경을 대조하지 못했다 — '))
+    assert.match(line, /^⚠ 통합 계층 판정과 변경을 대조하지 못했다 — 작업 트리의 변경을 구하지 못했다: \S/)
+    assert.doesNotMatch(r.stdout, /통합 계층을 해당 없음으로 판정했는데/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I14: git 저장소가 아니어도 패턴이 없으면 대조하지 못했다는 줄이 없다', () => {
+  const dir = crossRepo({ repo: false, patterns: [] })
+  try {
+    const r = stepCli(dir, 'change', 'review')
+    assert.equal(r.status, 0, r.stderr)
+    assert.doesNotMatch(r.stdout, /대조하지 못했다 — /)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+for (const flow of ['change', 'change-light', 'bugfix', 'review']) {
+  test(`I15: ${flow} 흐름의 review 단계 안내에 경고가 나온다`, () => {
+    const dir = crossRepo()
+    try {
+      dirtyMatching(dir)
+      const r = stepCli(dir, flow, 'review')
+      assert.equal(r.status, 0, r.stderr)
+      const lines = r.stdout.split('\n')
+      assert.ok(lines.includes(CROSS_TITLE), r.stdout)
+      assert.ok(lines.includes('    tests/a.integration.test.ts'), r.stdout)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+}
+
+test('I15: review가 아닌 단계의 안내는 같은 상태에서도 깨끗한 작업 트리의 출력과 같다', () => {
+  const dir = crossRepo()
+  try {
+    const clean = ['final-verification', 'documentation'].map((id) => stepCli(dir, 'change', id))
+    dirtyMatching(dir)
+    const dirty = ['final-verification', 'documentation'].map((id) => stepCli(dir, 'change', id))
+    dirty.forEach((r, i) => {
+      assert.equal(r.status, 0, r.stderr)
+      assert.doesNotMatch(r.stdout, /통합 계층을 해당 없음으로 판정했는데/)
+      assert.equal(r.stdout, clean[i].stdout)
+    })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 const WORK_FIRST_SENTENCE = '일을 받았는데 어느 흐름인지 정해지지 않았으면 먼저 이것을 부른다.'
 const WORK_LEAD = '**일을 받으면 먼저 흐름을 고른다.** 받은 일을 아래 표에 대어 흐름 하나를 고른다.'
 const WORK_RULES = [

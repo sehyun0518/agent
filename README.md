@@ -284,6 +284,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0070](docs/adr/0070-ui-approval-and-thrown-red.md) | 화면 해당 없음에는 승인을 묻지 않고, 단언 전에 던진 예외는 red로 인정하지 않습니다. |
 | [ADR-0071](docs/adr/0071-investigate-run-gaps.md) | 계층 문단은 계층을 보는 흐름에만 붙이고, 레코드에 흐름을 적고, 조사의 `concluded` 조건은 게이트가 정합니다. |
 | [ADR-0072](docs/adr/0072-integration-applicability-condition.md) | 통합 계층의 해당 여부를 두 질문으로 가르고, 가벼운 흐름의 시작 조건을 시작 전에 읽게 적습니다. |
+| [ADR-0073](docs/adr/0073-applicability-cross-check.md) | 판정 단계의 안내가 통합 계층 해당 없음 판정과 작업 트리의 변경을 대조해 경고합니다. 막지 않습니다. |
 | [ADR-0074](docs/adr/0074-flow-entry-command.md) | 흐름마다 「언제 고르나」를 선언하고, 그 선언에서 만든 고르기 표를 진입 명령 `/work`와 Codex 진입 문서에 냅니다. |
 | [ADR-0069](docs/adr/0069-unattended-run-gaps.md) | 사람 없는 실행이 헛도는 안내 넷을 고칩니다. 프로파일이 선언한 사실은 추론이 아닙니다. |
 | [ADR-0068](docs/adr/0068-briefing-counts-without-git.md) | 단계 안내의 번호는 Git 단계를 빼고 팩이 끼운 단계를 넣어 셉니다. |

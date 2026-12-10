@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `npm run step <workflow> <step>` — 단계 브리핑을 인쇄한다.
 
-import { TREE_KINDS, workingTreeSha } from './tree.mjs'
+import { TREE_KINDS, workingTreeSha, workingTreeChanges } from './tree.mjs'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, basename, relative } from 'node:path'
 import { parse as parseYaml } from 'yaml'
@@ -111,6 +111,8 @@ if (treeRecords.length > 0) {
   briefing.currentTree = result.tree ?? null
   if (result.error) briefing.currentTreeError = result.error
 }
+
+if (briefing.crossCheck) briefing.crossCheck.changes = workingTreeChanges(evidenceBase)
 
 console.log(renderStepBriefing(briefing))
 

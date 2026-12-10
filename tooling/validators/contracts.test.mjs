@@ -6323,6 +6323,424 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
   })
 }
 
+// ---------------------------------------------------------------- 통합 계층 판정과 변경의 대조
+const { matchesFilePattern, crossCheckTarget, findCrossCheck, renderCrossCheck } = await import('../briefing/cross-check.mjs')
+const { workingTreeChanges } = await import('../briefing/tree.mjs')
+
+test('matchesFilePattern: 글자 그대로인 패턴은 같은 경로에만 맞는다', () => {
+  const p = 'tooling/validators/generation-failure.test.mjs'
+  assert.equal(matchesFilePattern(p, p), true)
+  assert.equal(matchesFilePattern(`x/${p}`, p), false)
+  assert.equal(matchesFilePattern(`${p}.bak`, p), false)
+  assert.equal(matchesFilePattern('a.txt', 'a.txt'), true)
+  assert.equal(matchesFilePattern('src/a.txt', 'a.txt'), false)
+})
+
+test('matchesFilePattern: *는 /를 넘지 않고 .은 글자 그대로다', () => {
+  const p = 'tooling/validators/*.e2e.test.mjs'
+  assert.equal(matchesFilePattern('tooling/validators/mirror.e2e.test.mjs', p), true)
+  assert.equal(matchesFilePattern('tooling/validators/sub/a.e2e.test.mjs', p), false)
+  assert.equal(matchesFilePattern('tooling/validators/aXe2e.test.mjs', p), false)
+  assert.equal(matchesFilePattern('tooling/validators/.e2e.test.mjs', p), true)
+  assert.equal(matchesFilePattern('aXXb', 'a**b'), true)
+  assert.equal(matchesFilePattern('a/b', 'a**b'), false)
+})
+
+test('matchesFilePattern: **는 디렉터리 0개 이상이다', () => {
+  assert.equal(matchesFilePattern('a.integration.test.ts', '**/*.integration.test.ts'), true)
+  assert.equal(matchesFilePattern('src/x/y.integration.test.ts', '**/*.integration.test.ts'), true)
+  assert.equal(matchesFilePattern('src/x/y.integration.test.tsx', '**/*.integration.test.ts'), false)
+  assert.equal(matchesFilePattern('e2e/a.spec.ts', 'e2e/**/*.spec.ts'), true)
+  assert.equal(matchesFilePattern('e2e/x/y/a.spec.ts', 'e2e/**/*.spec.ts'), true)
+  assert.equal(matchesFilePattern('src/e2e/a.spec.ts', 'e2e/**/*.spec.ts'), false)
+  assert.equal(matchesFilePattern('a/b/c.txt', 'a/**'), true)
+  assert.equal(matchesFilePattern('b/c.txt', 'a/**'), false)
+  assert.equal(matchesFilePattern('x/y/z.txt', '**'), true)
+})
+
+test('matchesFilePattern: ?는 /가 아닌 한 글자이고 괄호 · 대괄호 · 중괄호는 글자 그대로다', () => {
+  assert.equal(matchesFilePattern('ab.mjs', 'a?.mjs'), true)
+  assert.equal(matchesFilePattern('a.mjs', 'a?.mjs'), false)
+  assert.equal(matchesFilePattern('a/.mjs', 'a?.mjs'), false)
+  assert.equal(matchesFilePattern('app/(group)/[id].test.ts', 'app/(group)/[id].test.ts'), true)
+  assert.equal(matchesFilePattern('app/group/i.test.ts', 'app/(group)/[id].test.ts'), false)
+  assert.equal(matchesFilePattern('{a,b}.ts', '{a,b}.ts'), true)
+  assert.equal(matchesFilePattern('a.ts', '{a,b}.ts'), false)
+  assert.equal(matchesFilePattern('a+b.ts', 'a+b.ts'), true)
+  assert.equal(matchesFilePattern('aab.ts', 'a+b.ts'), false)
+})
+
+test('matchesFilePattern: 문자열이 아니거나 빈 값이면 false이고 던지지 않는다', () => {
+  for (const bad of [undefined, null, 1, {}, [], '']) {
+    assert.equal(matchesFilePattern(bad, 'a.txt'), false)
+    assert.equal(matchesFilePattern('a.txt', bad), false)
+  }
+  assert.equal(matchesFilePattern(), false)
+})
+
+const NOT_APPLICABLE = { kind: 'test.integration.applicability', status: 'not-applicable', step: 'specification' }
+const APPLICABLE = { kind: 'test.integration.applicability', status: 'applicable', step: 'specification' }
+
+test('crossCheckTarget: 판정 단계 · 마지막 값 not-applicable · 패턴이 있으면 대상이다', () => {
+  assert.deepEqual(
+    crossCheckTarget({ capability: 'review', evidence: [NOT_APPLICABLE], filePatterns: ['a/**'] }),
+    { patterns: ['a/**'] },
+  )
+})
+
+test('crossCheckTarget: 같은 kind의 마지막 레코드가 이긴다', () => {
+  const pattern = ['a/**']
+  assert.equal(crossCheckTarget({ capability: 'review', evidence: [NOT_APPLICABLE, APPLICABLE], filePatterns: pattern }), null)
+  assert.deepEqual(
+    crossCheckTarget({ capability: 'review', evidence: [APPLICABLE, NOT_APPLICABLE], filePatterns: pattern }),
+    { patterns: pattern },
+  )
+  assert.deepEqual(
+    crossCheckTarget({
+      capability: 'review',
+      evidence: [APPLICABLE, { ...NOT_APPLICABLE, step: 'other', workflow: 'x' }],
+      filePatterns: pattern,
+    }),
+    { patterns: pattern },
+  )
+})
+
+test('crossCheckTarget: 조건 하나라도 아니면 null이고 던지지 않는다', () => {
+  const ok = { capability: 'review', evidence: [NOT_APPLICABLE], filePatterns: ['a/**'] }
+  assert.equal(crossCheckTarget({ ...ok, capability: 'documentation' }), null)
+  assert.equal(crossCheckTarget({ ...ok, capability: null }), null)
+  assert.equal(crossCheckTarget({ ...ok, evidence: undefined }), null)
+  assert.equal(crossCheckTarget({ ...ok, evidence: null }), null)
+  assert.equal(crossCheckTarget({ ...ok, evidence: [] }), null)
+  assert.equal(crossCheckTarget({ ...ok, evidence: [{ kind: 'test.ui.applicability', status: 'not-applicable' }] }), null)
+  assert.equal(crossCheckTarget({ ...ok, filePatterns: undefined }), null)
+  assert.equal(crossCheckTarget({ ...ok, filePatterns: [] }), null)
+  assert.equal(crossCheckTarget({ ...ok, filePatterns: ['', 3, null] }), null)
+  assert.equal(crossCheckTarget(), null)
+  assert.equal(crossCheckTarget({}), null)
+})
+
+test('crossCheckTarget: 패턴에서 빈 값과 문자열이 아닌 것을 빼고 같은 값은 처음 것만 순서대로 남긴다', () => {
+  assert.deepEqual(
+    crossCheckTarget({
+      capability: 'review',
+      evidence: [NOT_APPLICABLE],
+      filePatterns: ['b/**', '', 5, 'a/**', null, 'b/**', 'a/**', 'c'],
+    }),
+    { patterns: ['b/**', 'a/**', 'c'] },
+  )
+})
+
+test('findCrossCheck: 맞는 파일만 중복 없이 정렬해 낸다', () => {
+  assert.deepEqual(
+    findCrossCheck({
+      patterns: ['src/**/*.test.mjs', 'e2e/*.spec.ts'],
+      changes: { files: ['src/b.test.mjs', 'README.md', 'e2e/a.spec.ts', 'src/a.test.mjs', 'src/b.test.mjs'] },
+    }),
+    { files: ['e2e/a.spec.ts', 'src/a.test.mjs', 'src/b.test.mjs'] },
+  )
+})
+
+test('findCrossCheck: 대조할 것이 없거나 걸린 것이 없으면 null이다', () => {
+  const patterns = ['src/**/*.test.mjs']
+  assert.equal(findCrossCheck(), null)
+  assert.equal(findCrossCheck(null), null)
+  assert.equal(findCrossCheck({ patterns }), null)
+  assert.equal(findCrossCheck({ patterns, changes: { files: ['README.md'] } }), null)
+  assert.equal(findCrossCheck({ patterns, changes: { files: [] } }), null)
+})
+
+test('findCrossCheck: changes.error가 있으면 files가 함께 있어도 error다', () => {
+  assert.deepEqual(findCrossCheck({ patterns: ['*.mjs'], changes: { error: 'boom' } }), { error: 'boom' })
+  assert.deepEqual(
+    findCrossCheck({ patterns: ['*.mjs'], changes: { error: 'boom', files: ['a.mjs'] } }),
+    { error: 'boom' },
+  )
+})
+
+test('renderCrossCheck: files는 글자 그대로의 줄을 파일마다 하나씩 낸다', () => {
+  const head = ['', '⚠ 통합 계층을 해당 없음으로 판정했는데 통합 계층 파일이 바뀌었다']
+  const tail = ['  계약 고정 단계의 판정을 다시 본다 — 통합 계층의 둘째 질문 (ADR-0072 · ADR-0073)']
+  assert.deepEqual(renderCrossCheck({ files: ['a/x.test.mjs'] }), [...head, '    a/x.test.mjs', ...tail])
+  assert.deepEqual(
+    renderCrossCheck({ files: ['a/x.test.mjs', 'b/y.test.mjs', 'c z/한글.test.mjs'] }),
+    [...head, '    a/x.test.mjs', '    b/y.test.mjs', '    c z/한글.test.mjs', ...tail],
+  )
+})
+
+test('renderCrossCheck: error는 빈 줄과 한 줄이고 여러 줄이면 첫 줄만 쓴다', () => {
+  const line = (why) => ['', `⚠ 통합 계층 판정과 변경을 대조하지 못했다 — 작업 트리의 변경을 구하지 못했다: ${why}`]
+  assert.deepEqual(renderCrossCheck({ error: 'git이 없다' }), line('git이 없다'))
+  assert.deepEqual(renderCrossCheck({ error: '첫 줄\n둘째 줄\n셋째 줄' }), line('첫 줄'))
+})
+
+test('renderCrossCheck: null이면 빈 배열이다', () => {
+  assert.deepEqual(renderCrossCheck(null), [])
+})
+
+const removeRepo = (repo) => recFs.rmSync(repo, { recursive: true, force: true })
+
+test('workingTreeChanges: 깨끗한 작업 트리는 files가 비어 있다', () => {
+  const { repo } = treeRepo()
+  try {
+    assert.deepEqual(workingTreeChanges(repo), { files: [] })
+  } finally {
+    removeRepo(repo)
+  }
+})
+
+test('workingTreeChanges: 추적 변경 · 인덱스 변경 · 삭제 · 새 파일을 파일 경로로 정렬해 내고 무시 파일은 뺀다', () => {
+  const { repo, git } = treeRepo((dir, run) => {
+    for (const name of ['d.txt', 'e.txt', 'f.txt']) recFs.writeFileSync(recPath.join(dir, name), `${name}\n`)
+    run('add', '-A')
+    run('commit', '-q', '-m', 'more')
+  })
+  try {
+    recFs.writeFileSync(recPath.join(repo, 'a.txt'), 'changed\n')
+    recFs.writeFileSync(recPath.join(repo, 'd.txt'), 'staged\n')
+    git('add', 'd.txt')
+    recFs.rmSync(recPath.join(repo, 'e.txt'))
+    recFs.mkdirSync(recPath.join(repo, 'newdir', 'x'), { recursive: true })
+    recFs.writeFileSync(recPath.join(repo, 'newdir', 'x', 'y.txt'), 'y\n')
+    recFs.writeFileSync(recPath.join(repo, 'newdir', 'z.txt'), 'z\n')
+    recFs.mkdirSync(recPath.join(repo, '.harness'))
+    recFs.writeFileSync(recPath.join(repo, '.harness', 'ignored.txt'), 'i\n')
+    assert.deepEqual(workingTreeChanges(repo), {
+      files: ['a.txt', 'd.txt', 'e.txt', 'newdir/x/y.txt', 'newdir/z.txt'],
+    })
+  } finally {
+    removeRepo(repo)
+  }
+})
+
+test('workingTreeChanges: 부르기 전후의 git status가 같다', () => {
+  const { repo, git } = treeRepo()
+  try {
+    recFs.writeFileSync(recPath.join(repo, 'a.txt'), 'changed\n')
+    recFs.writeFileSync(recPath.join(repo, 'new.txt'), 'n\n')
+    recFs.writeFileSync(recPath.join(repo, 'staged.txt'), 's\n')
+    git('add', 'staged.txt')
+    const before = git('status', '--porcelain').stdout
+    const result = workingTreeChanges(repo)
+    assert.deepEqual(Object.keys(result), ['files'])
+    assert.equal(git('status', '--porcelain').stdout, before)
+  } finally {
+    removeRepo(repo)
+  }
+})
+
+test('workingTreeChanges: 이름을 바꾼 파일은 옛 경로와 새 경로가 둘 다 있다', () => {
+  const { repo, git } = treeRepo()
+  try {
+    git('mv', 'a.txt', 'renamed.txt')
+    assert.deepEqual(workingTreeChanges(repo), { files: ['a.txt', 'renamed.txt'] })
+  } finally {
+    removeRepo(repo)
+  }
+})
+
+test('workingTreeChanges: 공백과 한글이 든 경로를 그대로 낸다', () => {
+  const { repo } = treeRepo()
+  try {
+    recFs.mkdirSync(recPath.join(repo, 'dir with space'))
+    recFs.writeFileSync(recPath.join(repo, 'dir with space', '한글 파일.txt'), 'k\n')
+    assert.deepEqual(workingTreeChanges(repo), { files: ['dir with space/한글 파일.txt'] })
+  } finally {
+    removeRepo(repo)
+  }
+})
+
+test('workingTreeChanges: git 저장소가 아니면 던지지 않고 한 줄 이유를 낸다', () => {
+  const dir = recFs.mkdtempSync(recPath.join(recOs.tmpdir(), 'harness-changes-none-'))
+  try {
+    const before = process.env.GIT_CEILING_DIRECTORIES
+    process.env.GIT_CEILING_DIRECTORIES = recPath.dirname(dir)
+    try {
+      const result = workingTreeChanges(dir)
+      assert.deepEqual(Object.keys(result), ['error'])
+      assert.equal(typeof result.error, 'string')
+      assert.notEqual(result.error, '')
+      assert.equal(/[\r\n]/.test(result.error), false)
+    } finally {
+      if (before === undefined) delete process.env.GIT_CEILING_DIRECTORIES
+      else process.env.GIT_CEILING_DIRECTORIES = before
+    }
+  } finally {
+    removeRepo(dir)
+  }
+})
+
+test('workingTreeChanges: 첫 커밋 전이면 무시되지 않는 파일이 전부 들어간다', () => {
+  const repo = recFs.mkdtempSync(recPath.join(recOs.tmpdir(), 'harness-changes-fresh-'))
+  try {
+    const git = (...args) => recSpawn('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' })
+    git('init', '-q')
+    recFs.writeFileSync(recPath.join(repo, '.gitignore'), '.harness/\n')
+    recFs.writeFileSync(recPath.join(repo, 'a.txt'), 'a\n')
+    recFs.writeFileSync(recPath.join(repo, 'staged.txt'), 's\n')
+    git('add', 'staged.txt')
+    recFs.mkdirSync(recPath.join(repo, 'b'))
+    recFs.writeFileSync(recPath.join(repo, 'b', 'c.txt'), 'c\n')
+    recFs.mkdirSync(recPath.join(repo, '.harness'))
+    recFs.writeFileSync(recPath.join(repo, '.harness', 'x.txt'), 'x\n')
+    assert.deepEqual(workingTreeChanges(repo), { files: ['.gitignore', 'a.txt', 'b/c.txt', 'staged.txt'] })
+  } finally {
+    removeRepo(repo)
+  }
+})
+
+test('workingTreeChanges: root가 하위 폴더면 그 폴더 기준 경로이고 밖의 변경은 없다', () => {
+  const { repo } = treeRepo((dir, run) => {
+    recFs.mkdirSync(recPath.join(dir, 'sub'))
+    recFs.writeFileSync(recPath.join(dir, 'sub', 's.txt'), 's\n')
+    run('add', '-A')
+    run('commit', '-q', '-m', 'sub')
+  })
+  try {
+    recFs.writeFileSync(recPath.join(repo, 'a.txt'), 'outside\n')
+    recFs.writeFileSync(recPath.join(repo, 'sub', 's.txt'), 'inside\n')
+    recFs.mkdirSync(recPath.join(repo, 'sub', 'n'))
+    recFs.writeFileSync(recPath.join(repo, 'sub', 'n', 'new.txt'), 'n\n')
+    recFs.writeFileSync(recPath.join(repo, 'outside-new.txt'), 'o\n')
+    assert.deepEqual(workingTreeChanges(recPath.join(repo, 'sub')), { files: ['n/new.txt', 's.txt'] })
+  } finally {
+    removeRepo(repo)
+  }
+})
+
+const XC_PATTERNS = ['tooling/validators/generation-failure.test.mjs', 'src/**/*.integration.test.ts']
+const xcProfile = (integration, kind = 'repository', id = 'repo') => ({
+  id,
+  kind,
+  testing: { layers: { integration } },
+})
+const xcRepoProfiles = [xcProfile({ libraries: ['node:test'], filePatterns: XC_PATTERNS })]
+const xcFlow = {
+  id: 'change',
+  steps: [
+    { id: 'specification', capability: 'specification' },
+    {
+      id: 'integration',
+      capability: 'test-execution',
+      variant: 'integration',
+      expect: [{ evidence: 'test.integration.applicability', status: 'applicable', from: 'specification' }],
+    },
+    { id: 'review', capability: 'review', dependsOn: ['integration'] },
+  ],
+}
+const xcBriefing = (stepId, extra = {}) =>
+  buildStepBriefing({
+    workflow: xcFlow,
+    stepId,
+    capabilities: new Map(),
+    profiles: xcRepoProfiles,
+    evidence: [NOT_APPLICABLE],
+    ...extra,
+  })
+const xcWithout = (b) => {
+  const { crossCheck, ...rest } = b
+  return rest
+}
+const xcLines = (b) => renderStepBriefing(b).split('\n')
+const XC_TITLE = '⚠ 통합 계층을 해당 없음으로 판정했는데 통합 계층 파일이 바뀌었다'
+
+test('buildStepBriefing: 판정 단계에서 not-applicable이고 통합 계층 패턴이 있으면 crossCheck가 있다', () => {
+  assert.deepEqual(xcBriefing('review').crossCheck, { patterns: XC_PATTERNS })
+})
+
+test('buildStepBriefing: 조건이 하나라도 아니면 crossCheck 키가 없다', () => {
+  const has = (b) => 'crossCheck' in b
+  assert.equal(has(xcBriefing('integration')), false, '다른 단계')
+  assert.equal(has(xcBriefing('specification')), false, '다른 단계')
+  assert.equal(has(xcBriefing('review', { evidence: [APPLICABLE] })), false, 'applicable')
+  assert.equal(has(xcBriefing('review', { evidence: [NOT_APPLICABLE, APPLICABLE] })), false, '마지막이 applicable')
+  assert.equal(has(xcBriefing('review', { evidence: undefined })), false, '증거 없음')
+  assert.equal(has(xcBriefing('review', { evidence: [] })), false, '레코드 없음')
+  assert.equal(has(xcBriefing('review', { profiles: [xcProfile({ manual: true })] })), false, '수동 절차뿐')
+  assert.equal(has(xcBriefing('review', { profiles: [xcProfile({ libraries: ['node:test'] })] })), false, '패턴 없음')
+  assert.equal(has(xcBriefing('review', { profiles: undefined })), false, '프로파일 없음')
+})
+
+test('buildStepBriefing: 저장소 프로파일이 통합 계층을 선언하지 않으면 팩의 패턴을 쓰고 선언했으면 그것만 쓴다', () => {
+  const pack = xcProfile({ libraries: ['node:test'], filePatterns: ['pack/**/*.it.ts'] }, 'domain', 'pack')
+  const repoWithoutIntegration = { id: 'repo', kind: 'repository', testing: { layers: { unit: { libraries: ['node:test'] } } } }
+  assert.deepEqual(
+    xcBriefing('review', { profiles: [repoWithoutIntegration, pack] }).crossCheck,
+    { patterns: ['pack/**/*.it.ts'] },
+  )
+  assert.deepEqual(xcBriefing('review', { profiles: [pack] }).crossCheck, { patterns: ['pack/**/*.it.ts'] })
+  assert.equal('crossCheck' in xcBriefing('review', { profiles: [pack, xcProfile({ manual: true })] }), false)
+  assert.deepEqual(
+    xcBriefing('review', { profiles: [pack, xcRepoProfiles[0]] }).crossCheck,
+    { patterns: XC_PATTERNS },
+  )
+})
+
+test('renderStepBriefing: 걸린 파일이 있으면 경고 묶음이 blocked 뒤 · 먼저 있어야 하는 것 앞에 있고 묶음만 빼면 그대로다', () => {
+  const base = xcBriefing('review')
+  const files = ['src/a.integration.test.ts', 'tooling/validators/generation-failure.test.mjs']
+  const block = [
+    '',
+    XC_TITLE,
+    `    ${files[0]}`,
+    `    ${files[1]}`,
+    '  계약 고정 단계의 판정을 다시 본다 — 통합 계층의 둘째 질문 (ADR-0072 · ADR-0073)',
+  ]
+  const lines = xcLines({ ...base, crossCheck: { patterns: XC_PATTERNS, changes: { files: [...files, 'README.md'] } } })
+  const at = lines.indexOf(XC_TITLE)
+  assert.equal(at > 1, true, '머리줄 뒤의 제목 줄')
+  assert.deepEqual(lines.slice(at - 1, at - 1 + block.length), block)
+  assert.equal(lines.filter((l) => l === XC_TITLE).length, 1)
+  const blockedAt = lines.indexOf('⚠ 이 흐름으로는 끝까지 갈 수 없다')
+  const afterBlocked = lines.findIndex((l) => l.includes('이 단계를 수행하지 않고'))
+  assert.equal(blockedAt >= 0 && afterBlocked > blockedAt && at > afterBlocked, true, 'blocked 묶음 뒤')
+  assert.equal(lines.indexOf('먼저 있어야 하는 것') > at, true, '먼저 있어야 하는 것 앞')
+  const rest = [...lines.slice(0, at - 1), ...lines.slice(at - 1 + block.length)]
+  assert.deepEqual(rest, xcLines({ ...base, crossCheck: { patterns: XC_PATTERNS } }))
+})
+
+test('renderStepBriefing: 걸린 것이 없으면 crossCheck를 지운 출력과 같은 문자열이고 문제 없음이 없다', () => {
+  const base = xcBriefing('review')
+  const reference = renderStepBriefing(xcWithout(base))
+  for (const changes of [undefined, { files: [] }, { files: ['README.md', 'docs/a.md'] }]) {
+    const text = renderStepBriefing({ ...base, crossCheck: { patterns: XC_PATTERNS, ...(changes ? { changes } : {}) } })
+    assert.equal(text, reference)
+    assert.doesNotMatch(text, /문제 없음/)
+  }
+})
+
+test('renderStepBriefing: changes.error가 있으면 대조하지 못했다 줄이 정확히 하나다', () => {
+  const base = xcBriefing('review')
+  const lines = xcLines({ ...base, crossCheck: { patterns: XC_PATTERNS, changes: { error: 'git이 없다\n둘째 줄' } } })
+  assert.deepEqual(
+    lines.filter((l) => l.includes('대조하지 못했다')),
+    ['⚠ 통합 계층 판정과 변경을 대조하지 못했다 — 작업 트리의 변경을 구하지 못했다: git이 없다'],
+  )
+})
+
+test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 crossCheck를 싣는다', () => {
+  const dir = new URL('../../workflows/', import.meta.url)
+  const flows = recFs
+    .readdirSync(dir)
+    .filter((name) => name.endsWith('.yaml'))
+    .map((name) => parseYaml(recFs.readFileSync(new URL(name, dir), 'utf8')))
+    .filter((wf) => (wf?.steps ?? []).some((s) => s?.capability === 'review'))
+  assert.deepEqual(flows.map((wf) => wf.id).sort(), ['bugfix', 'change', 'change-light', 'review'])
+  for (const wf of flows) {
+    for (const step of wf.steps) {
+      const b = buildStepBriefing({
+        workflow: wf,
+        stepId: step.id,
+        capabilities: new Map(),
+        profiles: xcRepoProfiles,
+        evidence: [NOT_APPLICABLE],
+      })
+      assert.ok(b, `${wf.id}/${step.id}`)
+      if (step.capability === 'review') assert.deepEqual(b.crossCheck, { patterns: XC_PATTERNS }, `${wf.id}/${step.id}`)
+      else assert.equal('crossCheck' in b, false, `${wf.id}/${step.id}`)
+    }
+  }
+})
 // 흐름 고르기 (flow-entry · flow-when)
 {
   const fe = await import('../generators/flow-entry.mjs')
