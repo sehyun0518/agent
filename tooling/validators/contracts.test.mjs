@@ -6209,3 +6209,116 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
     assert.doesNotMatch(description, /두 계층이\s+해당 없음/)
   })
 }
+
+// ---------------------------------------------------------------- 통합 계층의 해당 여부 조건과 change-light의 시작 조건 (ADR-0072)
+{
+  const { readFileSync } = await import('node:fs')
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  // 줄바꿈 위치는 계약이 고정하지 않는다 — 공백을 한 칸으로 접어 글자만 본다.
+  const fold = (text) => text.replace(/\s+/g, ' ')
+
+  const HEAD = '**통합 계층은 아래 가운데 하나라도 참이면 해당 있음입니다** (ADR-0072).'
+  const Q1 = '수용 기준의 관찰 지점이 둘 이상의 실제 모듈 또는 프로세스 경계를 지난 뒤에 있고, unit · ui 테스트가 그 경로를 보지 못하는가.'
+  const Q2 = '프로파일이 통합 계층에 배정한 파일(`testing.layers.integration.filePatterns`)이나 수동 절차(`testing.layers.integration.manual.procedure`)가 이 변경이 바꾸는 값 · 동작을 이미 단언 · 확인하는가.'
+  const TAIL = '둘 다 거짓이면 해당 없음입니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를 사유에 적습니다.'
+  const APPROVAL = '**통합 · E2E를 해당 없음으로 판정하면 사람의 승인이 있어야 판정 단계를 통과합니다** (ADR-0066).'
+  const LAYER_PARAGRAPH = '테스트 계층의 해당 여부도 여기서 판정합니다'
+
+  const START_COND = '프로파일이 사람이 보는 출력을 통합 · E2E 계층에 배정한 저장소에서는 그 출력을 바꾸는 변경을 이 흐름으로 시작하지 않는다.'
+  const START_REF = '시작 전에 계약 고정 역할 문서의 통합 계층 두 질문에 답해 본다 (ADR-0072).'
+  const OPS_REF = '시작 전에 통합 계층의 두 질문(`capabilities/specification/agents/spec.md`의 해당 여부 판정 · ADR-0072)에 답해 본다. 하나라도 참이면 `change`로 시작한다.'
+
+  test('계약 고정 역할 문서가 통합 계층의 두 질문과 판정 규칙을 적는다', () => {
+    const spec = fold(read('capabilities/specification/agents/spec.md'))
+    assert.equal(spec.includes(HEAD), true, '머리 문장')
+    assert.equal(spec.includes(Q1), true, '첫째 질문')
+    assert.equal(spec.includes(Q2), true, '둘째 질문')
+    assert.equal(spec.includes(TAIL), true, '맺음 문장')
+    assert.equal(spec.includes('testing.layers.integration.filePatterns'), true)
+    // 번호가 붙은 목록이고 이 순서다.
+    assert.equal(spec.includes(`1. ${Q1}`), true, '1번 질문')
+    assert.equal(spec.includes(`2. ${Q2}`), true, '2번 질문')
+    const at = [HEAD, Q1, Q2, TAIL].map((sentence) => spec.indexOf(sentence))
+    assert.equal(at.every((index) => index >= 0) && at[0] < at[1] && at[1] < at[2] && at[2] < at[3], true, '머리 · 질문 둘 · 맺음의 순서')
+  })
+
+  test('통합 계층의 두 질문은 해당 여부 문단 뒤, 승인 문단 앞에 있고 승인 문장은 그대로다', () => {
+    const spec = fold(read('capabilities/specification/agents/spec.md'))
+    const layer = spec.indexOf(LAYER_PARAGRAPH)
+    const head = spec.indexOf(HEAD)
+    const tail = spec.indexOf(TAIL)
+    const approval = spec.indexOf(APPROVAL)
+    assert.equal(approval >= 0, true, '승인 문단의 첫 문장이 그대로 있다')
+    assert.equal(layer >= 0, true)
+    assert.equal(head >= 0 && tail >= 0, true, 'C1 문단이 있다')
+    assert.equal(layer < head && tail < approval, true, '자리의 순서')
+  })
+
+  test('통합 계층의 질문은 둘뿐이고 셋째 질문의 말이 없다', () => {
+    const spec = read('capabilities/specification/agents/spec.md')
+    assert.doesNotMatch(spec, /모듈 사이의\s+계약/)
+  })
+
+  test('게이트 표에 통합 해당 없음 사유를 질문에 대조하는 행이 하나 더해진다', () => {
+    const gate = read('workflows/gates/require-test-evidence.md')
+    const section = gate.split(/^## 검사\s*$/m)[1] ?? ''
+    const body = section.split(/^## /m)[0]
+    const rows = body.split('\n').filter((line) => line.startsWith('|'))
+    // 머리 행 · 구분 행을 뺀 자료 행.
+    const data = rows.slice(2)
+    assert.equal(data.length, 5)
+    assert.equal(data[0], '| unit | `test.unit.result`가 존재한다. 생략 불가 |')
+    assert.equal(data[1], '| ui | `test.ui.result`가 있거나, 계약 고정 단계가 `test.ui.applicability`를 `not-applicable`로 판정함 |')
+    assert.equal(
+      data[2],
+      '| integration | `test.integration.result` 또는 `test.integration.manual-result`가 있거나, 계약 고정 단계가 `test.integration.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있음** |',
+    )
+    assert.equal(
+      data[3],
+      '| e2e | `test.e2e.result` 또는 `test.e2e.manual-result`가 있거나, 계약 고정 단계가 `test.e2e.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있음** |',
+    )
+    const added = data[4] ?? ''
+    assert.match(added, /^\| integration의 해당 없음 사유 \|/)
+    assert.match(added, /ADR-0072/)
+    assert.match(added, /\*\*차단\*\*/)
+    assert.match(added, /두 답이 모두 거짓/)
+    assert.match(added, /답이 하나라도 참이면/)
+    assert.match(added, /도구는 보지 않는다/)
+  })
+
+  test('change-light의 설명이 시작 조건과 두 질문이 있는 곳을 앞 200자 안에서 말한다', () => {
+    const { description } = parseYaml(read('workflows/change-light.yaml'))
+    const folded = fold(String(description)).trim()
+    const second = folded.indexOf(START_COND)
+    const third = folded.indexOf(START_REF)
+    assert.equal(second >= 0, true, '둘째 문장')
+    assert.equal(third >= 0, true, '셋째 문장')
+    assert.equal(second < third, true)
+    // 생성기는 접은 설명의 앞 200자만 싣는다 — 두 문장이 마침표까지 그 안에 있다.
+    const head = folded.slice(0, 200)
+    assert.equal(head.includes(START_COND), true, '앞 200자 안의 둘째 문장')
+    assert.equal(head.includes(START_REF), true, '앞 200자 안의 셋째 문장')
+    // 질문의 글자를 옮겨 적지 않고 가리키기만 한다.
+    assert.equal(folded.includes(Q1) || folded.includes(Q2), false)
+  })
+
+  test('운영 문서 1.1절이 시작 조건을 설명과 같은 글자로 말한다', () => {
+    const ops = fold(read('docs/operations.md'))
+    assert.equal(ops.includes(START_COND), true, '첫 문장')
+    assert.equal(ops.includes(OPS_REF), true, '둘째 문장')
+    const { description } = parseYaml(read('workflows/change-light.yaml'))
+    assert.equal(fold(String(description)).includes(START_COND), true, '설명의 둘째 문장과 같은 글자')
+    assert.equal(ops.includes(Q1) || ops.includes(Q2), false, '질문을 옮겨 적지 않는다')
+  })
+
+  test('ADR-0045의 다시 볼 조건 첫째가 ADR-0072가 답한 곳을 가리킨다', () => {
+    const adr = fold(read('docs/adr/0045-light-change-workflow.md'))
+    const section = adr.split('## 다시 볼 조건')[1] ?? ''
+    const pointer = 'ADR-0072가 이 조건에 답한다 — 통합 계층의 해당 여부를 가르는 질문과 시작 조건을 적었다.'
+    const first = section.indexOf('자격 조건이 틀린 것이다.')
+    const at = section.indexOf(pointer)
+    const second = section.indexOf('이 흐름을 지난 변경에서 통합 결함이 나오면.')
+    assert.equal(at >= 0, true, '가리키는 줄')
+    assert.equal(first >= 0 && first < at && at < second, true, '첫째 항목 바로 아래')
+  })
+}

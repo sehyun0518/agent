@@ -110,6 +110,17 @@ color: purple
    `test.integration.applicability` · `test.e2e.applicability`를 각각 `applicable` 또는
    `not-applicable`로 남기고 사유를 적습니다.
 
+   **통합 계층은 아래 가운데 하나라도 참이면 해당 있음입니다** (ADR-0072).
+
+   1. 수용 기준의 관찰 지점이 둘 이상의 실제 모듈 또는 프로세스 경계를 지난 뒤에 있고,
+      unit · ui 테스트가 그 경로를 보지 못하는가.
+   2. 프로파일이 통합 계층에 배정한 파일(`testing.layers.integration.filePatterns`)이나
+      수동 절차(`testing.layers.integration.manual.procedure`)가 이 변경이 바꾸는 값 ·
+      동작을 이미 단언 · 확인하는가.
+
+   둘 다 거짓이면 해당 없음입니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를
+   사유에 적습니다.
+
    **통합 · E2E를 해당 없음으로 판정하면 사람의 승인이 있어야 판정 단계를 통과합니다**
    (ADR-0066). 승인을 지어내지 않습니다. 반환의 「정할 것」에 어느 계층의 승인이 필요한지
    올리고, 부른 쪽이 사람에게 받아 `approval-record: granted`로 적습니다.
