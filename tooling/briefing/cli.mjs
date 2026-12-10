@@ -103,7 +103,10 @@ if (!briefing) {
   process.exit(2)
 }
 
-briefing.evidenceAt = shownEvidenceRoot(evidenceBase, process.cwd())
+// npm run은 패키지 뿌리로 옮겨 가서 돈다. 사람이 명령을 친 자리는 INIT_CWD에 남는다.
+briefing.evidenceAt = shownEvidenceRoot(evidenceBase, process.env.INIT_CWD || process.cwd())
+briefing.profilePaths = profilePaths
+if (run.runId) briefing.runId = run.runId
 
 // 트리를 적은 증거에 기대는 단계에서만 git을 불러 지금 트리와 견준다 (ADR-0064).
 const treeRecords = [...(briefing.matches ?? []), ...(briefing.anyOfMatches ?? []).flat()]

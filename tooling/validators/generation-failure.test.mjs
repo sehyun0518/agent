@@ -580,6 +580,8 @@ function evidenceRepo({ records = [] } = {}) {
 const profileOf = (dir) => join(dir, '.agent-harness/profile.yaml')
 const evidenceFileOf = (dir, runId = 'r1') => join(dir, '.harness/runs', runId, 'evidence.yaml')
 const CLI_ENV = { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() }
+delete CLI_ENV.INIT_CWD
+const selectorsOf = (dir, runId = 'r1') => ` --profile ${profileOf(dir)} --run ${runId}`
 
 function stepAt(dir, cwd, flow, stepId, ...extra) {
   return spawnSync(process.execPath,
@@ -662,7 +664,7 @@ test('I19: 통합 · E2E가 해당 없음이고 승인이 없으면 판정 단�
         assert.deepEqual(blockFrom(r.stdout, BOTH_TITLE, 3), [
           BOTH_TITLE,
           '  ⚠ 사람의 승인 기록이 없다 — integration · e2e 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다',
-          `    적는 법  npm run record -- change specification ${RECORD_TAIL}`,
+          `    적는 법  npm run record -- change specification ${RECORD_TAIL}${selectorsOf(dir)}`,
         ])
         assert.equal(r.stdout.split('\n').filter((l) => l === BOTH_TITLE).length, 1)
       }
@@ -775,7 +777,33 @@ test('I24: change 흐름의 e2e-design 안내는 적는 법 줄이 specification
     for (const extra of [[], ['--strict']]) {
       const r = stepAt(dir, root, 'change', 'e2e-design', ...extra)
       assert.equal(r.status, 0, r.stderr)
-      assert.ok(r.stdout.split('\n').some((l) => l.trimStart() === `적는 법  npm run record -- change specification ${RECORD_TAIL}`), r.stdout)
+      assert.ok(r.stdout.split('\n').some((l) => l.trimStart() === `적는 법  npm run record -- change specification ${RECORD_TAIL}${selectorsOf(dir)}`), r.stdout)
     }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I25: 안내가 찍은 승인 적는 법을 그대로 치면 안내가 본 실행에 승인이 적힌다', () => {
+  const dir = evidenceRepo({ records: NOT_APPLICABLE_BOTH })
+  try {
+    const before = stepAt(dir, root, 'change', 'review')
+    const line = before.stdout.split('\n').find((l) => l.includes('approval-record granted'))
+    assert.ok(line, before.stdout)
+    const typed = line.trim().replace(/^적는 법 {2}npm run record -- /, '').split(' ')
+    const at = typed.indexOf('--summary')
+    const args = [...typed.slice(0, at), '--summary', '승인', '--artifact', profileOf(dir), ...typed.slice(typed.indexOf('<경로>') + 1)]
+    const wrote = spawnSync(process.execPath, [join(root, 'tooling/briefing/record-cli.mjs'), ...args], { cwd: root, encoding: 'utf8', env: CLI_ENV })
+    assert.equal(wrote.status, 0, wrote.stderr)
+    assert.match(stepAt(dir, root, 'change', 'review').stdout, /✓ 사람의 승인 기록이 있다/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I26: npm이 패키지 뿌리로 옮겨 돌려도 증거 경로는 명령을 친 자리 기준이다', () => {
+  const dir = evidenceRepo({ records: [] })
+  try {
+    const r = spawnSync(process.execPath,
+      [join(root, 'tooling/briefing/cli.mjs'), 'change', 'review', '--profile', profileOf(dir), '--run', 'r1'],
+      { cwd: root, encoding: 'utf8', env: { ...CLI_ENV, INIT_CWD: join(dir, '.agent-harness') } })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(shownPath(r.stdout), '..')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

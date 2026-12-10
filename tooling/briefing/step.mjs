@@ -131,7 +131,7 @@ export function applicabilityJudgeStep(steps, capabilities) {
  * @param {{layers: string[], approval: 'granted' | 'missing', recordStep: string} | null | undefined} notice
  * @returns {string[]}
  */
-export function renderApprovalNotice(notice, workflowId) {
+export function renderApprovalNotice(notice, workflowId, selectors = '') {
   if (!notice) return []
   const layers = (notice.layers ?? []).join(' · ')
   const out = ['', `해당 없음 판정의 승인  (${layers} 계층)`]
@@ -139,9 +139,18 @@ export function renderApprovalNotice(notice, workflowId) {
     out.push('  ✓ 사람의 승인 기록이 있다 (approval-record = granted)')
   } else {
     out.push(`  ⚠ 사람의 승인 기록이 없다 — ${layers} 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다`)
-    out.push(`    적는 법  npm run record -- ${workflowId} ${notice.recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>`)
+    out.push(`    적는 법  npm run record -- ${workflowId} ${notice.recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${selectors}`)
   }
   return out
+}
+
+/** 안내를 부를 때 고른 프로파일과 실행을 기록 명령에 그대로 붙인다. @returns {string} */
+export function recordSelectors(b) {
+  const quote = (v) => (/^[\w@%+=:,./-]+$/.test(v) ? v : JSON.stringify(v))
+  const profiles = Array.isArray(b?.profilePaths) ? b.profilePaths.filter((v) => typeof v === 'string' && v !== '') : []
+  const parts = profiles.map((v) => `--profile ${quote(v)}`)
+  if (typeof b?.runId === 'string' && b.runId !== '') parts.push(`--run ${quote(b.runId)}`)
+  return parts.length ? ` ${parts.join(' ')}` : ''
 }
 
 /** 안내 마지막의 증거 위치 줄. @returns {string} */
@@ -643,7 +652,7 @@ export function renderStepBriefing(b) {
   }
 
   out.push(...renderCrossCheck(findCrossCheck(b.crossCheck)))
-  out.push(...renderApprovalNotice(b.approvalNotice, b.workflow))
+  out.push(...renderApprovalNotice(b.approvalNotice, b.workflow, recordSelectors(b)))
 
   if (b.passThrough) {
     const why =
@@ -658,7 +667,7 @@ export function renderStepBriefing(b) {
       out.push(
         bullet([
           '⚠ 사람의 승인 기록이 없다 — 이 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다',
-          `  적는 법  npm run record -- ${b.workflow} ${recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>`,
+          `  적는 법  npm run record -- ${b.workflow} ${recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${recordSelectors(b)}`,
         ]),
       )
     }
@@ -815,7 +824,7 @@ export function renderStepBriefing(b) {
       out.push(bullet([`${e.evidence} = ${e.status}`]))
       out.push(
         bullet([
-          `  적는 법  npm run record -- ${b.workflow} ${b.step} ${e.evidence} ${e.status} --summary "<한 줄>" --artifact <경로> --produced-by <남긴 쪽>`,
+          `  적는 법  npm run record -- ${b.workflow} ${b.step} ${e.evidence} ${e.status} --summary "<한 줄>" --artifact <경로> --produced-by <남긴 쪽>${recordSelectors(b)}`,
         ]),
       )
     }

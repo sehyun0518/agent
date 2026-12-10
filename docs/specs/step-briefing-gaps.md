@@ -300,6 +300,9 @@ briefing.evidenceAt = shownEvidenceRoot(evidenceBase, process.cwd())
   함수에서 나온다는 것이 수용 기준 5의 뜻이다.
 - 부른 자리는 프로세스의 작업 폴더(`process.cwd()`)다. `npm run step`은 하네스 폴더에서 돌므로
   그때는 하네스 폴더 기준이고, 기록 명령의 `--artifact` 상대 경로가 읽히는 기준과 같다.
+  **판정 뒤 리뷰에서 바뀌었다(#167):** 부른 자리는 `INIT_CWD`가 있으면 그것, 없으면
+  `process.cwd()`다. 견주기 전에 심볼릭 링크를 푼다. 안내가 찍는 기록 명령 셋은 안내가 고른
+  `--profile` · `--run`을 끝에 붙인다. 아래 본문의 `process.cwd()`와 적는 법 글자는 이 줄로 읽는다.
 - 종료 코드를 정하는 줄(`strict` · `unreadable` · `problems`)과 지금 있는 다른 출력 줄은
   건드리지 않는다. 증거 파일에 쓰지 않는다. 표준 오류에 내지 않는다.
 
