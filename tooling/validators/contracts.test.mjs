@@ -3580,7 +3580,7 @@ test('record 명령이 소비 저장소의 증거 파일에 적고, 틀린 것�
     const ok = run('change', 'unit-red', 'test.unit.result', 'failed', '--artifact', 'u.json', '--run', 'r1')
     assert.equal(ok.status, 0, ok.stderr)
     assert.deepEqual(parseYaml(recFs.readFileSync(file, 'utf8')), [
-      { kind: 'test.unit.result', status: 'failed', step: 'unit-red', artifact: 'u.json', producedBy: 'test-execution#unit' },
+      { kind: 'test.unit.result', status: 'failed', step: 'unit-red', workflow: 'change', artifact: 'u.json', producedBy: 'test-execution#unit' },
     ])
 
     // 흐름이 하나면 --run 없이 거기에 적는다. --dry-run은 적지 않는다.
@@ -6106,5 +6106,100 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
     const decision = read('capabilities/decision/capability.yaml')
     const kinds = Object.values(decision.variants ?? {}).flatMap((v) => (v.evidence ?? []).map((e) => e.kind))
     assert.equal(kinds.includes('decision-choice'), false)
+  })
+}
+
+// ---------------------------------------------------------------- 조사 흐름의 첫 실행이 드러낸 틈 (ADR-0071)
+{
+  const { readFileSync, readdirSync } = await import('node:fs')
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const { readsApplicability, transitionParagraph, commandsFromWorkflows } = await import('../generators/commands.mjs')
+  const { consumedLine, missingEvidenceLine } = await import('../briefing/step.mjs')
+  const { buildRecord, renderRecord } = await import('../briefing/record.mjs')
+
+  test('계층 해당 여부를 전이 조건으로 보는 흐름만 계층 문단을 받는다', () => {
+    const applies = { steps: [{ id: 'a', expect: [{ evidence: 'test.e2e.applicability', status: 'applicable' }] }] }
+    const anyOf = { steps: [{ id: 'a', expectAnyOf: [{ conditions: [{ evidence: 'test.ui.applicability', status: 'not-applicable' }] }] }] }
+    const none = { steps: [{ id: 'a', expect: [{ evidence: 'investigation-question', status: 'recorded' }] }] }
+    assert.equal(readsApplicability(applies), true)
+    assert.equal(readsApplicability(anyOf), true)
+    assert.equal(readsApplicability(none), false)
+    // 모양이 틀려도 던지지 않는다.
+    assert.equal(readsApplicability(undefined), false)
+    assert.equal(readsApplicability({ steps: [null, { expect: 'x', expectAnyOf: [null] }] }), false)
+
+    assert.match(transitionParagraph({ readsApplicability: true }), /계층은 전부 필수다/)
+    assert.doesNotMatch(transitionParagraph({ readsApplicability: false }), /계층|applicability/)
+    assert.doesNotMatch(transitionParagraph(undefined), /계층/)
+    assert.match(transitionParagraph(undefined), /전이 조건이고/)
+  })
+
+  test('생성된 명령 본문의 계층 문단이 흐름 선언과 맞는다', () => {
+    const files = readdirSync(new URL('../../workflows/', import.meta.url)).filter((f) => f.endsWith('.yaml'))
+    const seen = { with: 0, without: 0 }
+    for (const file of files) {
+      const wf = parseYaml(read(`workflows/${file}`))
+      const [command] = commandsFromWorkflows([wf])
+      const body = read(`.claude/commands/${wf.id}.md`)
+      assert.equal(body.includes('계층은 전부 필수다'), command.readsApplicability, wf.id)
+      seen[command.readsApplicability ? 'with' : 'without'] += 1
+    }
+    // 둘 다 실제로 있어야 이 검사가 뜻이 있다.
+    assert.ok(seen.with > 0 && seen.without > 0)
+    assert.doesNotMatch(read('.claude/commands/investigate.md'), /계약 고정/)
+  })
+
+  test('게이트의 소비 증거 가운데 이 단계가 남기는 것은 그렇다고 적는다', () => {
+    assert.equal(
+      consumedLine(['investigation-question', 'investigation-findings'], [{ kind: 'investigation-findings' }]),
+      'investigation-question · investigation-findings (이 단계가 남긴다)',
+    )
+    assert.equal(consumedLine(['a', 'b'], undefined), 'a · b')
+    assert.equal(consumedLine(undefined, [{ kind: 'a' }]), '')
+    assert.equal(consumedLine(['a', null, ''], [null, {}]), 'a')
+
+    const wf = parseYaml(read('workflows/investigate.yaml'))
+    const capability = parseYaml(read('capabilities/investigation/capability.yaml'))
+    const gates = new Map([['require-reproducible-basis', read('workflows/gates/require-reproducible-basis.md')]])
+    const text = renderStepBriefing(
+      buildStepBriefing({ workflow: wf, stepId: 'findings', capabilities: new Map([['investigation', capability]]), gates }),
+    )
+    assert.match(text, /소비 증거 {2}investigation-question · investigation-findings \(이 단계가 남긴다\)/)
+  })
+
+  test('앞 단계에 기대지 않는 단계에서 증거 파일이 없는 것은 빠진 것으로 말하지 않는다', () => {
+    const first = missingEvidenceLine({ dependsOn: [], expects: [], expectAnyOf: [] }, '.harness/runs/r/evidence.yaml')
+    assert.match(first, /^아직 적힌 증거가 없다/)
+    assert.match(first, /\.harness\/runs\/r\/evidence\.yaml은 첫 기록 때 생긴다/)
+    assert.doesNotMatch(first, /대조하지 않았다/)
+    for (const leaning of [{ dependsOn: ['question'] }, { expects: [{}] }, { expectAnyOf: [{}] }]) {
+      assert.equal(missingEvidenceLine(leaning, 'p'), '증거를 대조하지 않았다 — p이 없다.')
+    }
+    assert.match(missingEvidenceLine(undefined, 'p'), /^아직 적힌 증거가 없다/)
+  })
+
+  test('레코드에 흐름을 적는다 — 단계 바로 뒤에', () => {
+    const record = buildRecord({ kind: 'k', status: 's', step: 'specification', workflow: 'change-light', summary: 'x' })
+    assert.equal(record.workflow, 'change-light')
+    assert.equal(renderRecord(record), '- kind: k\n  status: s\n  step: specification\n  workflow: change-light\n  summary: x\n')
+    // 없으면 필드를 두지 않는다. 전에 적힌 레코드와 같은 모양이다.
+    assert.equal('workflow' in buildRecord({ kind: 'k', status: 's', step: 'a' }), false)
+    // 흐름이 적힌 레코드를 적은 뒤의 검사가 짚지 않는다.
+    assert.deepEqual(lintEvidenceRecords([{ kind: 'k', status: 's', step: 'a', workflow: 'change' }], {}), [])
+  })
+
+  test('조사의 concluded 조건은 게이트가 정한다고 게이트와 역할이 같이 말한다', () => {
+    assert.match(read('workflows/gates/require-reproducible-basis.md'), /느슨하게 적었어도 이 표가 우선한다/)
+    const role = read('capabilities/investigation/agents/investigator.md')
+    assert.match(role, /`concluded`의 조건은 여기서 정하지 않습니다/)
+    assert.match(role, /하나라도 「추정」이나 「확인 못\s+함」이면 `inconclusive`입니다/)
+    assert.match(role, /\.harness\/runs\/<runId>\//)
+    assert.match(role, /파일 쓰기가 거부되면/)
+  })
+
+  test('change-light의 설명이 어느 두 계층인지 이름으로 말한다', () => {
+    const { description } = parseYaml(read('workflows/change-light.yaml'))
+    assert.match(description, /integration ·\s+e2e가 둘 다 해당 없음/)
+    assert.doesNotMatch(description, /두 계층이\s+해당 없음/)
   })
 }

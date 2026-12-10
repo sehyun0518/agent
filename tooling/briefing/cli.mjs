@@ -8,7 +8,7 @@ import { TREE_KINDS, workingTreeSha } from './tree.mjs'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, basename, relative } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { buildStepBriefing, renderStepBriefing, stepIds, knownStepIds } from './step.mjs'
+import { buildStepBriefing, renderStepBriefing, stepIds, knownStepIds, missingEvidenceLine } from './step.mjs'
 import { readEvidenceRecords, lintEvidenceRecords, describeEvidenceProblem } from './evidence.mjs'
 import {
   ROOT,
@@ -130,7 +130,7 @@ if (run.ambiguous) {
 } else if (!run.runId) {
   console.log(`\n증거를 대조하지 않았다 — ${relative(ROOT, join(evidenceBase, '.harness', 'runs'))}에 흐름이 없다 (ADR-0033).`)
 } else if (evidence?.missing) {
-  console.log(`\n증거를 대조하지 않았다 — ${relative(ROOT, evidence.path)}이 없다.`)
+  console.log(`\n${missingEvidenceLine(briefing, relative(ROOT, evidence.path))}`)
 } else if (evidence?.broken) {
   console.log(`\n증거를 대조하지 않았다 — ${relative(ROOT, evidence.path)}을 읽지 못했다.`)
   console.log(`  ${evidence.broken}`)

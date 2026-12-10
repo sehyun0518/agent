@@ -111,6 +111,7 @@ const record = buildRecord({
   kind,
   status,
   step: stepId,
+  workflow: workflowId,
   summary: flags['--summary'],
   tree: treeResult?.tree,
   artifact: flags['--artifact'],

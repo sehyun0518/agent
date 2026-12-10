@@ -339,6 +339,41 @@ function specificationFor(capability, variant, profiles) {
  *
  * @param {{workflow: object, stepId: string, capabilities: Map<string, object>, profiles?: object[], gates?: Map<string, string>}} input
  */
+/**
+ * 게이트가 소비하는 증거 한 줄. 이 단계가 스스로 남기는 것은 그렇다고 적는다.
+ *
+ * 「먼저 있어야 하는 것」 아래에 이 단계가 지금 만들 증거가 그대로 나와, 시작 전에
+ * 채울 수 없는 조건으로 읽혔다 (ADR-0071).
+ *
+ * @param {string[]} consumes
+ * @param {Array<{kind?: string}>} [leaves] 이 단계가 남긴다고 선언한 증거
+ */
+export function consumedLine(consumes, leaves) {
+  const own = new Set((Array.isArray(leaves) ? leaves : []).map((e) => e?.kind).filter(Boolean))
+  return (Array.isArray(consumes) ? consumes : [])
+    .filter((kind) => typeof kind === 'string' && kind !== '')
+    .map((kind) => (own.has(kind) ? `${kind} (이 단계가 남긴다)` : kind))
+    .join(' · ')
+}
+
+/**
+ * 증거 파일이 없을 때의 한 줄.
+ *
+ * 앞 단계에 기대지 않는 단계에서는 파일이 없는 것이 정상이다. 같은 문구를 내면 빠진
+ * 것처럼 읽힌다 (ADR-0071).
+ *
+ * @param {{dependsOn?: string[], expects?: unknown[], expectAnyOf?: unknown[]}} briefing
+ * @param {string} path 증거 파일 경로(보여 줄 모양)
+ */
+export function missingEvidenceLine(briefing, path) {
+  const leans = ['dependsOn', 'expects', 'expectAnyOf'].some(
+    (key) => Array.isArray(briefing?.[key]) && briefing[key].length > 0,
+  )
+  return leans
+    ? `증거를 대조하지 않았다 — ${path}이 없다.`
+    : `아직 적힌 증거가 없다 — 이 단계는 앞 단계의 증거에 기대지 않는다. ${path}은 첫 기록 때 생긴다.`
+}
+
 export function buildStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence, evidenceVocabulary }) {
   const steps = workflow?.steps ?? []
   const index = steps.findIndex((s) => s?.id === stepId)
@@ -776,7 +811,7 @@ export function renderStepBriefing(b) {
     if (b.dependsOn.length) out.push(bullet([`선행 단계  ${b.dependsOn.join(' · ')}`]))
     for (const gate of b.gates) {
       out.push(bullet([`gate  ${gate.name}${gate.blocking ? '  (blocking)' : ''}`]))
-      if (gate.consumes?.length) out.push(bullet([`      소비 증거  ${gate.consumes.join(' · ')}`]))
+      if (gate.consumes?.length) out.push(bullet([`      소비 증거  ${consumedLine(gate.consumes, b.evidence)}`]))
       out.push(bullet([`      workflows/gates/${gate.name}.md`]))
     }
     for (const [i, e] of b.expects.entries()) {

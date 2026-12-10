@@ -259,8 +259,26 @@ export function commandsFromWorkflows(workflows, profiles = []) {
     // 수동이고 서로 연쇄하지 않아 진행 순서에 들지 않는 단계. 단계 안내의 번호는 이것을
     // 뺀 개수로 센다 (ADR-0068) — 명령 본문이 다른 수를 말하면 어긋나 보인다.
     gitStepCount: (w.steps ?? []).filter((step) => step?.capability === 'git-operations').length,
+    // 계층 해당 여부를 전이 조건으로 보는 흐름인가. 조사 · 결정처럼 계층이 없는 흐름의
+    // 명령 본문에 계층 이야기가 붙어 나왔다 (ADR-0071).
+    readsApplicability: readsApplicability(w),
     insertions: insertionsForWorkflow(w, profiles),
   }))
+}
+
+const APPLICABILITY = /^test\.[a-z0-9-]+\.applicability$/
+
+/** 이 흐름의 어느 단계든 계층 해당 여부(`test.<layer>.applicability`)를 전이 조건으로 보는가. */
+export function readsApplicability(workflow) {
+  const steps = Array.isArray(workflow?.steps) ? workflow.steps : []
+  return steps.some((step) => {
+    const groups = Array.isArray(step?.expectAnyOf) ? step.expectAnyOf : []
+    const conditions = [
+      ...(Array.isArray(step?.expect) ? step.expect : []),
+      ...groups.flatMap((g) => (Array.isArray(g?.conditions) ? g.conditions : [])),
+    ]
+    return conditions.some((c) => typeof c?.evidence === 'string' && APPLICABILITY.test(c.evidence))
+  })
 }
 
 /**
@@ -359,6 +377,21 @@ export function renderInsertionNotice(insertions, catalogLabel) {
     // 이 문서는 팩 목록에서 만든다. 팩을 켜지 않은 저장소에서도 같은 말이 나와, 없는
     // 단계를 있다고 읽혔다 (ADR-0070).
     `저장소가 그 팩을 켰을 때만 붙는다. 붙는지는 \`npm run step\`이 말한다.\n\n`
+  )
+}
+
+/**
+ * 명령 본문의 전이 조건 문단. 계층 이야기는 계층 해당 여부를 보는 흐름에만 붙는다 (ADR-0071).
+ */
+export function transitionParagraph(command) {
+  const head =
+    `각 step의 \`expect\`·\`expectAnyOf\`가 전이 조건이고, \`gate\`가 가리키는\n` +
+    `\`workflows/gates/*.md\`가 무엇을 봐야 하는지 정한다.`
+  if (command?.readsApplicability !== true) return `${head}\n\n`
+  return (
+    `${head} 계층은 전부 필수다 —\n` +
+    `건너뛰는 것이 아니라 계약 고정 단계의 \`test.<layer>.applicability\` 판정이\n` +
+    `\`not-applicable\`일 때 넘어간다 (ADR-0038).\n\n`
   )
 }
 

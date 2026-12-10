@@ -281,6 +281,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0066](docs/adr/0066-approval-surfaced-early.md) | 해당 없음 판정의 승인 요구를 판정 전에 알립니다. |
 | [ADR-0067](docs/adr/0067-judgement-blocks-flow-early.md) | 판정이 흐름과 어긋나면 난 자리에서 알립니다. |
 | [ADR-0070](docs/adr/0070-ui-approval-and-thrown-red.md) | 화면 해당 없음에는 승인을 묻지 않고, 단언 전에 던진 예외는 red로 인정하지 않습니다. |
+| [ADR-0071](docs/adr/0071-investigate-run-gaps.md) | 계층 문단은 계층을 보는 흐름에만 붙이고, 레코드에 흐름을 적고, 조사의 `concluded` 조건은 게이트가 정합니다. |
 | [ADR-0069](docs/adr/0069-unattended-run-gaps.md) | 사람 없는 실행이 헛도는 안내 넷을 고칩니다. 프로파일이 선언한 사실은 추론이 아닙니다. |
 | [ADR-0068](docs/adr/0068-briefing-counts-without-git.md) | 단계 안내의 번호는 Git 단계를 빼고 팩이 끼운 단계를 넣어 셉니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |
