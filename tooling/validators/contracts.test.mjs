@@ -5212,7 +5212,7 @@ test('단계 안내가 최종 검증에 다시 돌릴 명령을 내고, 판정 �
   assert.match(build('review', { currentTree: 'abc' }), /✓ 지금 작업 트리에서 나온 것이다/)
   assert.match(build('review', { currentTree: 'def' }), /⚠ 지금 작업 트리와 다른 트리에서 나왔다/)
   // 지금 트리를 모르면 말하지 않는다.
-  assert.doesNotMatch(build('review'), /작업 트리/)
+  assert.doesNotMatch(build('review'), /지금 작업 트리/)
   // 구하려다 못 구했으면 이유를 말한다.
   assert.match(
     build('review', { currentTree: null, currentTreeError: 'not a git repository' }),
@@ -5469,20 +5469,43 @@ test('통합 · E2E의 해당 없음에는 승인이 필요하고, 있는지 없
 test('넘어가는 단계의 안내가 승인이 없으면 없다고, 있으면 있다고 말한다', () => {
   const wf = {
     id: 'change',
-    steps: [{
-      id: 'e2e-design',
-      capability: 'test-design',
-      expectAnyOf: [{ conditions: [{ evidence: 'test.e2e.applicability', status: 'not-applicable', from: 'specification' }] }],
-    }],
+    steps: [
+      { id: 'specification', capability: 'specification' },
+      {
+        id: 'e2e-design',
+        capability: 'test-design',
+        expectAnyOf: [{ conditions: [{ evidence: 'test.e2e.applicability', status: 'not-applicable', from: 'specification' }] }],
+      },
+    ],
   }
+  const capabilities = new Map([['specification', { evidence: [{ kind: 'test.e2e.applicability', required: true, artifactRequired: true }] }]])
   const na = { kind: 'test.e2e.applicability', status: 'not-applicable', step: 'specification' }
-  const brief = (evidence) => renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'e2e-design', capabilities: new Map(), evidence }))
+  const brief = (evidence) => renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'e2e-design', capabilities, evidence }))
   const missing = brief([na])
   assert.match(missing, /⚠ 사람의 승인 기록이 없다/)
   assert.match(missing, /npm run record -- change specification approval-record granted/)
   const granted = brief([na, { kind: 'approval-record', status: 'granted', step: 'specification' }])
   assert.match(granted, /✓ 사람의 승인 기록이 있다/)
   assert.doesNotMatch(granted, /승인 기록이 없다/)
+})
+
+test('넘어가는 계층 단계의 안내에는 판정 승인 묶음의 제목이 없다', () => {
+  const wf = {
+    id: 'change',
+    steps: [
+      { id: 'specification', capability: 'specification' },
+      {
+        id: 'e2e-design',
+        capability: 'test-design',
+        expectAnyOf: [{ conditions: [{ evidence: 'test.e2e.applicability', status: 'not-applicable', from: 'specification' }] }],
+      },
+    ],
+  }
+  const capabilities = new Map([['specification', { evidence: [{ kind: 'test.e2e.applicability', required: true, artifactRequired: true }] }]])
+  const evidence = [{ kind: 'test.e2e.applicability', status: 'not-applicable', step: 'specification' }]
+  const text = renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'e2e-design', capabilities, evidence }))
+  assert.match(text, /넘어간다 — 이 단계는 하지 않는다/)
+  assert.doesNotMatch(text, /해당 없음 판정의 승인/)
 })
 
 test('뒤 단계가 전이 조건으로 보는 증거는 선택이어도 그렇다고 표시한다', () => {
@@ -5790,13 +5813,16 @@ test('끼운 단계의 id가 흐름의 단계 id와 겹쳐도 Git 단계는 번�
     const cap = (tools) => new Map([['review', { entrypoints: { agents: [{ id: 'review', tools }] }, evidence: [{ kind: 'review-verdict', required: true, artifactRequired: true }] }]])
     const wf = { id: 'change', steps: [{ id: 'review', capability: 'review' }] }
     const brief = (tools) => renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'review', capabilities: cap(tools) }))
-    assert.match(brief(['Read', 'Grep', 'Bash']), /파일을 쓰는 도구\(Write · Edit\)가 없다 — 증거 원본 파일을 남기지 못하면 부른 쪽이 반환을 그대로 옮겨 적는다/)
-    assert.doesNotMatch(brief(['Read', 'Write']), /파일을 쓰는 도구/)
+    const readOnlyLine = `${' '.repeat(13)}Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
+    const readOnly = brief(['Read', 'Grep', 'Bash'])
+    assert.ok(readOnly.split('\n').includes(readOnlyLine), 'readOnly 줄이 글자 그대로 있다')
+    assert.doesNotMatch(readOnly, /파일을 쓰는 도구|남기지 못하면/)
+    assert.doesNotMatch(brief(['Read', 'Write']), /Write · Edit 도구가 없다/)
     // 도구가 아예 없는 역할은 전부터 있던 줄만 나온다.
-    assert.doesNotMatch(brief([]), /파일을 쓰는 도구/)
+    assert.doesNotMatch(brief([]), /Write · Edit 도구가 없다/)
     assert.match(brief([]), /도구가 없다/)
     // 도구를 선언하지 않은 역할로는 말하지 않는다.
-    assert.doesNotMatch(brief(undefined), /파일을 쓰는 도구|도구가 없다/)
+    assert.doesNotMatch(brief(undefined), /Write · Edit 도구가 없다|도구가 없다/)
   })
 
   test('실제 판정 역할이 읽기 전용으로 나오고 본문도 그렇게 말한다', async () => {
@@ -7050,5 +7076,479 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
     assert.equal(fe.FLOW_ENTRY_RULES.length, 5)
     assert.equal(called.length > 0, true, '부르는 흐름이 있다')
     for (const id of called) assert.equal(REAL_IDS.includes(id), true, id)
+  })
+}
+
+// ---------------------------------------------------------------- 단계 안내의 승인 묶음 · 적는 법의 단계 · 도구 줄 · 증거 위치 줄
+{
+  const { approvalNoticeOf, applicabilityJudgeStep, renderApprovalNotice, evidenceLocationLine } = await import('../briefing/step.mjs')
+  const { shownEvidenceRoot, evidenceRoot, loadCapabilities, ROOT: harnessRoot } = await import('../briefing/load.mjs')
+  const { readFileSync, readdirSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+
+  const record = (kind, status, step = 'specification') => ({ kind, status, step })
+  const notApplicable = (layer, step) => record(`test.${layer}.applicability`, 'not-applicable', step)
+  const applicable = (layer, step) => record(`test.${layer}.applicability`, 'applicable', step)
+  const approved = (step) => record('approval-record', 'granted', step)
+
+  const TITLE = (layers) => `해당 없음 판정의 승인  (${layers.join(' · ')} 계층)`
+  const GRANTED_LINE = '  ✓ 사람의 승인 기록이 있다 (approval-record = granted)'
+  const WARN = (layers) => `  ⚠ 사람의 승인 기록이 없다 — ${layers.join(' · ')} 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다`
+  const HOWTO = (workflow, step) => `    적는 법  npm run record -- ${workflow} ${step} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>`
+  const PASS_WARN = '  ⚠ 사람의 승인 기록이 없다 — 이 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다'
+  const LOCATION = (shown) => `증거는 ${shown}/.harness/runs/ 아래에 쓴다 — 프로파일이 있는 저장소다. 격리(worktree)로 돈 역할의 작업 트리에는 쓰지 않는다 (ADR-0018 · operations.md §1.4.2).`
+  const LOCATION_NONE = '증거는 프로파일이 있는 저장소의 .harness/runs/ 아래에 쓴다 — 격리(worktree)로 돈 역할의 작업 트리에는 쓰지 않는다 (ADR-0018 · operations.md §1.4.2).'
+  const INDENT = ' '.repeat(13)
+  const READ_ONLY_LINE = `${INDENT}Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
+  const TOOLLESS_FIRST = `${INDENT}도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다`
+  const TOOLLESS_SECOND = `${INDENT}읽을 것도 파일 경로가 아니라 글로 넘긴다`
+
+  const flow = (id, steps) => ({ id, steps })
+  const lastLine = (text) => text.split('\n').at(-1)
+  const specCapability = {
+    evidence: ['ui', 'integration', 'e2e'].map((layer) => ({ kind: `test.${layer}.applicability`, required: true, artifactRequired: true })),
+  }
+  const caps = new Map([
+    ['spec', specCapability],
+    ['review', { evidence: [{ kind: 'review-verdict', required: true, artifactRequired: true }] }],
+    ['plain', { evidence: [] }],
+  ])
+  const layerStep = (id, variant, evidenceKind, from) => ({
+    id,
+    capability: 'test-design',
+    variant,
+    expectAnyOf: [{ conditions: [{ evidence: evidenceKind, status: 'not-applicable', ...(from ? { from } : {}) }] }],
+  })
+  const contractFlow = flow('flow-x', [
+    { id: 'contract', capability: 'spec' },
+    layerStep('e2e-design', 'e2e', 'test.e2e.applicability', 'contract'),
+    { id: 'review', capability: 'review', expect: [{ evidence: 'test.unit.result', status: 'passed', from: 'unit' }] },
+    { id: 'docs', capability: 'plain' },
+  ])
+  const reviewShapedFlow = flow('review', [
+    { id: 'integration', capability: 'test-execution', variant: 'integration', expectAnyOf: [{ conditions: [{ evidence: 'test.integration.applicability', status: 'not-applicable' }] }] },
+    { id: 'e2e', capability: 'test-execution', variant: 'e2e', expectAnyOf: [{ conditions: [{ evidence: 'test.e2e.applicability', status: 'not-applicable' }] }] },
+    { id: 'review', capability: 'review' },
+  ])
+  const executionCaps = new Map([...caps, ['test-execution', { evidence: [{ kind: 'test.unit.result', required: true }] }]])
+  const brief = (workflow, stepId, evidence, capabilities = caps, extra = {}) =>
+    buildStepBriefing({ workflow, stepId, capabilities, evidence, ...extra })
+  const show = (...args) => renderStepBriefing(brief(...args))
+
+  const realFlows = readdirSync(new URL('../../workflows/', import.meta.url))
+    .filter((name) => name.endsWith('.yaml'))
+    .map((name) => parseYaml(readFileSync(new URL(`../../workflows/${name}`, import.meta.url), 'utf8')))
+  const realFlow = (id) => realFlows.find((wf) => wf.id === id)
+  const realCapabilities = loadCapabilities()
+
+  test('approvalNoticeOf: 판정 역할이고 마지막 값이 not-applicable인 계층을 낸다', () => {
+    assert.deepEqual(
+      approvalNoticeOf({ capability: 'review', declaredKinds: [], evidence: [notApplicable('e2e')] }),
+      { layers: ['e2e'], approval: 'missing' },
+    )
+    assert.deepEqual(
+      approvalNoticeOf({ capability: 'review', evidence: [notApplicable('integration')] }),
+      { layers: ['integration'], approval: 'missing' },
+    )
+  })
+
+  test('approvalNoticeOf: 해당 여부를 선언한 단계도 같은 결과를 내고 화면 선언만으로는 내지 않는다', () => {
+    assert.deepEqual(
+      approvalNoticeOf({ capability: 'specification', declaredKinds: ['test.e2e.applicability'], evidence: [notApplicable('e2e')] }),
+      { layers: ['e2e'], approval: 'missing' },
+    )
+    assert.deepEqual(
+      approvalNoticeOf({ capability: 'specification', declaredKinds: ['changed-files', 'test.integration.applicability'], evidence: [notApplicable('integration')] }),
+      { layers: ['integration'], approval: 'missing' },
+    )
+    assert.equal(approvalNoticeOf({ capability: 'specification', declaredKinds: ['test.ui.applicability'], evidence: [notApplicable('e2e')] }), null)
+    assert.equal(approvalNoticeOf({ capability: 'specification', evidence: [notApplicable('e2e')] }), null)
+    assert.equal(approvalNoticeOf({ capability: 'specification', declaredKinds: null, evidence: [notApplicable('e2e')] }), null)
+  })
+
+  test('approvalNoticeOf: 두 계층이면 선언 순서대로 낸다 — 레코드를 적은 순서가 아니다', () => {
+    const expected = { layers: ['integration', 'e2e'], approval: 'missing' }
+    assert.deepEqual(approvalNoticeOf({ capability: 'review', evidence: [notApplicable('integration'), notApplicable('e2e')] }), expected)
+    assert.deepEqual(approvalNoticeOf({ capability: 'review', evidence: [notApplicable('e2e'), notApplicable('integration')] }), expected)
+  })
+
+  test('approvalNoticeOf: 같은 계층은 마지막 레코드가 이기고 레코드의 단계는 보지 않는다', () => {
+    assert.deepEqual(
+      approvalNoticeOf({ capability: 'review', evidence: [notApplicable('integration'), applicable('integration'), notApplicable('e2e')] }),
+      { layers: ['e2e'], approval: 'missing' },
+    )
+    assert.deepEqual(
+      approvalNoticeOf({ capability: 'review', evidence: [applicable('e2e'), notApplicable('e2e')] }),
+      { layers: ['e2e'], approval: 'missing' },
+    )
+    assert.deepEqual(
+      approvalNoticeOf({ capability: 'review', evidence: [notApplicable('e2e', 'specification'), applicable('e2e', 'elsewhere')] }),
+      null,
+    )
+    assert.deepEqual(
+      approvalNoticeOf({ capability: 'review', evidence: [applicable('e2e', 'specification'), notApplicable('e2e', 'elsewhere')] }),
+      { layers: ['e2e'], approval: 'missing' },
+    )
+  })
+
+  test('approvalNoticeOf: 말할 것이 없으면 null이고 던지지 않는다', () => {
+    const base = { capability: 'review', declaredKinds: [] }
+    assert.equal(approvalNoticeOf({ ...base, evidence: [notApplicable('ui')] }), null)
+    assert.equal(approvalNoticeOf({ ...base, evidence: [record('changed-files', 'recorded')] }), null)
+    assert.equal(approvalNoticeOf({ ...base, evidence: [applicable('integration'), applicable('e2e')] }), null)
+    assert.equal(approvalNoticeOf({ ...base, evidence: [] }), null)
+    assert.equal(approvalNoticeOf({ ...base, evidence: null }), null)
+    assert.equal(approvalNoticeOf({ ...base }), null)
+    assert.equal(approvalNoticeOf({ capability: 'review', evidence: 'x' }), null)
+    assert.equal(approvalNoticeOf({}), null)
+    assert.equal(approvalNoticeOf(), null)
+  })
+
+  test('approvalNoticeOf: 승인은 마지막 approval-record가 granted일 때만 있다 — approvalOf와 같다', () => {
+    const base = { capability: 'review', declaredKinds: [] }
+    const na = notApplicable('e2e')
+    const cases = [
+      [[na, approved('specification')], 'granted'],
+      [[na, approved('git')], 'granted'],
+      [[na, approved('specification'), record('approval-record', 'refused')], 'missing'],
+      [[na, record('approval-record', 'refused'), approved('specification')], 'granted'],
+      [[na], 'missing'],
+    ]
+    for (const [evidence, approval] of cases) {
+      assert.deepEqual(approvalNoticeOf({ ...base, evidence }), { layers: ['e2e'], approval })
+      assert.equal(approvalOf({ reason: 'not-applicable', layer: 'e2e' }, evidence), approval)
+    }
+  })
+
+  test('applicabilityJudgeStep: 통합 · E2E 해당 여부를 선언한 첫 단계의 id다', () => {
+    const capabilities = new Map([
+      ['viewer', { evidence: [{ kind: 'test.ui.applicability' }] }],
+      ['judge', { evidence: [{ kind: 'test.e2e.applicability' }] }],
+      ['late', { evidence: [{ kind: 'test.integration.applicability' }] }],
+      [
+        'varied',
+        {
+          evidence: [{ kind: 'test.e2e.applicability' }],
+          variants: { quiet: { evidence: [{ kind: 'changed-files' }] }, loud: { evidence: [{ kind: 'test.integration.applicability' }] } },
+        },
+      ],
+    ])
+    assert.equal(applicabilityJudgeStep([{ id: 'a', capability: 'viewer' }, { id: 'b', capability: 'judge' }, { id: 'c', capability: 'late' }], capabilities), 'b')
+    assert.equal(applicabilityJudgeStep([{ id: 'a', capability: 'viewer' }, { id: 'c', capability: 'late' }], capabilities), 'c')
+    assert.equal(applicabilityJudgeStep([{ id: 7, capability: 'judge' }, { id: 'b', capability: 'late' }], capabilities), 'b')
+    // variant의 선언이 capability의 선언보다 먼저다.
+    assert.equal(applicabilityJudgeStep([{ id: 'q', capability: 'varied', variant: 'quiet' }, { id: 'l', capability: 'varied', variant: 'loud' }], capabilities), 'l')
+  })
+
+  test('applicabilityJudgeStep: 그런 단계가 없거나 인자가 없으면 null이고 던지지 않는다', () => {
+    const capabilities = new Map([['viewer', { evidence: [{ kind: 'test.ui.applicability' }] }]])
+    assert.equal(applicabilityJudgeStep([{ id: 'a', capability: 'viewer' }, { id: 'b', capability: 'missing' }], capabilities), null)
+    assert.equal(applicabilityJudgeStep([], capabilities), null)
+    assert.equal(applicabilityJudgeStep(undefined, capabilities), null)
+    assert.equal(applicabilityJudgeStep([{ id: 'a', capability: 'viewer' }], undefined), null)
+    assert.equal(applicabilityJudgeStep(), null)
+  })
+
+  test('applicabilityJudgeStep: 실제 흐름과 capability로 change · change-light · bugfix는 specification, review는 null이다', () => {
+    const found = Object.fromEntries(
+      ['change', 'change-light', 'bugfix', 'review'].map((id) => [id, applicabilityJudgeStep(realFlow(id).steps, realCapabilities)]),
+    )
+    assert.deepEqual(found, { change: 'specification', 'change-light': 'specification', bugfix: 'specification', review: null })
+  })
+
+  test('renderApprovalNotice: 승인이 있으면 세 줄이다', () => {
+    assert.deepEqual(
+      renderApprovalNotice({ layers: ['e2e'], approval: 'granted', recordStep: 'contract' }, 'flow-x'),
+      ['', TITLE(['e2e']), GRANTED_LINE],
+    )
+  })
+
+  test('renderApprovalNotice: 승인이 없으면 경고와 적는 법 네 줄이고 흐름과 단계가 들어 있다', () => {
+    assert.deepEqual(
+      renderApprovalNotice({ layers: ['e2e'], approval: 'missing', recordStep: 'contract' }, 'flow-x'),
+      ['', TITLE(['e2e']), WARN(['e2e']), HOWTO('flow-x', 'contract')],
+    )
+  })
+
+  test('renderApprovalNotice: 계층이 둘이면 제목과 경고 둘 다 두 계층을 말한다', () => {
+    const lines = renderApprovalNotice({ layers: ['integration', 'e2e'], approval: 'missing', recordStep: 'specification' }, 'change')
+    assert.deepEqual(lines, ['', TITLE(['integration', 'e2e']), WARN(['integration', 'e2e']), HOWTO('change', 'specification')])
+  })
+
+  test('renderApprovalNotice: 묶음이 없으면 빈 배열이다', () => {
+    assert.deepEqual(renderApprovalNotice(null, 'change'), [])
+    assert.deepEqual(renderApprovalNotice(undefined, 'change'), [])
+    assert.deepEqual(renderApprovalNotice(), [])
+  })
+
+  test('buildStepBriefing: 해당 여부를 선언한 단계의 브리핑이 승인 묶음을 싣는다', () => {
+    const missing = brief(contractFlow, 'contract', [notApplicable('e2e', 'contract')])
+    assert.deepEqual(missing.approvalNotice, { layers: ['e2e'], approval: 'missing', recordStep: 'contract' })
+    const both = brief(contractFlow, 'contract', [notApplicable('e2e', 'contract'), notApplicable('integration', 'contract'), approved('contract')])
+    assert.deepEqual(both.approvalNotice, { layers: ['integration', 'e2e'], approval: 'granted', recordStep: 'contract' })
+  })
+
+  test('buildStepBriefing: 판정 역할의 recordStep은 판정을 남기는 단계이고, 그 단계가 없는 흐름에서는 자기 자신이다', () => {
+    const evidence = [notApplicable('e2e', 'contract')]
+    assert.deepEqual(brief(contractFlow, 'review', evidence).approvalNotice, { layers: ['e2e'], approval: 'missing', recordStep: 'contract' })
+    assert.deepEqual(
+      brief(reviewShapedFlow, 'review', [notApplicable('e2e')], executionCaps).approvalNotice,
+      { layers: ['e2e'], approval: 'missing', recordStep: 'review' },
+    )
+  })
+
+  test('buildStepBriefing: 말할 자리가 아니거나 조건이 안 서면 approvalNotice 키가 없다', () => {
+    const inserted = brief(contractFlow, 'ins', [notApplicable('e2e')], caps, {
+      profiles: [{ id: 'p', workflowExtensions: [{ workflow: '*', insert: [{ id: 'ins', anchorCapability: 'spec', runner: 'x' }] }] }],
+    })
+    assert.equal(inserted.inserted.by, 'p')
+    const absent = [
+      ['같은 증거의 다른 단계', brief(contractFlow, 'docs', [notApplicable('e2e')])],
+      ['증거를 넘기지 않음', brief(contractFlow, 'contract')],
+      ['판정 단계에 화면만 해당 없음', brief(contractFlow, 'contract', [notApplicable('ui')])],
+      ['판정 역할에 화면만 해당 없음', brief(contractFlow, 'review', [notApplicable('ui')])],
+      ['마지막 값이 applicable', brief(contractFlow, 'contract', [notApplicable('e2e'), applicable('e2e')])],
+      ['팩이 끼운 단계', inserted],
+    ]
+    for (const [label, briefing] of absent) assert.equal('approvalNotice' in briefing, false, label)
+  })
+
+  test('renderStepBriefing: 승인 묶음은 머리줄 뒤 · 먼저 있어야 하는 것 앞에 있고, 묶음을 빼면 나머지는 그대로다', () => {
+    const briefing = brief(contractFlow, 'review', [notApplicable('e2e', 'contract')])
+    assert.deepEqual(briefing.approvalNotice, { layers: ['e2e'], approval: 'missing', recordStep: 'contract' })
+    const text = renderStepBriefing(briefing)
+    const block = renderApprovalNotice(briefing.approvalNotice, briefing.workflow).join('\n')
+    assert.ok(text.includes(block), '묶음이 출력에 있다')
+    assert.ok(text.indexOf(TITLE(['e2e'])) > text.indexOf('단계  review'))
+    assert.ok(text.indexOf(TITLE(['e2e'])) < text.indexOf('먼저 있어야 하는 것'))
+    const { approvalNotice, ...without } = briefing
+    // 묶음의 첫 원소 ''는 앞 줄과 잇는 줄바꿈 하나를 더 만든다.
+    assert.equal(text.replace(`\n${block}`, ''), renderStepBriefing(without))
+  })
+
+  test('renderStepBriefing: 대조 경고가 함께 나오면 승인 묶음은 그 뒤다', () => {
+    const briefing = brief(contractFlow, 'review', [notApplicable('integration', 'contract')])
+    assert.deepEqual(briefing.approvalNotice, { layers: ['integration'], approval: 'missing', recordStep: 'contract' })
+    const text = renderStepBriefing({ ...briefing, crossCheck: { patterns: ['a/**'], changes: { files: ['a/x.js'] } } })
+    const warning = text.indexOf('⚠ 통합 계층을 해당 없음으로 판정했는데')
+    assert.ok(warning >= 0, '대조 경고가 있다')
+    assert.ok(text.indexOf(TITLE(['integration'])) > warning)
+    assert.ok(text.indexOf(TITLE(['integration'])) < text.indexOf('먼저 있어야 하는 것'))
+  })
+
+  test('renderStepBriefing: 이 흐름으로는 끝까지 갈 수 없다는 경고와 함께여도 승인 묶음이 나온다', () => {
+    const blocked = flow('flow-x', [
+      { id: 'contract', capability: 'spec' },
+      { id: 'late', capability: 'plain', expect: [{ evidence: 'test.e2e.applicability', status: 'applicable', from: 'contract' }] },
+    ])
+    const briefing = brief(blocked, 'contract', [notApplicable('e2e', 'contract')])
+    assert.deepEqual(briefing.approvalNotice, { layers: ['e2e'], approval: 'missing', recordStep: 'contract' })
+    const text = renderStepBriefing(briefing)
+    assert.match(text, /이 흐름으로는 끝까지 갈 수 없다/)
+    assert.ok(text.includes(TITLE(['e2e'])))
+  })
+
+  test('승인 묶음은 실제 흐름마다 판정을 남기는 단계와 판정 역할의 안내에만 실린다', () => {
+    const evidence = [notApplicable('integration', 'specification'), notApplicable('e2e', 'specification')]
+    for (const wf of realFlows) {
+      const judge = applicabilityJudgeStep(wf.steps, realCapabilities)
+      const expected = wf.steps.filter((s) => s.id === judge || s.capability === 'review').map((s) => s.id)
+      const carrying = wf.steps.map((s) => s.id).filter((id) => 'approvalNotice' in brief(wf, id, evidence, realCapabilities))
+      assert.deepEqual(carrying, expected, wf.id)
+      for (const id of carrying) {
+        assert.deepEqual(
+          brief(wf, id, evidence, realCapabilities).approvalNotice,
+          { layers: ['integration', 'e2e'], approval: 'missing', recordStep: judge ?? id },
+          `${wf.id}/${id}`,
+        )
+      }
+    }
+  })
+
+  test('넘어간다 묶음의 적는 법 줄은 판정을 남기는 단계의 id를 적고 나머지 줄은 그대로다', () => {
+    const briefing = brief(contractFlow, 'e2e-design', [notApplicable('e2e', 'contract')])
+    assert.equal(briefing.approvalRecordStep, 'contract')
+    assert.deepEqual(briefing.passThrough, { reason: 'not-applicable', layer: 'e2e' })
+    assert.equal(briefing.approval, 'missing')
+    const text = renderStepBriefing(briefing)
+    const lines = text.split('\n')
+    assert.ok(lines.includes(HOWTO('flow-x', 'contract')), '적는 법 줄')
+    assert.doesNotMatch(text, /specification approval-record/)
+    for (const line of [
+      '넘어간다 — 이 단계는 하지 않는다',
+      '  e2e 계층이 이 변경에 해당 없다고 판정됐다 (ADR-0038)',
+      '  역할을 부르지 않고 증거도 남기지 않는다. 다음 단계로 간다.',
+      PASS_WARN,
+    ]) {
+      assert.ok(lines.includes(line), line)
+    }
+  })
+
+  test('넘어간다 묶음의 적는 법 줄은 판정을 남기는 단계가 없는 흐름에서 안내를 낸 단계 자신을 적는다', () => {
+    const evidence = [notApplicable('integration'), notApplicable('e2e')]
+    for (const layer of ['integration', 'e2e']) {
+      const briefing = brief(reviewShapedFlow, layer, evidence, executionCaps)
+      assert.equal(briefing.approvalRecordStep, layer)
+      assert.deepEqual(briefing.passThrough, { reason: 'not-applicable', layer })
+      assert.equal(briefing.approval, 'missing')
+      const text = renderStepBriefing(briefing)
+      assert.ok(text.split('\n').includes(HOWTO('review', layer)), layer)
+      assert.doesNotMatch(text, /specification/)
+    }
+  })
+
+  test('approvalRecordStep 키는 승인이 있는지 가릴 넘어간다 묶음에만 실린다', () => {
+    const uiFlow = flow('flow-x', [{ id: 'contract', capability: 'spec' }, layerStep('ui-design', 'ui', 'test.ui.applicability', 'contract')])
+    const ui = brief(uiFlow, 'ui-design', [notApplicable('ui', 'contract')])
+    assert.deepEqual(ui.passThrough, { reason: 'not-applicable', layer: 'ui' })
+    const mootFlow = flow('flow-x', [
+      { id: 'contract', capability: 'spec' },
+      { id: 'integration-implementation', capability: 'plain', expectAnyOf: [{ conditions: [{ evidence: 'test.integration.red-proof', status: 'moot', from: 'integration-red' }] }] },
+    ])
+    const moot = brief(mootFlow, 'integration-implementation', [record('test.integration.red-proof', 'moot', 'integration-red')])
+    assert.deepEqual(moot.passThrough, { reason: 'moot', layer: 'integration' })
+    const inserted = brief(contractFlow, 'ins', [notApplicable('e2e')], caps, {
+      profiles: [{ id: 'p', workflowExtensions: [{ workflow: '*', insert: [{ id: 'ins', anchorCapability: 'spec', runner: 'x' }] }] }],
+    })
+    const absent = [
+      ['화면 계층 해당 없음', ui],
+      ['처음부터 통과', moot],
+      ['넘어가지 않는 단계', brief(contractFlow, 'e2e-design', [applicable('e2e', 'contract')])],
+      ['증거를 넘기지 않음', brief(contractFlow, 'e2e-design')],
+      ['팩이 끼운 단계', inserted],
+    ]
+    for (const [label, briefing] of absent) assert.equal('approvalRecordStep' in briefing, false, label)
+  })
+
+  test('실제 선언으로 승인이 없는 넘어간다 단계의 적는 법은 그 흐름의 단계 id를 적는다', () => {
+    const evidence = [notApplicable('integration', 'specification'), notApplicable('e2e', 'specification')]
+    let missing = 0
+    for (const wf of realFlows) {
+      const ids = wf.steps.map((s) => s.id)
+      for (const id of ids) {
+        const briefing = brief(wf, id, evidence, realCapabilities)
+        if (briefing?.approval !== 'missing') continue
+        missing += 1
+        assert.ok(ids.includes(briefing.approvalRecordStep), `${wf.id}/${id}`)
+      }
+    }
+    assert.ok(missing > 0, '승인이 없는 넘어간다 단계가 있다')
+    const change = brief(realFlow('change'), 'e2e-design', evidence, realCapabilities)
+    assert.equal(change.approvalRecordStep, 'specification')
+    assert.ok(renderStepBriefing(change).split('\n').includes(HOWTO('change', 'specification')))
+    for (const layer of ['integration', 'e2e']) {
+      assert.equal(brief(realFlow('review'), layer, evidence, realCapabilities).approvalRecordStep, layer)
+    }
+  })
+
+  test('손으로 만든 브리핑은 approvalRecordStep이 없거나 비면 b.step을 적는다', () => {
+    const base = brief(contractFlow, 'e2e-design', [notApplicable('e2e', 'contract')])
+    assert.equal(base.approval, 'missing')
+    const text = (extra) => {
+      const { approvalRecordStep, ...rest } = base
+      return renderStepBriefing({ ...rest, ...extra })
+    }
+    assert.ok(text({}).split('\n').includes(HOWTO('flow-x', 'e2e-design')))
+    assert.ok(text({ approvalRecordStep: '' }).split('\n').includes(HOWTO('flow-x', 'e2e-design')))
+    assert.ok(text({ approvalRecordStep: 'contract' }).split('\n').includes(HOWTO('flow-x', 'contract')))
+    assert.doesNotMatch(text({}), /specification approval-record/)
+  })
+
+  test('승인이 있는 넘어간다 단계에도 approvalRecordStep이 실리고 적는 법 줄은 없다', () => {
+    const briefing = brief(contractFlow, 'e2e-design', [notApplicable('e2e', 'contract'), approved('contract')])
+    assert.equal(briefing.approval, 'granted')
+    assert.equal(briefing.approvalRecordStep, 'contract')
+    const text = renderStepBriefing(briefing)
+    assert.match(text, /✓ 사람의 승인 기록이 있다/)
+    assert.doesNotMatch(text, /적는 법 {2}npm run record/)
+  })
+
+  const toolCapabilities = (tools, artifactRequired = true) =>
+    new Map([['requirements', {
+      evidence: [{ kind: 'completeness-check', required: true, ...(artifactRequired ? { artifactRequired: true } : {}) }],
+      entrypoints: { agents: [{ id: 'discussion', ...(tools ? { tools } : {}) }] },
+    }]])
+  const toolFlow = flow('change', [{ id: 'requirements', capability: 'requirements' }])
+  const toolLines = (tools, artifactRequired) => show(toolFlow, 'requirements', undefined, toolCapabilities(tools, artifactRequired)).split('\n')
+
+  test('도구가 없는 역할의 안내는 기존 줄 바로 뒤에 읽을 것도 글로 넘긴다고 말한다', () => {
+    const lines = toolLines([])
+    const at = lines.indexOf(TOOLLESS_FIRST)
+    assert.ok(at >= 0, '기존 첫 줄')
+    assert.equal(lines[at + 1], TOOLLESS_SECOND)
+  })
+
+  test('읽을 것도 줄은 도구가 없는 역할의 원본 파일이 필수인 단계에만 나온다', () => {
+    assert.doesNotMatch(toolLines(['Read', 'Grep', 'Bash']).join('\n'), /읽을 것도/)
+    assert.doesNotMatch(toolLines(['Read', 'Write']).join('\n'), /읽을 것도/)
+    assert.ok(toolLines([]).includes(TOOLLESS_SECOND))
+    for (const tools of [[], ['Read', 'Grep']]) {
+      const lines = toolLines(tools, false)
+      assert.deepEqual(lines.filter((line) => [TOOLLESS_FIRST, TOOLLESS_SECOND, READ_ONLY_LINE].includes(line)), [])
+    }
+    assert.ok(toolLines(['Read', 'Grep']).includes(READ_ONLY_LINE))
+  })
+
+  test('실제 판정 역할은 읽기 전용 줄을, 요구사항 역할은 도구 없음 두 줄을 받는다', () => {
+    const reviewLines = show(flow('change', [{ id: 'review', capability: 'review' }]), 'review', undefined, realCapabilities).split('\n')
+    assert.ok(reviewLines.includes(READ_ONLY_LINE))
+    assert.equal(reviewLines.some((line) => /파일을 쓰는 도구/.test(line)), false)
+    const requirementsLines = show(toolFlow, 'requirements', undefined, realCapabilities).split('\n')
+    const at = requirementsLines.indexOf(TOOLLESS_FIRST)
+    assert.ok(at >= 0, '요구사항 역할의 첫 줄')
+    assert.equal(requirementsLines[at + 1], TOOLLESS_SECOND)
+  })
+
+  test('evidenceLocationLine: 경로가 있으면 그대로 넣는다', () => {
+    assert.equal(evidenceLocationLine('.'), LOCATION('.'))
+    assert.equal(evidenceLocationLine('../..'), LOCATION('../..'))
+    assert.equal(evidenceLocationLine('../x/y'), LOCATION('../x/y'))
+  })
+
+  test('evidenceLocationLine: 경로가 없거나 문자열이 아니면 경로 없는 형태이고 던지지 않는다', () => {
+    for (const shown of [undefined, '', null, 42, {}]) assert.equal(evidenceLocationLine(shown), LOCATION_NONE)
+    assert.equal(evidenceLocationLine(), LOCATION_NONE)
+  })
+
+  test('renderStepBriefing: 마지막 줄은 증거 위치 줄이고 옛 글자는 없다', () => {
+    const plain = brief(contractFlow, 'docs')
+    const text = renderStepBriefing(plain)
+    assert.equal(lastLine(text), LOCATION_NONE)
+    assert.equal(lastLine(renderStepBriefing({ ...plain, evidenceAt: '../..' })), LOCATION('../..'))
+    const inserted = brief(contractFlow, 'ins', undefined, caps, {
+      profiles: [{ id: 'p', workflowExtensions: [{ workflow: '*', insert: [{ id: 'ins', anchorCapability: 'spec', runner: 'x' }] }] }],
+    })
+    assert.equal(inserted.inserted.by, 'p')
+    assert.equal(lastLine(renderStepBriefing(inserted)), LOCATION_NONE)
+    assert.equal(lastLine(renderStepBriefing({ ...inserted, evidenceAt: '.' })), LOCATION('.'))
+    for (const output of [text, renderStepBriefing({ ...plain, evidenceAt: '.' }), renderStepBriefing(inserted)]) {
+      assert.doesNotMatch(output, /주 체크아웃에 쓴다/)
+    }
+  })
+
+  test('shownEvidenceRoot: 증거 저장소를 부른 자리 기준의 상대 경로로 보인다', () => {
+    assert.equal(shownEvidenceRoot('/a/b', '/a/b'), '.')
+    assert.equal(shownEvidenceRoot('/a', '/a/b/c'), '../..')
+    assert.equal(shownEvidenceRoot('/a/b/c', '/a'), 'b/c')
+    assert.equal(shownEvidenceRoot('/a/x', '/a/b'), '../x')
+  })
+
+  test('shownEvidenceRoot: 문자열이 아니거나 빈 값이면 빈 문자열이고 던지지 않는다', () => {
+    for (const bad of [undefined, null, '', 42, {}]) {
+      assert.equal(shownEvidenceRoot(bad, '/a/b'), '')
+      assert.equal(shownEvidenceRoot('/a/b', bad), '')
+    }
+    assert.equal(shownEvidenceRoot(), '')
+    assert.equal(shownEvidenceRoot('/a/b', '/a/b'), '.')
+  })
+
+  test('evidenceRoot: 프로파일 경로에서 저장소를 구하고 없으면 하네스 폴더이며, 그 값은 보일 경로에서 .이다', () => {
+    const repo = join(tmpdir(), 'step-briefing-gaps-repo')
+    const found = evidenceRoot([join(repo, '.agent-harness', 'profile.yaml')])
+    assert.equal(found, repo)
+    assert.equal(evidenceRoot([]), harnessRoot)
+    assert.equal(shownEvidenceRoot(found, found), '.')
+    assert.equal(shownEvidenceRoot(harnessRoot, harnessRoot), '.')
   })
 }

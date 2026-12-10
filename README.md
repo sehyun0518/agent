@@ -286,6 +286,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0072](docs/adr/0072-integration-applicability-condition.md) | 통합 계층의 해당 여부를 두 질문으로 가르고, 가벼운 흐름의 시작 조건을 시작 전에 읽게 적습니다. |
 | [ADR-0073](docs/adr/0073-applicability-cross-check.md) | 판정 단계의 안내가 통합 계층 해당 없음 판정과 작업 트리의 변경을 대조해 경고합니다. 막지 않습니다. |
 | [ADR-0074](docs/adr/0074-flow-entry-command.md) | 흐름마다 「언제 고르나」를 선언하고, 그 선언에서 만든 고르기 표를 진입 명령 `/work`와 Codex 진입 문서에 냅니다. |
+| [ADR-0075](docs/adr/0075-step-briefing-gaps.md) | 승인 요구를 판정을 남기는 단계와 판정 단계의 안내에도 알리고, 쓰는 도구 줄과 증거 폴더 줄을 사실대로 고치고, 승인을 적는 단계를 글자로 고정하지 않습니다. |
 | [ADR-0069](docs/adr/0069-unattended-run-gaps.md) | 사람 없는 실행이 헛도는 안내 넷을 고칩니다. 프로파일이 선언한 사실은 추론이 아닙니다. |
 | [ADR-0068](docs/adr/0068-briefing-counts-without-git.md) | 단계 안내의 번호는 Git 단계를 빼고 팩이 끼운 단계를 넣어 셉니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |

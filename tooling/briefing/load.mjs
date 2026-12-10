@@ -86,6 +86,13 @@ export function resolveRun(requested, base) {
   return { runId: null, ambiguous: runs }
 }
 
+/** 증거가 있는 저장소를 부른 자리 기준의 상대 경로로 보인다. @returns {string} */
+export function shownEvidenceRoot(base, from) {
+  const ok = (v) => typeof v === 'string' && v !== ''
+  if (!ok(base) || !ok(from)) return ''
+  return relative(resolve(from), resolve(base)).split(sep).join('/') || '.'
+}
+
 export const evidencePath = (base, runId) => join(base, '.harness', 'runs', runId, 'evidence.yaml')
 
 /**

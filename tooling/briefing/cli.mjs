@@ -16,6 +16,7 @@ import {
   workflowPath as findWorkflow,
   loadEvidenceVocabulary,
   evidenceRoot,
+  shownEvidenceRoot,
   resolveRun,
   evidencePath,
   profileArgs,
@@ -101,6 +102,8 @@ if (!briefing) {
   console.error(known.map((id) => `  ${id}`).join('\n'))
   process.exit(2)
 }
+
+briefing.evidenceAt = shownEvidenceRoot(evidenceBase, process.cwd())
 
 // 트리를 적은 증거에 기대는 단계에서만 git을 불러 지금 트리와 견준다 (ADR-0064).
 const treeRecords = [...(briefing.matches ?? []), ...(briefing.anyOfMatches ?? []).flat()]

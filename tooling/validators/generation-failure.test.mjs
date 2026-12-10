@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, existsSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { parse as parseYaml } from 'yaml'
@@ -531,5 +531,251 @@ test('I13: 낸 파일에 CLAUDE.md가 없고 생성 목록에 work.md가 있다'
     assert.deepEqual(files.filter((f) => f.split('/').pop() === 'CLAUDE.md'), [])
     const manifest = JSON.parse(readGenerated(dir, '.agent-harness/generated.json'))
     assert.ok(manifest.files.includes('.claude/commands/work.md'), '.claude/commands/work.md가 목록에 있어야 한다')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const LOCATION_LINE = /^증거는 (.+)\/\.harness\/runs\/ 아래에 쓴다 — 프로파일이 있는 저장소다\. 격리\(worktree\)로 돈 역할의 작업 트리에는 쓰지 않는다 \(ADR-0018 · operations\.md §1\.4\.2\)\.$/gm
+const LOCATION_TAIL = ' 아래에 쓴다 — 프로파일이 있는 저장소다. 격리(worktree)로 돈 역할의 작업 트리에는 쓰지 않는다 (ADR-0018 · operations.md §1.4.2).'
+const APPROVAL_TITLE = '해당 없음 판정의 승인'
+const BOTH_TITLE = `${APPROVAL_TITLE}  (integration · e2e 계층)`
+const GRANTED_LINE = '  ✓ 사람의 승인 기록이 있다 (approval-record = granted)'
+const PASS_TITLE = '넘어간다 — 이 단계는 하지 않는다'
+const MISSING_PREFIX = '⚠ 사람의 승인 기록이 없다 — 이 계층의 해당 없음은 '
+const RECORD_TAIL = 'approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>'
+const READ_ONLY_LINE = '             Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다'
+const TOOLLESS_LINES = [
+  '             도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다',
+  '             읽을 것도 파일 경로가 아니라 글로 넘긴다',
+]
+const NOT_APPLICABLE_BOTH = [
+  { kind: 'test.integration.applicability', status: 'not-applicable' },
+  { kind: 'test.e2e.applicability', status: 'not-applicable' },
+]
+const GRANTED = { kind: 'approval-record', status: 'granted' }
+
+/** @param {Array<{kind: string, status: string, step?: string, workflow?: string}>} records */
+function evidenceText(records) {
+  return records.map((r) => [
+    `- kind: ${r.kind}`,
+    `  status: ${r.status}`,
+    `  step: ${r.step ?? 'specification'}`,
+    `  workflow: ${r.workflow ?? 'change'}`,
+    '  summary: "판정"',
+    '  artifact: .harness/runs/r1/x.md',
+    '',
+  ].join('\n')).join('')
+}
+
+/** @param {{records?: object[]|null}} options records가 null이면 증거 파일이 없다. */
+function evidenceRepo({ records = [] } = {}) {
+  // process.cwd()가 실제 경로를 돌려주므로 임시 폴더도 실제 경로로 맞춘다.
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'harness-step-gaps-')))
+  mkdirSync(join(dir, '.agent-harness'))
+  mkdirSync(join(dir, '.harness/runs/r1'), { recursive: true })
+  writeFileSync(join(dir, '.agent-harness/profile.yaml'), 'id: demo\nkind: repository\npacks: []\n')
+  if (records !== null) writeFileSync(join(dir, '.harness/runs/r1/evidence.yaml'), evidenceText(records))
+  return dir
+}
+
+const profileOf = (dir) => join(dir, '.agent-harness/profile.yaml')
+const evidenceFileOf = (dir, runId = 'r1') => join(dir, '.harness/runs', runId, 'evidence.yaml')
+const CLI_ENV = { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() }
+
+function stepAt(dir, cwd, flow, stepId, ...extra) {
+  return spawnSync(process.execPath,
+    [join(root, 'tooling/briefing/cli.mjs'), flow, stepId, '--profile', profileOf(dir), '--run', 'r1', ...extra],
+    { cwd, encoding: 'utf8', env: CLI_ENV })
+}
+
+function recordAt(dir, runId, ...args) {
+  return spawnSync(process.execPath,
+    [join(root, 'tooling/briefing/record-cli.mjs'), ...args, '--profile', profileOf(dir), '--run', runId],
+    { cwd: root, encoding: 'utf8', env: CLI_ENV })
+}
+
+/** 경로 있는 마지막 줄이 정확히 하나인지 먼저 단언하고 그 경로를 돌려준다. */
+function shownPath(stdout) {
+  const found = [...stdout.matchAll(LOCATION_LINE)]
+  assert.equal(found.length, 1, stdout)
+  return found[0][1]
+}
+
+/** 제목 줄에서 시작하는 줄 count개. 제목이 없으면 단언 실패다. */
+function blockFrom(stdout, title, count) {
+  const lines = stdout.split('\n')
+  const at = lines.indexOf(title)
+  assert.notEqual(at, -1, stdout)
+  return lines.slice(at, at + count)
+}
+
+test('I16: 단계 안내 CLI의 마지막 줄이 하네스 폴더에서 증거 저장소로 가는 상대 경로를 말한다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const r = stepAt(dir, root, 'change', 'review')
+    assert.equal(r.status, 0, r.stderr)
+    const shown = shownPath(r.stdout)
+    assert.equal(shown, relative(realpathSync(root), dir).split(sep).join('/'))
+    assert.doesNotMatch(r.stdout, /주 체크아웃에 쓴다/)
+    assert.ok(r.stdout.split('\n').includes(`증거는 ${shown}/.harness/runs/${LOCATION_TAIL}`))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I17: 마지막 줄의 경로 아래가 기록 명령이 실제로 증거 파일을 쓰는 폴더다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const runId = 'fresh-run'
+    const r = stepAt(dir, root, 'change', 'review')
+    assert.equal(r.status, 0, r.stderr)
+    const shown = shownPath(r.stdout)
+    const resolved = join(realpathSync(root), shown, '.harness/runs', runId, 'evidence.yaml')
+    assert.equal(existsSync(resolved), false)
+    const written = recordAt(dir, runId, 'change', 'specification', 'approval-record', 'granted',
+      '--summary', '확인', '--artifact', 'x.md')
+    assert.equal(written.status, 0, written.stderr)
+    assert.ok(existsSync(resolved), `${resolved}에 증거 파일이 생겨야 한다`)
+    assert.equal(resolved, evidenceFileOf(dir, runId))
+    assert.match(readFileSync(resolved, 'utf8'), /kind: approval-record/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I18: 경로는 부른 자리 기준이다 — 저장소에서는 ., 하위 폴더에서는 ..', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    mkdirSync(join(dir, 'sub'))
+    const here = stepAt(dir, dir, 'change', 'review')
+    assert.equal(here.status, 0, here.stderr)
+    assert.ok(here.stdout.split('\n').includes(`증거는 ./.harness/runs/${LOCATION_TAIL}`), here.stdout)
+    const below = stepAt(dir, join(dir, 'sub'), 'change', 'review')
+    assert.equal(below.status, 0, below.stderr)
+    assert.equal(shownPath(below.stdout), '..')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I19: 통합 · E2E가 해당 없음이고 승인이 없으면 판정 단계와 review 안내가 경고 묶음을 내고 종료 코드는 0이다', () => {
+  const dir = evidenceRepo({ records: NOT_APPLICABLE_BOTH })
+  try {
+    const before = readFileSync(evidenceFileOf(dir))
+    for (const stepId of ['specification', 'review']) {
+      for (const extra of [[], ['--strict']]) {
+        const r = stepAt(dir, root, 'change', stepId, ...extra)
+        assert.equal(r.status, 0, r.stderr)
+        assert.deepEqual(blockFrom(r.stdout, BOTH_TITLE, 3), [
+          BOTH_TITLE,
+          '  ⚠ 사람의 승인 기록이 없다 — integration · e2e 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다',
+          `    적는 법  npm run record -- change specification ${RECORD_TAIL}`,
+        ])
+        assert.equal(r.stdout.split('\n').filter((l) => l === BOTH_TITLE).length, 1)
+      }
+    }
+    assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I20: 승인 기록이 있으면 두 단계의 묶음이 ✓ 줄을 내고 없다는 경고는 없다', () => {
+  const dir = evidenceRepo({ records: [...NOT_APPLICABLE_BOTH, GRANTED] })
+  try {
+    for (const stepId of ['specification', 'review']) {
+      const r = stepAt(dir, root, 'change', stepId)
+      assert.equal(r.status, 0, r.stderr)
+      assert.deepEqual(blockFrom(r.stdout, BOTH_TITLE, 2), [BOTH_TITLE, GRANTED_LINE])
+      assert.doesNotMatch(r.stdout, /사람의 승인 기록이 없다/)
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const NO_APPROVAL_NOTICE_CASES = {
+  '화면 계층만 해당 없음': { records: [{ kind: 'test.ui.applicability', status: 'not-applicable' }] },
+  '두 계층이 해당 있음': {
+    records: [
+      { kind: 'test.integration.applicability', status: 'applicable' },
+      { kind: 'test.e2e.applicability', status: 'applicable' },
+    ],
+  },
+  '증거 파일 없음': { records: null },
+}
+
+for (const [name, options] of Object.entries(NO_APPROVAL_NOTICE_CASES)) {
+  test(`I21: ${name}이면 승인 묶음이 없다`, () => {
+    const dir = evidenceRepo(options)
+    try {
+      for (const stepId of ['specification', 'review']) {
+        const r = stepAt(dir, root, 'change', stepId)
+        assert.equal(r.status, 0, r.stderr)
+        assert.ok(r.stdout.includes('증거는 '), r.stdout)
+        assert.doesNotMatch(r.stdout, new RegExp(APPROVAL_TITLE))
+      }
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+}
+
+test('I21: 해당 없음이어도 판정 단계도 review도 아닌 단계(documentation)에는 승인 묶음이 없다', () => {
+  const dir = evidenceRepo({ records: NOT_APPLICABLE_BOTH })
+  try {
+    const r = stepAt(dir, root, 'change', 'documentation')
+    assert.equal(r.status, 0, r.stderr)
+    assert.ok(r.stdout.includes('증거는 '), r.stdout)
+    assert.doesNotMatch(r.stdout, new RegExp(APPROVAL_TITLE))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I21: 넘어가는 e2e-design 안내는 기존 넘어간다 묶음을 그대로 내고 새 승인 묶음은 없다', () => {
+  const dir = evidenceRepo({ records: NOT_APPLICABLE_BOTH })
+  try {
+    const r = stepAt(dir, root, 'change', 'e2e-design')
+    assert.equal(r.status, 0, r.stderr)
+    const lines = r.stdout.split('\n')
+    assert.ok(lines.includes(PASS_TITLE), r.stdout)
+    assert.ok(lines.some((l) => l.trimStart().startsWith(MISSING_PREFIX)), r.stdout)
+    assert.doesNotMatch(r.stdout, new RegExp(APPROVAL_TITLE))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I22: 하네스의 실제 선언으로 review는 읽기 전용 줄을, requirements는 도구 없음 두 줄을 낸다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const review = stepAt(dir, root, 'change', 'review')
+    assert.equal(review.status, 0, review.stderr)
+    assert.ok(review.stdout.split('\n').includes(READ_ONLY_LINE), review.stdout)
+    assert.doesNotMatch(review.stdout, /파일을 쓰는 도구/)
+    const requirements = stepAt(dir, root, 'change', 'requirements')
+    assert.equal(requirements.status, 0, requirements.stderr)
+    assert.deepEqual(blockFrom(requirements.stdout, TOOLLESS_LINES[0], 2), TOOLLESS_LINES)
+    assert.doesNotMatch(requirements.stdout, /파일을 쓰는 도구/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I23: review 흐름의 e2e 단계가 안내한 기록 명령이 실제로 받아들여지고 다음 안내가 ✓로 읽는다', () => {
+  const dir = evidenceRepo({ records: [{ kind: 'test.e2e.applicability', status: 'not-applicable', workflow: 'review' }] })
+  try {
+    const first = stepAt(dir, root, 'review', 'e2e')
+    assert.equal(first.status, 0, first.stderr)
+    const lines = first.stdout.split('\n')
+    assert.ok(lines.includes(PASS_TITLE), first.stdout)
+    assert.ok(lines.some((l) => l.trimStart().startsWith(MISSING_PREFIX)), first.stdout)
+    const guide = lines.find((l) => l.trimStart().startsWith('적는 법  npm run record -- review e2e approval-record granted'))
+    assert.ok(guide, first.stdout)
+    const [workflow, stepId, kind, status] = guide.match(/npm run record -- (\S+) (\S+) (\S+) (\S+)/).slice(1)
+    assert.deepEqual([workflow, stepId, kind, status], ['review', 'e2e', 'approval-record', 'granted'])
+    const wrong = recordAt(dir, 'r1', workflow, 'specification', kind, status, '--summary', '확인', '--artifact', 'x.md')
+    assert.equal(wrong.status, 2)
+    const done = recordAt(dir, 'r1', workflow, stepId, kind, status, '--summary', '확인', '--artifact', 'x.md')
+    assert.equal(done.status, 0, done.stderr)
+    const records = parseYaml(readFileSync(evidenceFileOf(dir), 'utf8'))
+    assert.ok(records.some((x) => x.kind === 'approval-record' && x.status === 'granted' && x.step === 'e2e'), JSON.stringify(records))
+    const again = stepAt(dir, root, 'review', 'e2e')
+    assert.equal(again.status, 0, again.stderr)
+    assert.ok(again.stdout.split('\n').includes(GRANTED_LINE), again.stdout)
+    assert.doesNotMatch(again.stdout, /사람의 승인 기록이 없다/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I24: change 흐름의 e2e-design 안내는 적는 법 줄이 specification으로 끝나고 종료 코드는 0이다', () => {
+  const dir = evidenceRepo({ records: NOT_APPLICABLE_BOTH })
+  try {
+    for (const extra of [[], ['--strict']]) {
+      const r = stepAt(dir, root, 'change', 'e2e-design', ...extra)
+      assert.equal(r.status, 0, r.stderr)
+      assert.ok(r.stdout.split('\n').some((l) => l.trimStart() === `적는 법  npm run record -- change specification ${RECORD_TAIL}`), r.stdout)
+    }
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
