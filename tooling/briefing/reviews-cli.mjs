@@ -1,8 +1,5 @@
 #!/usr/bin/env node
 // `npm run reviews -- <pr>` — 답하지 않은 리뷰 지적과 진행 중인 체크를 센다.
-//
-// gh를 부르는 것까지가 이 파일의 일이다. 판단은 reviews.mjs에 있고 회귀 케이스가
-// 거기 붙는다.
 
 import { execFileSync } from 'node:child_process'
 import { findUnansweredReviews, findPendingChecks, reviewers } from './reviews.mjs'
@@ -31,9 +28,7 @@ const gh = (args) => {
   }
 }
 
-// gh pr checks는 체크가 없을 때도, 체크가 **실패했을 때도** 0이 아닌 코드로 끝난다.
-// 둘 다 이 도구가 답해야 하는 상태다 — 여기서 죽으면 "로그인 확인하라"는 엉뚱한
-// 말을 하고, 정작 미응답 지적은 보여주지 못한다 (#94 리뷰).
+// gh pr checks는 체크가 없을 때도, 체크가 실패했을 때도 0이 아닌 코드로 끝난다 — 둘 다 답해야 하는 상태다.
 const ghChecks = (args) => {
   try {
     return run(args)
@@ -51,7 +46,7 @@ const repo = gh(['repo', 'view', '--json', 'nameWithOwner']).nameWithOwner
 const comments = gh(['api', `repos/${repo}/pulls/${pr}/comments`, '--paginate'])
 const checks = ghChecks(['pr', 'checks', pr, '--json', 'name,state,bucket']) ?? []
 
-// API가 배열이 아닌 것을 돌려줄 수 있다. 순수 함수는 막고 있지만 아래 루프는 안 막는다.
+// API가 배열이 아닌 것을 돌려줄 수 있다.
 const commentList = Array.isArray(comments) ? comments : []
 const reviewed = reviewers(gh(['pr', 'view', pr, '--json', 'reviews']).reviews)
 const unanswered = findUnansweredReviews(commentList)
