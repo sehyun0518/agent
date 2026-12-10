@@ -1147,13 +1147,15 @@ test('I41: package.json의 exec 스크립트가 도구 파일을 가리키고 �
   assert.ok(existsSync(EXEC_CLI))
 })
 
-test('I42: 신호로 끝난 명령도 도구의 종료 코드는 0이고 묶음과 원본 꼬리가 신호를 알린다', () => {
+// 셸에 따라 신호로 죽은 자식을 신호 그대로 넘기기도 하고 128+번호의 종료 코드로 바꾸기도 한다.
+test('I42: 신호로 끝난 명령도 도구의 종료 코드는 0이고 묶음과 원본 꼬리가 신호나 128+번호를 알린다', () => {
   const dir = execFixture((d) => execUnit(d, { mode: 'kill' }))
   try {
     const r = execRun(dir, ['test.unit'])
     assert.equal(r.status, 0, r.stdout + r.stderr)
-    assert.match(r.stdout, /^ {2}종료 코드: 없음 \(신호 SIGKILL\)$/m)
-    assert.equal(execLastLine(join(dir, execArtifact(r.stdout))), '# 종료 코드: 없음 (신호 SIGKILL)')
+    const shown = /^ {2}종료 코드: (없음 \(신호 SIGKILL\)|137)$/m.exec(r.stdout)
+    assert.ok(shown, r.stdout)
+    assert.equal(execLastLine(join(dir, execArtifact(r.stdout))), `# 종료 코드: ${shown[1]}`)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
