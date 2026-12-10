@@ -45,7 +45,9 @@ test suite → Test Execution#<layer> → red-proof 또는 green result → Impl
 | `e2e` | `test.e2e` | 브라우저 사용자 여정을 판정합니다. |
 
 명령 문자열과 작업 디렉터리는 소비 저장소의 `.agent-harness/profile.yaml`이 제공합니다.
-명령 키가 없으면 실행을 추측하지 않고 `precondition-unmet`으로 처리합니다.
+명령 키가 없으면 실행을 추측하지 않고 `precondition-unmet`으로 처리합니다. 그 명령은
+`npm run exec`로 돌리며, 원본 로그와 종료 코드는 그 도구가 남깁니다
+([ADR-0077](../../docs/adr/0077-test-run-tool.md)).
 
 ## 완료와 실패
 

@@ -14,6 +14,7 @@
     "lint:md": "markdownlint-cli2",
     "step": "node tooling/briefing/cli.mjs",
     "record": "node tooling/briefing/record-cli.mjs",
+    "exec": "node tooling/briefing/exec-cli.mjs",
     "reviews": "node tooling/briefing/reviews-cli.mjs",
     "init": "node tooling/setup/init-cli.mjs"
   },

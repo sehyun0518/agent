@@ -7720,3 +7720,435 @@ test('증거 위치의 상대 경로는 심볼릭 링크를 지난 경로와 실
     }
   })
 }
+
+const execMod = await import('../briefing/exec.mjs')
+const stepMod = await import('../briefing/step.mjs')
+
+const EXEC_USAGE_TEXT =
+  '사용법: npm run exec -- <명령 키> [--target <대상>] [--name <이름>] [--profile <경로>] [--run <runId>]'
+const EXEC_NO_KEYS_LINE = '읽은 프로파일에 명령이 없다 — --profile <경로>로 프로파일을 준다'
+const EXEC_STARTED = '2026-12-10T00:00:00.000Z'
+
+test('exec U1 parseExecArgs: 키 하나면 {key}만 낸다', () => {
+  assert.deepEqual(execMod.parseExecArgs(['test.unit']), { key: 'test.unit' })
+})
+
+test('exec U2 parseExecArgs: 값 옵션을 읽고 같은 옵션은 뒤의 값이 남는다', () => {
+  assert.deepEqual(
+    execMod.parseExecArgs(['--target', 'ios', 'test.e2e', '--name', 'e2e-red', '--run', 'r1']),
+    { key: 'test.e2e', target: 'ios', name: 'e2e-red', run: 'r1' },
+  )
+  assert.deepEqual(execMod.parseExecArgs(['k', '--run', 'a', '--run', 'b']), { key: 'k', run: 'b' })
+})
+
+test('exec U3 parseExecArgs: used 자리는 건너뛴다', () => {
+  assert.deepEqual(execMod.parseExecArgs(['test.unit', '--profile', 'p.yaml'], new Set([1, 2])), { key: 'test.unit' })
+})
+
+test('exec U4 parseExecArgs: 오류와 그 순서, 던지지 않는다', () => {
+  assert.deepEqual(execMod.parseExecArgs([]), { error: 'missing-key' })
+  assert.deepEqual(execMod.parseExecArgs(['a', 'b']), { error: 'extra-argument', detail: 'b' })
+  assert.deepEqual(execMod.parseExecArgs(['a', '--target']), { error: 'missing-value', detail: '--target' })
+  assert.deepEqual(execMod.parseExecArgs(['a', '--name', '--run', 'r']), { error: 'missing-value', detail: '--name' })
+  assert.deepEqual(execMod.parseExecArgs(['a', '--bogus']), { error: 'unknown-option', detail: '--bogus' })
+  assert.deepEqual(execMod.parseExecArgs(['a', 'b', '--bogus']), { error: 'unknown-option', detail: '--bogus' })
+  assert.deepEqual(execMod.parseExecArgs(['--bogus', '--target']), { error: 'missing-value', detail: '--target' })
+  for (const bad of [undefined, null, 'k', {}]) assert.deepEqual(execMod.parseExecArgs(bad), { error: 'missing-key' })
+})
+
+test('exec U5 commandKeys: 정렬 · 중복 없음 · 빈 명령과 kind 없는 프로파일 제외', () => {
+  const profiles = [
+    {
+      kind: 'repository',
+      commands: {
+        'test.unit': { command: 'x' },
+        'test.e2e': { targets: { ios: { command: 'y' } } },
+        'empty.command': { command: '' },
+        'no.command': {},
+        'empty.targets': { targets: {} },
+      },
+    },
+    { kind: 'domain', commands: { 'test.unit': { command: 'q' }, 'a.k': { command: 'r' } } },
+    { commands: { nokind: { command: 'x' } } },
+  ]
+  assert.deepEqual(execMod.commandKeys(profiles), ['a.k', 'test.e2e', 'test.unit'])
+  for (const bad of [undefined, null, []]) assert.deepEqual(execMod.commandKeys(bad), [])
+})
+
+const execFound = {
+  key: 'k',
+  command: null,
+  cwd: 'kw',
+  from: 'p',
+  targets: [
+    { name: 'ios', command: 'a', cwd: 'i' },
+    { name: 'android', command: 'b', cwd: undefined },
+    { name: 'web', command: null, cwd: undefined },
+  ],
+}
+
+test('exec U6 selectCommand: 기본 명령을 그대로 낸다, 없는 cwd는 키를 두지 않는다', () => {
+  assert.deepEqual(execMod.selectCommand({ key: 'k', command: 'c', cwd: 'w', from: 'p' }), {
+    key: 'k',
+    command: 'c',
+    cwd: 'w',
+    from: 'p',
+  })
+  assert.deepEqual(execMod.selectCommand({ key: 'k', command: 'c', cwd: undefined, from: 'p' }), {
+    key: 'k',
+    command: 'c',
+    from: 'p',
+  })
+})
+
+test('exec U7 selectCommand: 대상만 있는 키에 대상이 없으면 target-required (선언 순서)', () => {
+  assert.deepEqual(execMod.selectCommand({ ...execFound, cwd: undefined }), {
+    error: 'target-required',
+    key: 'k',
+    targets: ['ios', 'android', 'web'],
+  })
+})
+
+test('exec U8 selectCommand: 대상을 고르면 그 대상의 command · cwd다, 키의 cwd는 물려받지 않는다', () => {
+  assert.deepEqual(execMod.selectCommand(execFound, 'ios'), {
+    key: 'k',
+    command: 'a',
+    cwd: 'i',
+    target: 'ios',
+    from: 'p',
+  })
+  assert.deepEqual(execMod.selectCommand(execFound, 'android'), {
+    key: 'k',
+    command: 'b',
+    target: 'android',
+    from: 'p',
+  })
+})
+
+test('exec U9 selectCommand: 없는 대상은 unknown-target, 대상 없는 키는 targets가 빈 배열', () => {
+  assert.deepEqual(execMod.selectCommand(execFound, 'nope'), {
+    error: 'unknown-target',
+    key: 'k',
+    target: 'nope',
+    targets: ['ios', 'android', 'web'],
+  })
+  assert.deepEqual(execMod.selectCommand({ key: 'k', command: 'c', from: 'p' }, 'ios'), {
+    error: 'unknown-target',
+    key: 'k',
+    target: 'ios',
+    targets: [],
+  })
+})
+
+test('exec U10 selectCommand: 고른 대상의 command가 null이면 empty-target', () => {
+  assert.deepEqual(execMod.selectCommand(execFound, 'web'), { error: 'empty-target', key: 'k', target: 'web' })
+})
+
+test('exec U11 selectCommand: 명령도 대상도 없으면 unknown-key', () => {
+  assert.deepEqual(execMod.selectCommand({ key: 'k', command: null, sawCommands: true }), {
+    error: 'unknown-key',
+    key: 'k',
+  })
+  assert.deepEqual(execMod.selectCommand(null), { error: 'unknown-key' })
+  assert.deepEqual(execMod.selectCommand(undefined), { error: 'unknown-key' })
+})
+
+test('exec U12 selectCommand: 기본 명령과 대상이 함께 있고 대상을 안 골랐으면 기본 명령', () => {
+  const found = { key: 'k', command: 'base', cwd: undefined, from: 'p', targets: [{ name: 'ios', command: 'a' }] }
+  assert.deepEqual(execMod.selectCommand(found), { key: 'k', command: 'base', from: 'p' })
+})
+
+test('exec U13 artifactStem: 기본 줄기와 이름', () => {
+  assert.deepEqual(execMod.artifactStem({ key: 'test.unit' }), { stem: 'test.unit' })
+  assert.deepEqual(execMod.artifactStem({ key: 'test.e2e', target: 'ios' }), { stem: 'test.e2e.ios' })
+  assert.deepEqual(execMod.artifactStem({ key: 'a:b/c' }), { stem: 'a-b-c' })
+  assert.deepEqual(execMod.artifactStem({ key: '.x' }), { stem: 'run-.x' })
+  assert.deepEqual(execMod.artifactStem({ key: 'k', name: 'unit-red' }), { stem: 'unit-red' })
+  assert.deepEqual(execMod.artifactStem({ key: 'k', name: 'unit-red.txt' }), { stem: 'unit-red' })
+})
+
+test('exec U14 artifactStem: 쓸 수 없는 name은 bad-name이고 detail이 준 값이다', () => {
+  for (const name of ['a/b', '../x', '.hidden', '-x', '', '.txt']) {
+    assert.deepEqual(execMod.artifactStem({ key: 'k', name }), { error: 'bad-name', detail: name }, JSON.stringify(name))
+  }
+})
+
+test('exec U15 artifactFileName: 1 이하는 번호가 없다', () => {
+  assert.equal(execMod.artifactFileName('s', 1), 's.txt')
+  assert.equal(execMod.artifactFileName('s', 2), 's-2.txt')
+  assert.equal(execMod.artifactFileName('s', 11), 's-11.txt')
+  assert.equal(execMod.artifactFileName('s', 0), 's.txt')
+})
+
+test('exec U16 renderArtifactHead: 줄 순서 · 빈 줄 · 명령의 줄바꿈', () => {
+  assert.equal(
+    execMod.renderArtifactHead({ command: 'c', key: 'k', startedAt: EXEC_STARTED }),
+    `# 명령: c\n# 키: k\n# 시작: ${EXEC_STARTED}\n\n`,
+  )
+  assert.equal(
+    execMod.renderArtifactHead({ command: 'a\nb', key: 'k', target: 'ios', cwd: 'w', startedAt: EXEC_STARTED }),
+    `# 명령: a b\n# 키: k\n# 대상: ios\n# 작업 폴더: w\n# 시작: ${EXEC_STARTED}\n\n`,
+  )
+})
+
+test('exec U17 renderArtifactTail: 세 모양, 기동 실패는 첫 줄만', () => {
+  assert.equal(execMod.renderArtifactTail({ code: 3 }), '\n# 종료 코드: 3\n')
+  assert.equal(execMod.renderArtifactTail({ signal: 'SIGKILL' }), '\n# 종료 코드: 없음 (신호 SIGKILL)\n')
+  assert.equal(execMod.renderArtifactTail({ spawnError: 'spawn x ENOENT' }), '\n# 기동 실패: spawn x ENOENT\n')
+  assert.equal(execMod.renderArtifactTail({ spawnError: 'first\nsecond' }), '\n# 기동 실패: first\n')
+})
+
+test('exec U18 formatElapsed: 소수 한 자리, 잘못된 값은 0.0초', () => {
+  assert.equal(execMod.formatElapsed(3210), '3.2초')
+  assert.equal(execMod.formatElapsed(0), '0.0초')
+  assert.equal(execMod.formatElapsed(59999), '60.0초')
+  for (const bad of [-5, NaN, undefined]) assert.equal(execMod.formatElapsed(bad), '0.0초')
+})
+
+const EXEC_ARTIFACT = '.harness/runs/2026-12-10-test-run-tool/test.unit.txt'
+const EXEC_COMMAND = 'node --test tooling/validators/contracts.test.mjs'
+
+test('exec U19 renderExecReport: 다섯 줄이 글자 그대로다, 종료 코드 0도 숫자다', () => {
+  const input = { key: 'test.unit', command: EXEC_COMMAND, outcome: { code: 1 }, artifact: EXEC_ARTIFACT, elapsedMs: 3210 }
+  assert.equal(
+    execMod.renderExecReport(input),
+    [
+      '실행했다 — test.unit',
+      `  돌린 명령: ${EXEC_COMMAND}`,
+      '  종료 코드: 1',
+      `  원본: ${EXEC_ARTIFACT}`,
+      '  걸린 시간: 3.2초',
+    ].join('\n'),
+  )
+  assert.match(execMod.renderExecReport({ ...input, outcome: { code: 0 } }), /^ {2}종료 코드: 0$/m)
+})
+
+test('exec U20 renderExecReport: 대상 · cwd · 신호', () => {
+  const text = execMod.renderExecReport({
+    key: 'k',
+    target: 'ios',
+    command: 'c',
+    cwd: 'w',
+    outcome: { signal: 'SIGKILL' },
+    artifact: '.harness/runs/r/k.ios.txt',
+    elapsedMs: 500,
+  })
+  assert.equal(
+    text,
+    [
+      '실행했다 — k (대상 ios)',
+      '  돌린 명령: c',
+      '  작업 폴더: w',
+      '  종료 코드: 없음 (신호 SIGKILL)',
+      '  원본: .harness/runs/r/k.ios.txt',
+      '  걸린 시간: 0.5초',
+    ].join('\n'),
+  )
+  assert.match(text, /^ {2}종료 코드: (\d+|없음 \(신호 [A-Z0-9]+\))$/m)
+  assert.match(text, /^ {2}원본: (\.harness\/runs\/[^/]+\/[^/]+\.txt)$/m)
+  assert.match(text, /^ {2}걸린 시간: \d+\.\d초$/m)
+})
+
+test('exec U21 execInvocation: 키 · 대상 · 고름 문자열', () => {
+  assert.equal(execMod.execInvocation({ key: 'test.unit' }), 'npm run exec -- test.unit')
+  assert.equal(
+    execMod.execInvocation({ key: 'test.e2e', target: 'ios', selectors: ' --profile p --run r' }),
+    'npm run exec -- test.e2e --target ios --profile p --run r',
+  )
+})
+
+test('exec U22 describeExecRefusal: 열 줄이 표의 글자 그대로다, 키 줄 두 모양, EXEC_USAGE', () => {
+  assert.equal(execMod.EXEC_USAGE, EXEC_USAGE_TEXT)
+  const keys = { keys: ['a', 'b'] }
+  const keyLine = '프로파일에 있는 키: a · b'
+  const cases = [
+    [{ error: 'missing-key' }, keys, [EXEC_USAGE_TEXT, keyLine]],
+    [{ error: 'missing-key' }, undefined, [EXEC_USAGE_TEXT, EXEC_NO_KEYS_LINE]],
+    [{ error: 'missing-key' }, { keys: [] }, [EXEC_USAGE_TEXT, EXEC_NO_KEYS_LINE]],
+    [{ error: 'extra-argument', detail: 'b' }, keys, ['인자가 너무 많다: b', EXEC_USAGE_TEXT]],
+    [{ error: 'missing-value', detail: '--target' }, keys, ['--target 뒤에 값이 없다.']],
+    [{ error: 'unknown-option', detail: '--bogus' }, keys, ['모르는 옵션: --bogus', EXEC_USAGE_TEXT]],
+    [{ error: 'unknown-key', key: 'x' }, keys, ["명령 키 'x'가 프로파일에 없다.", keyLine]],
+    [{ error: 'unknown-key', key: 'x' }, undefined, ["명령 키 'x'가 프로파일에 없다.", EXEC_NO_KEYS_LINE]],
+    [
+      { error: 'target-required', key: 'k', targets: ['ios', 'android'] },
+      keys,
+      ["'k'는 대상별 명령이다. --target으로 고른다:", '  ios', '  android'],
+    ],
+    [
+      { error: 'unknown-target', key: 'k', target: 't', targets: ['a', 'b'] },
+      keys,
+      ["'k'에 대상 't'이 없다. 있는 것: a · b"],
+    ],
+    [
+      { error: 'unknown-target', key: 'k', target: 't', targets: [] },
+      keys,
+      ["'k'는 대상별 명령이 아니다 — --target 없이 부른다."],
+    ],
+    [{ error: 'empty-target', key: 'k', target: 't' }, keys, ["'k'의 대상 't'에 명령이 채워지지 않았다."]],
+    [
+      { error: 'bad-name', detail: 'a/b' },
+      keys,
+      ["--name 'a/b'은 쓸 수 없다 — 영문 · 숫자 · . _ - 만 쓰고 경로를 적지 않는다."],
+    ],
+  ]
+  for (const [problem, known, expected] of cases) {
+    assert.deepEqual(execMod.describeExecRefusal(problem, known), expected, JSON.stringify(problem))
+  }
+})
+
+test('exec U23 commandFor: step.mjs에서 불러와지고 대상을 가진 키의 모양을 낸다 (기존 동작)', () => {
+  assert.equal(typeof stepMod.commandFor, 'function')
+  const profiles = [
+    {
+      id: 'app',
+      kind: 'repository',
+      commands: { 'test.e2e': { targets: { ios: { command: 'a' }, android: { command: 'b' } } } },
+    },
+  ]
+  const found = stepMod.commandFor({ commandKey: 'test.e2e' }, profiles)
+  assert.equal(found.key, 'test.e2e')
+  assert.deepEqual(found.targets.map((t) => [t.name, t.command]), [['ios', 'a'], ['android', 'b']])
+})
+
+test('exec U24 execInvocations: 기본 줄 뒤에 대상 줄, 채워지지 않은 대상은 건너뛴다', () => {
+  const b = { profilePaths: ['p.yaml'], runId: 'r1' }
+  const sel = ' --profile p.yaml --run r1'
+  assert.deepEqual(stepMod.execInvocations({ key: 'test.unit', command: 'x' }, b), [`npm run exec -- test.unit${sel}`])
+  assert.deepEqual(
+    stepMod.execInvocations({ key: 'k', command: null, targets: [{ name: 'ios', command: 'a' }, { name: 'android', command: 'b' }] }, b),
+    [`npm run exec -- k --target ios${sel}`, `npm run exec -- k --target android${sel}`],
+  )
+  assert.deepEqual(
+    stepMod.execInvocations({ key: 'k', command: 'x', targets: [{ name: 'ios', command: 'a' }] }, b),
+    [`npm run exec -- k${sel}`, `npm run exec -- k --target ios${sel}`],
+  )
+  assert.deepEqual(
+    stepMod.execInvocations({ key: 'k', command: 'x', targets: [{ name: 'ios', command: null }, { name: 'web', command: 'w' }] }, b),
+    [`npm run exec -- k${sel}`, `npm run exec -- k --target web${sel}`],
+  )
+  assert.deepEqual(stepMod.execInvocations(null, b), [])
+  assert.deepEqual(stepMod.execInvocations({ key: 'k', command: null, sawCommands: true }, b), [])
+})
+
+test('exec U25 execInvocations: 줄 끝은 recordSelectors이고 runId가 없으면 자리표를 붙인다', () => {
+  const command = { key: 'test.unit', command: 'x' }
+  const b = { profilePaths: ['p.yaml'], runId: 'r1' }
+  assert.deepEqual(stepMod.execInvocations(command, b), [`npm run exec -- test.unit${stepMod.recordSelectors(b)}`])
+  assert.deepEqual(stepMod.execInvocations(command, { profilePaths: ['p.yaml'] }), [
+    'npm run exec -- test.unit --profile p.yaml --run <runId>',
+  ])
+  assert.deepEqual(stepMod.execInvocations(command, {}), ['npm run exec -- test.unit --run <runId>'])
+  assert.deepEqual(stepMod.execInvocations(command, { ...b, step: 'unit-red' }), ['npm run exec -- test.unit --name unit-red --profile p.yaml --run r1'])
+  assert.deepEqual(stepMod.execInvocations(command, { ...b, step: 'final-verification' }, 'unit'), [
+    'npm run exec -- test.unit --name final-verification-unit --profile p.yaml --run r1',
+  ])
+})
+
+const EXEC_RUN = '2026-12-10-test-run-tool'
+const EXEC_SELECT = { profilePaths: ['.agent-harness/profile.yaml'], runId: EXEC_RUN }
+const EXEC_NOTE = ' '.repeat(13) + '원본 파일과 종료 코드는 이 명령이 남기고 알린다 — 종료 코드는 「종료 코드:」 줄에서 읽는다 (ADR-0077)'
+
+function execBrief(stepId, profiles, { evidence = [], extra = {} } = {}) {
+  const caps = new Map([
+    [
+      'test-execution',
+      {
+        variants: {
+          unit: { commandKey: 'test.unit' },
+          ui: { commandKey: 'test.ui' },
+          e2e: { commandKey: 'test.e2e' },
+          final: { rerunsLayerCommands: true },
+        },
+      },
+    ],
+  ])
+  const wf = {
+    id: 'change',
+    steps: [
+      { id: 'unit-run', capability: 'test-execution', variant: 'unit' },
+      { id: 'final-verification', capability: 'test-execution', variant: 'final' },
+    ],
+  }
+  const b = buildStepBriefing({ workflow: wf, stepId, capabilities: caps, profiles, evidence })
+  return renderStepBriefing(Object.assign(b, EXEC_SELECT, extra)).split('\n')
+}
+
+const execProfile = (commands) => [{ id: 'agent-harness', kind: 'repository', commands }]
+
+test('exec U26 renderStepBriefing: commandKey 줄 바로 아래에 돌리는 법 줄, 그다음 설명 줄 한 번', () => {
+  const lines = execBrief('unit-run', execProfile({ 'test.unit': { command: EXEC_COMMAND } }))
+  const at = lines.indexOf('  commandKey: test.unit  ←  agent-harness')
+  assert.notEqual(at, -1)
+  assert.ok(lines.includes(`  ${EXEC_COMMAND}`))
+  assert.equal(
+    lines[at + 1],
+    `  돌리는 법  npm run exec -- test.unit --name unit-run --profile .agent-harness/profile.yaml --run ${EXEC_RUN}`,
+  )
+  assert.equal(lines[at + 2], EXEC_NOTE)
+
+  const multi = execBrief(
+    'unit-run',
+    execProfile({ 'test.unit': { command: EXEC_COMMAND, targets: { ios: { command: 'a' }, android: { command: 'b' } } } }),
+  )
+  const from = multi.findIndex((l) => l.startsWith('  돌리는 법  '))
+  assert.deepEqual(multi.slice(from, from + 3).map((l) => l.replace(/ --profile \S+ --run \S+$/, '')), [
+    '  돌리는 법  npm run exec -- test.unit --name unit-run',
+    '  돌리는 법  npm run exec -- test.unit --target ios --name unit-run-ios',
+    '  돌리는 법  npm run exec -- test.unit --target android --name unit-run-android',
+  ])
+  assert.equal(multi[from + 3], EXEC_NOTE)
+  assert.equal(multi.filter((l) => l === EXEC_NOTE).length, 1)
+})
+
+test('exec U27a renderStepBriefing: 채워지지 않은 단계와 넘어가는 단계에는 돌리는 법이 없다', () => {
+  const unfilled = execBrief('unit-run', execProfile({}))
+  assert.ok(unfilled.some((l) => l.includes('commandKey: test.unit  —  채워지지 않았다')))
+  assert.equal(unfilled.some((l) => l.includes('돌리는 법')), false)
+
+  const passed = execBrief('unit-run', execProfile({ 'test.unit': { command: EXEC_COMMAND } }), { extra: { passThrough: true } })
+  assert.equal(passed.some((l) => l.includes('돌리는 법')), false)
+})
+
+test('exec U27b renderStepBriefing: 다시 돌릴 명령에서 돌릴 계층 줄 아래에만 돌리는 법이 붙고 맺음 줄이 마지막이다', () => {
+  const lines = execBrief(
+    'final-verification',
+    execProfile({ 'test.unit': { command: EXEC_COMMAND }, 'test.ui': { command: 'ui-cmd' } }),
+    { evidence: [{ kind: 'test.ui.applicability', status: 'not-applicable', step: 'specification' }] },
+  )
+  const at = lines.findIndex((l) => /^ {2}unit\s+node --test .*←\s+agent-harness$/.test(l))
+  assert.notEqual(at, -1)
+  assert.equal(
+    lines[at + 1],
+    `${' '.repeat(15)}돌리는 법  npm run exec -- test.unit --name final-verification-unit --profile .agent-harness/profile.yaml --run ${EXEC_RUN}`,
+  )
+  assert.equal(lines.filter((l) => l.includes('돌리는 법')).length, 1)
+  assert.equal(lines.some((l) => l.includes('ui-cmd')), false)
+  assert.equal(lines.some((l) => l === EXEC_NOTE), false)
+  const tail = lines.findIndex((l) => l === '  어느 트리에서 돌렸는지는 npm run record가 적는다 (ADR-0064).')
+  assert.notEqual(tail, -1)
+  assert.equal(lines.findIndex((l) => l.includes('돌리는 법')) < tail, true)
+})
+
+const execRunnerDoc = (await import('node:fs')).readFileSync(
+  new URL('../../capabilities/test-execution/agents/test-runner.md', import.meta.url),
+  'utf8',
+)
+const execPhrase = (text) =>
+  new RegExp(text.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'))
+
+test('exec U28 역할 문서: R1 – R5가 있고 옛 문장은 없고 지킬 문장은 남는다', () => {
+  for (const sentence of [
+    '단계 안내의 「돌리는 법」 줄(`npm run exec`)을 그대로 돌린다.',
+    '명령 문자열을 직접 치지 않고, 출력을 리다이렉트나 이어 붙인 명령으로 받지 않는다.',
+    '종료 코드는 도구가 알린 「종료 코드:」 줄에서 읽는다. 러너의 요약 글에서 추론하지 않는다.',
+    '도구가 알린 「원본:」 줄의 경로를 그대로 적는다.',
+    '도구를 쓸 수 없으면 그 사실과 대신 한 것을 반환에 적는다.',
+    '실행 출력은 도구가 남긴 파일이 원본입니다.',
+    '실패했다고 명령을 바꿔 다시 돌리지 않는다',
+    '명령이나 러너 설정을 이 문서에 적지 않는다',
+  ]) {
+    assert.match(execRunnerDoc, execPhrase(sentence), sentence)
+  }
+  assert.doesNotMatch(execRunnerDoc, execPhrase('러너가 남긴 파일이 원본'))
+})

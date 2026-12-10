@@ -199,6 +199,11 @@ npm run check
 `npm run validate`는 manifest와 워크플로 계약을 검사합니다. `npm run generate`는 플랫폼별
 산출물을 다시 만듭니다. `npm run check`는 계약 테스트와 생성물 드리프트까지 검사합니다.
 
+흐름을 돌릴 때 쓰는 명령은 셋입니다. `npm run step`은 단계 하나에 필요한 것을 모아 보여 주고,
+`npm run record`는 증거 레코드를 모양을 확인한 뒤 적고, `npm run exec`는 프로파일이 선언한
+명령을 돌려 출력 원본과 종료 코드를 남깁니다(ADR-0077). 자세한 것은
+[운영 안내서](docs/operations.md)와 [도구 안내서](tooling/README.md)에 있습니다.
+
 `.claude/`, `.codex/`는 직접 수정하지 않습니다. 이 디렉터리는
 Capability와 프로파일 소스에서 생성합니다.
 
@@ -288,6 +293,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0074](docs/adr/0074-flow-entry-command.md) | 흐름마다 「언제 고르나」를 선언하고, 그 선언에서 만든 고르기 표를 진입 명령 `/work`와 Codex 진입 문서에 냅니다. |
 | [ADR-0075](docs/adr/0075-step-briefing-gaps.md) | 승인 요구를 판정을 남기는 단계와 판정 단계의 안내에도 알리고, 쓰는 도구 줄과 증거 폴더 줄을 사실대로 고치고, 승인을 적는 단계를 글자로 고정하지 않습니다. |
 | [ADR-0076](docs/adr/0076-readonly-role-memory.md) | 읽기 전용으로 선언한 역할은 메모리를 선언하지 않고 검증이 그 조합을 막습니다. 단계 안내의 쓰는 도구 줄은 메모리 선언을 가릅니다. |
+| [ADR-0077](docs/adr/0077-test-run-tool.md) | 프로파일이 선언한 명령은 도구(`npm run exec`)로 돌리고, 도구가 출력 원본과 종료 코드를 남깁니다. 도구는 판정하지 않습니다. |
 | [ADR-0069](docs/adr/0069-unattended-run-gaps.md) | 사람 없는 실행이 헛도는 안내 넷을 고칩니다. 프로파일이 선언한 사실은 추론이 아닙니다. |
 | [ADR-0068](docs/adr/0068-briefing-counts-without-git.md) | 단계 안내의 번호는 Git 단계를 빼고 팩이 끼운 단계를 넣어 셉니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |

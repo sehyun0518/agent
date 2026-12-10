@@ -3,6 +3,7 @@
 import { extensionApplies, anchoredAt } from '../generators/commands.mjs'
 import { matchExpectations } from './evidence.mjs'
 import { compareTree } from './tree.mjs'
+import { execInvocation } from './exec.mjs'
 import { crossCheckTarget, findCrossCheck, renderCrossCheck } from './cross-check.mjs'
 import { layerOfStep } from '../validators/layer-applicability.mjs'
 import { DEFAULT_SPECIFICATION_DIRECTORY, findSpecificationDirectoryProblem } from '../validators/profile-specification.mjs'
@@ -257,7 +258,24 @@ export function hasNoUiLayer(profiles) {
   return sawCommands
 }
 
-function commandFor(variant, profiles) {
+/** 단계 안내의 「돌리는 법」 줄들. 돌릴 것이 없으면 빈 배열. @returns {string[]} */
+export function execInvocations(command, b, layer) {
+  const runId = typeof b?.runId === 'string' && b.runId !== '' ? '' : ' --run <runId>'
+  const selectors = `${recordSelectors(b)}${runId}`
+  const safe = (v) => String(v).replace(/[^A-Za-z0-9._-]/g, '-')
+  const stem = typeof b?.step === 'string' && b.step !== '' ? [b.step, layer].filter(Boolean).map(safe).join('-') : null
+  const named = (target) => (stem ? { name: target ? `${stem}-${safe(target)}` : stem } : {})
+  const lines = []
+  if (command?.command) lines.push(execInvocation({ key: command.key, ...named(), selectors }))
+  for (const target of Array.isArray(command?.targets) ? command.targets : []) {
+    if (typeof target?.command === 'string') {
+      lines.push(execInvocation({ key: command.key, target: target.name, ...named(target.name), selectors }))
+    }
+  }
+  return lines
+}
+
+export function commandFor(variant, profiles) {
   const key = variant?.commandKey
   if (!key) return null
   // "아직 안 읽었다"와 "읽었는데 그 키가 없다"를 갈라 둔다 (ADR-0035).
@@ -713,6 +731,11 @@ export function renderStepBriefing(b) {
         }
       }
       out.push(bullet([`commandKey: ${b.command.key}  ←  ${b.command.from}`]))
+      const invocations = execInvocations(b.command, b)
+      for (const line of invocations) out.push(bullet([`돌리는 법  ${line}`]))
+      if (invocations.length > 0) {
+        out.push(bullet([`${' '.repeat(11)}원본 파일과 종료 코드는 이 명령이 남기고 알린다 — 종료 코드는 「종료 코드:」 줄에서 읽는다 (ADR-0077)`]))
+      }
     } else {
       out.push(bullet([`commandKey: ${b.command.key}  —  채워지지 않았다`]))
       out.push(
@@ -741,6 +764,7 @@ export function renderStepBriefing(b) {
       for (const target of layer.targets ?? []) {
         out.push(bullet([`${''.padEnd(12)} ${target.name}: ${target.command ?? '— 명령이 채워지지 않았다'}`]))
       }
+      for (const line of execInvocations(layer, b, layer.layer)) out.push(bullet([`${''.padEnd(12)} 돌리는 법  ${line}`]))
     }
     out.push(bullet(['어느 트리에서 돌렸는지는 npm run record가 적는다 (ADR-0064).']))
   }
