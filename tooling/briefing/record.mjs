@@ -130,3 +130,26 @@ export function describeRefusal({ problem, error, detail }) {
   const key = problem ?? error
   return (REFUSAL[key] ?? (() => key))(detail)
 }
+
+/**
+ * kind · status 때문에 거절할 때 그 단계가 남기는 증거를 보이는 줄.
+ * @param {{problems?: Array<{problem?: string}>|null, stepId?: string, declared?: Array<{kind?: string}>|null, evidenceVocabulary?: Record<string, {statuses?: string[]}>|null}} input
+ * @returns {string[]}
+ */
+export function declaredOnRefusal(input) {
+  const { problems, stepId, declared, evidenceVocabulary } = input ?? {}
+  const refused = (Array.isArray(problems) ? problems : []).some(
+    (p) => p?.problem === 'unknown-kind' || p?.problem === 'status-not-allowed',
+  )
+  if (!refused) return []
+  const kinds = [
+    ...new Set((Array.isArray(declared) ? declared : []).map((d) => d?.kind).filter((k) => typeof k === 'string' && k !== '')),
+  ]
+  if (kinds.length === 0) return []
+  const lines = kinds.map((kind) => {
+    const statuses = evidenceVocabulary?.[kind]?.statuses
+    const shown = Array.isArray(statuses) && statuses.length > 0 ? statuses.join(' · ') : '(어휘가 status를 정하지 않는다)'
+    return `  ${kind} = ${shown}${kind === 'approval-record' ? '  (사람이 준다 — 역할이 만들지 않는다)' : ''}`
+  })
+  return ['', `${stepId} 단계가 남기는 증거  (kind = status 후보)`, ...lines]
+}

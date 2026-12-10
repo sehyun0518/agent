@@ -177,3 +177,26 @@ test('E9: test-runner 생성물이 쓰기 도구 · memory를 얻지 않고 Code
   assert.ok(read('.codex/agents/test-runner.toml').includes(source))
   assert.match(read('.codex/agents/test-runner.toml'), /^sandbox_mode = "read-only"$/m)
 })
+
+const DEVIATION_SENTENCE =
+  '- 계약과 어긋나는 것을 발견하면 스스로 맞추지 않습니다. 그 사실을 반환해 계약 고정 단계로 되돌리게 합니다.'
+
+const DEVIATION_ROLES = [
+  ['implementation', 'capabilities/implementation/agents/implementation.md'],
+  ['tester', 'capabilities/test-design/agents/tester.md'],
+]
+
+test('E10: 커밋된 구현 · 테스트 작성 역할 본문이 계약과 어긋남을 되돌리라는 문장을 담는다', () => {
+  for (const [name] of DEVIATION_ROLES) {
+    const text = read(`.claude/agents/${name}.md`)
+    assert.match(text, phrase(DEVIATION_SENTENCE), name)
+  }
+})
+
+test('E11: 범위 밖은 그대로다 — Codex 래퍼는 소스 경로를 담고 두 생성물 본문에 백틱 친 specification이 없다', () => {
+  for (const [name, source] of DEVIATION_ROLES) {
+    assert.ok(read(`.codex/agents/${name}.md`).includes(source), `${name}.md`)
+    assert.ok(read(`.codex/agents/${name}.toml`).includes(source), `${name}.toml`)
+    assert.doesNotMatch(read(`.claude/agents/${name}.md`), /`specification`/, name)
+  }
+})

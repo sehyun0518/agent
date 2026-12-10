@@ -155,6 +155,56 @@ export function recordSelectors(b) {
   return parts.length ? ` ${parts.join(' ')}` : ''
 }
 
+/**
+ * 이 안내가 말할 계약 이탈 기록.
+ * @param {{order?: Array<string|undefined>|null, stepId?: string|null, capability?: string|null, evidence?: object[]|null}} input
+ * @returns {null | {records: Array<{step: string|null, summary: string|null, artifact: string|null}>, approval: 'granted' | 'missing', judge: boolean}}
+ */
+export function deviationNoticeOf(input) {
+  const { order, stepId, capability, evidence } = input ?? {}
+  if (!Array.isArray(evidence) || !Array.isArray(order)) return null
+  const here = order.indexOf(stepId)
+  if (here === -1) return null
+  const records = []
+  for (const record of evidence) {
+    if (record?.kind !== 'contract-deviation') continue
+    const at = typeof record.step === 'string' ? order.indexOf(record.step) : -1
+    if (at > here) continue
+    const summary = typeof record.summary === 'string' ? record.summary.split('\n')[0].trim() : ''
+    const artifact = typeof record.artifact === 'string' ? record.artifact.trim() : ''
+    records.push({
+      step: typeof record.step === 'string' && record.step !== '' ? record.step : null,
+      summary: summary || null,
+      artifact: artifact || null,
+    })
+  }
+  if (records.length === 0) return null
+  return { records, approval: approvalState(evidence), judge: capability === 'review' }
+}
+
+/**
+ * 계약 이탈 묶음의 줄.
+ * @param {{records: Array<{step: string|null, summary: string|null, artifact: string|null}>, approval: 'granted' | 'missing', judge: boolean, recordStep: string} | null | undefined} notice
+ * @returns {string[]}
+ */
+export function renderDeviationNotice(notice, workflowId, selectors = '') {
+  if (!notice) return []
+  const records = notice.records ?? []
+  const out = ['', `계약 이탈 기록  (${records.length}건)`]
+  for (const r of records) {
+    out.push(`  ${r.step ?? '?'} — ${r.summary ?? '요약 없음'}  (${r.artifact ? `원본 ${r.artifact}` : '원본 경로 없음'})`)
+  }
+  out.push('  기록만으로는 진행할 수 없다 — 사람의 승인(approval-record = granted)을 받거나 계약 고정 단계로 되돌린다 (ADR-0014)')
+  if (notice.approval === 'granted') {
+    out.push('  ✓ 사람의 승인 기록이 있다 (approval-record = granted)')
+  } else {
+    out.push('  ⚠ 사람의 승인 기록이 없다 — 계약 이탈은 approval-record = granted가 있어야 진행한다')
+    out.push(`    적는 법  npm run record -- ${workflowId} ${notice.recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${selectors}`)
+  }
+  if (notice.judge) out.push('  판정 단계다 — 이 묶음을 판정 역할에게 그대로 넘긴다')
+  return out
+}
+
 /** 안내 마지막의 증거 위치 줄. @returns {string} */
 export function evidenceLocationLine(shown) {
   const tail = '격리(worktree)로 돈 역할의 작업 트리에는 쓰지 않는다 (ADR-0018 · operations.md §1.4.2).'
@@ -393,7 +443,14 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   const declaredKinds = (variant?.evidence ?? capability?.evidence ?? []).map((e) => e?.kind)
   const approval = approvalOf(passThrough, evidence)
   const approvalNotice = approvalNoticeOf({ capability: step.capability, declaredKinds, evidence })
-  const recordStep = approval !== null || approvalNotice ? (applicabilityJudgeStep(steps, capabilities) ?? step.id) : null
+  const deviationNotice = deviationNoticeOf({
+    order: steps.map((s) => s?.id),
+    stepId: step.id,
+    capability: step.capability,
+    evidence,
+  })
+  const recordStep =
+    approval !== null || approvalNotice || deviationNotice ? (applicabilityJudgeStep(steps, capabilities) ?? step.id) : null
 
   return {
     workflow: workflow.id,
@@ -422,6 +479,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     ...(step.capability === REQUIREMENTS_CAPABILITY && hasNoUiLayer(profiles) ? { noUiLayer: true } : {}),
     ...(crossCheck ? { crossCheck } : {}),
     ...(approvalNotice ? { approvalNotice: { ...approvalNotice, recordStep } } : {}),
+    ...(deviationNotice ? { deviationNotice: { ...deviationNotice, recordStep } } : {}),
     rerun: rerunFor(capability, variant, profiles, evidence),
     testLayer: testLayerFor(step.variant, profiles),
     specification: specificationFor(capability, variant, profiles),
@@ -677,6 +735,7 @@ export function renderStepBriefing(b) {
 
   out.push(...renderCrossCheck(findCrossCheck(b.crossCheck)))
   out.push(...renderApprovalNotice(b.approvalNotice, b.workflow, recordSelectors(b)))
+  out.push(...renderDeviationNotice(b.deviationNotice, b.workflow, recordSelectors(b)))
 
   if (b.passThrough) {
     const why =

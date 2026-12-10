@@ -240,7 +240,9 @@ integration·e2e를 생략하려면 **사유와 승인**이 있어야 한다.
 
 계약이 모호해서 멈춘 경우는 실패가 아니다 — 되돌리거나, 되돌리지 않기로 하고
 `contract-deviation`과 승인을 남긴다. 기록만으로는 진행할 수 없다
-(`capabilities/specification/hooks/contract-freeze.md`).
+(`capabilities/specification/hooks/contract-freeze.md`). `contract-deviation` 기록이 있으면 그
+기록이 적힌 단계와 그 뒤 단계의 안내가 「계약 이탈 기록」 묶음으로 기록 · 규칙 · 승인 유무를
+말한다 — 알리기만 하고 막지 않는다 (ADR-0078).
 
 ### 1.4.2 증거를 어디에 쓰나
 
