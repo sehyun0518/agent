@@ -16,3 +16,12 @@ export function findReadonlyWriteTools(agents) {
   }
   return violations
 }
+
+/** readonly:true인 역할이 memory도 선언한 항목. 없으면 빈 배열. */
+export function findReadonlyMemory(agents) {
+  const violations = []
+  for (const agent of agents ?? []) {
+    if (agent.readonly === true && agent.memory) violations.push({ agent: agent.id, memory: agent.memory })
+  }
+  return violations
+}

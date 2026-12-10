@@ -807,3 +807,69 @@ test('I26: npm이 패키지 뿌리로 옮겨 돌려도 증거 경로는 명령�
     assert.equal(shownPath(r.stdout), '..')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+function memoryProfile({ memory }) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'harness-readonly-memory-')))
+  mkdirSync(join(dir, '.agent-harness/agents'), { recursive: true })
+  writeFileSync(join(dir, '.agent-harness/agents/auditor.md'), '# auditor\n')
+  const agent = ['  - id: auditor', '    file: agents/auditor.md', '    description: 읽기만 하는 점검 역할', '    tools: [Read, Grep]', '    readonly: true']
+  if (memory) agent.push(`    memory: ${memory}`)
+  writeFileSync(profileOf(dir), `schemaVersion: 1\nid: demo\nkind: repository\nnamespace: demo\npacks: []\nagents:\n${agent.join('\n')}\n`)
+  return dir
+}
+
+function validateProfile(dir) {
+  return spawnSync(process.execPath, ['tooling/validators/validate.mjs', '--profile', profileOf(dir)],
+    { cwd: root, encoding: 'utf8', env: CLI_ENV })
+}
+
+const READONLY_MEMORY_MESSAGE = 'profile 에이전트 "auditor": readonly인데 memory를 선언했다 — 메모리를 켜면 실행 환경이 쓰기 도구(Write · Edit)를 더한다. (ADR-0076)'
+
+test('I27: readonly와 memory를 함께 선언한 프로파일의 역할을 검증 CLI가 종료 코드 1과 고정 메시지 한 줄로 막는다', () => {
+  const dir = memoryProfile({ memory: 'project' })
+  try {
+    const r = validateProfile(dir)
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    const hits = r.stderr.split('\n').filter((l) => l.includes(READONLY_MEMORY_MESSAGE))
+    assert.equal(hits.length, 1, r.stderr)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I28: 같은 프로파일에서 memory만 빼면 memory 지적이 없고 종료 코드는 0이다', () => {
+  const dir = memoryProfile({ memory: null })
+  try {
+    const r = validateProfile(dir)
+    assert.doesNotMatch(r.stdout + r.stderr, /memory를 선언했다/)
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const MEMORY_WRITES_LINE = '             Write · Edit를 선언하지 않았지만 메모리 설정 때문에 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다'
+
+test('I29: 실제 선언으로 commit · apply는 메모리 줄을, final-verification은 읽기 전용 줄을 낸다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    for (const [flow, step] of [['change', 'commit'], ['rollout', 'apply']]) {
+      const r = stepAt(dir, root, flow, step)
+      assert.equal(r.status, 0, r.stderr)
+      const lines = r.stdout.split('\n')
+      assert.ok(lines.includes(MEMORY_WRITES_LINE), r.stdout)
+      assert.ok(!lines.includes(READ_ONLY_LINE), r.stdout)
+    }
+    const verify = stepAt(dir, root, 'change', 'final-verification')
+    assert.equal(verify.status, 0, verify.stderr)
+    const lines = verify.stdout.split('\n')
+    assert.ok(lines.includes(READ_ONLY_LINE), verify.stdout)
+    assert.ok(!lines.includes(MEMORY_WRITES_LINE), verify.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I30: 생성기가 낸 test-runner · review에는 memory 줄이 없고 git-operator · rollout-operator에는 있다', () => {
+  const { dir, r } = generateInto('harness-memory-front-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const front = (name) => readFileSync(join(dir, '.claude/agents', `${name}.md`), 'utf8').split(/^---$/m)[1]
+    for (const name of ['test-runner', 'review']) assert.doesNotMatch(front(name), /^memory:/m, name)
+    for (const name of ['git-operator', 'rollout-operator']) assert.match(front(name), /^memory: project$/m, name)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

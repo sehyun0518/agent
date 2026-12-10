@@ -115,3 +115,39 @@ test('E4: 커밋된 Codex 진입 문서의 흐름 고르기 절이 /work의 표�
   assert.ok(claudeRows.length > 0, 'work.md에 표 행이 있다')
   assert.deepEqual(tableRows(section), claudeRows)
 })
+
+/** 첫 `---` 묶음의 줄들. */
+const frontmatterLines = (text) => {
+  const m = text.match(/^---\n([\s\S]*?)\n---/)
+  assert.ok(m, '앞머리가 있다')
+  return m[1].split('\n')
+}
+
+test('E5: 커밋된 test-runner · review 앞머리에 memory 줄이 없고 tools에 쓰기 도구가 없다', () => {
+  for (const name of ['test-runner', 'review']) {
+    const lines = frontmatterLines(read(`.claude/agents/${name}.md`))
+    assert.deepEqual(
+      lines.filter((l) => l.startsWith('memory:')),
+      [],
+      name,
+    )
+    const tools = lines.find((l) => l.startsWith('tools:'))
+    assert.ok(tools, `${name}: tools 줄이 있다`)
+    assert.doesNotMatch(tools, /\b(Write|Edit|NotebookEdit)\b/, name)
+  }
+})
+
+test('E6: 커밋된 review 본문이 메모리 문장 대신 넘겨받은 기록 문장을 담는다', () => {
+  const text = read('.claude/agents/review.md')
+  assert.doesNotMatch(text, /메모리에서 이전에 지적했던/)
+  assert.match(text, phrase('4. 넘겨받은 기록에 이전 판정의 지적이 있으면 반복 이슈를 확인하고 같은 기준을 적용합니다.'))
+})
+
+test('E7: 범위 밖 생성물은 그대로다 — codex 둘은 read-only, git-operator · rollout-operator는 memory: project', () => {
+  for (const name of ['test-runner', 'review']) {
+    assert.match(read(`.codex/agents/${name}.toml`), /^sandbox_mode = "read-only"$/m, name)
+  }
+  for (const name of ['git-operator', 'rollout-operator']) {
+    assert.ok(frontmatterLines(read(`.claude/agents/${name}.md`)).includes('memory: project'), name)
+  }
+})
