@@ -844,7 +844,7 @@ test('I28: 같은 프로파일에서 memory만 빼면 memory 지적이 없고 �
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-const MEMORY_WRITES_LINE = '             Write · Edit를 선언하지 않았지만 메모리 설정 때문에 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다'
+const MEMORY_WRITES_LINE = '             Write · Edit를 선언하지 않았지만 메모리 설정 때문에 Claude Code 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다'
 
 test('I29: 실제 선언으로 commit · apply는 메모리 줄을, final-verification은 읽기 전용 줄을 낸다', () => {
   const dir = evidenceRepo({ records: null })

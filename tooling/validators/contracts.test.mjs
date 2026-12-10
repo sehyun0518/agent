@@ -7575,7 +7575,7 @@ test('증거 위치의 상대 경로는 심볼릭 링크를 지난 경로와 실
   const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
   const INDENT = ' '.repeat(13)
   const READ_ONLY = `${INDENT}Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
-  const MEMORY_WRITES = `${INDENT}Write · Edit를 선언하지 않았지만 메모리 설정 때문에 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
+  const MEMORY_WRITES = `${INDENT}Write · Edit를 선언하지 않았지만 메모리 설정 때문에 Claude Code 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
   const TOOLLESS = [
     `${INDENT}도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다`,
     `${INDENT}읽을 것도 파일 경로가 아니라 글로 넘긴다`,

@@ -627,7 +627,7 @@ export function renderStepBriefing(b) {
         out.push('             Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다')
       }
       if (agent.memoryWrites && leavesArtifact) {
-        out.push('             Write · Edit를 선언하지 않았지만 메모리 설정 때문에 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다')
+        out.push('             Write · Edit를 선언하지 않았지만 메모리 설정 때문에 Claude Code 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다')
       }
     }
   }

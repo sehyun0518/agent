@@ -287,7 +287,7 @@ npm run record -- change unit-red test.unit.red-proof confirmed \
 실제로 파일을 쓸 수 있는지는 말하지 않는다 (ADR-0075).
 
 그 가운데 `memory`를 선언한 역할(Git 단계 · 배포 단계의 역할)에는 「Write · Edit 도구가 없다」
-대신 「메모리 설정 때문에 실행 환경이 쓰기 도구를 준다」는 줄이 나온다. 메모리를 켜면 실행
+대신 「메모리 설정 때문에 Claude Code 실행 환경이 쓰기 도구를 준다」는 줄이 나온다. 메모리를 켜면 실행
 환경이 `Write` · `Edit`을 더하기 때문이다. 부른 쪽이 할 일은 같다 — 원본이 없으면 반환을 옮겨
 적는다. 「Write · Edit 도구가 없다」는 그 둘도 `memory`도 선언하지 않은 역할에만 나온다
 (ADR-0076).
