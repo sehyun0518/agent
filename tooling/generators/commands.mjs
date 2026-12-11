@@ -265,3 +265,13 @@ export function stepCountLine(command) {
   if (git <= 0 || git > total) return `단계 ${total}개다.`
   return `단계 ${total - git}개다. 수동인 Git 단계 ${git}개는 순서에 들지 않는다.`
 }
+
+/** 설명을 200자 안에서 끊는다. 넘치면 마지막 문장 끝에서, 문장 끝이 없으면 낱말 사이에서 끊는다. */
+export function commandDescription(text) {
+  const folded = String(text ?? '').replace(/\s+/g, ' ').trim()
+  if (folded.length <= 200) return folded
+  const sentence = folded.slice(0, 201).lastIndexOf('. ')
+  if (sentence > 0) return folded.slice(0, sentence + 1)
+  const word = folded.slice(0, 200).lastIndexOf(' ')
+  return `${folded.slice(0, word > 0 ? word : 199)}…`
+}

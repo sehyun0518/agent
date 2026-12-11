@@ -8159,3 +8159,22 @@ test('recordSelectors: 셸이 풀 글자가 든 경로는 작은따옴표로 글
   assert.equal(recordSelectors({ profilePaths: ["it's.yaml"] }), ` --profile 'it'\\''s.yaml'`)
   assert.equal(recordSelectors({ profilePaths: ['p.yaml'] }), ' --profile p.yaml')
 })
+
+test('commandDescription: 200자를 넘으면 문장 끝에서 끊고, 문장 끝이 없으면 낱말 사이에서 끊는다', async () => {
+  const { commandDescription } = await import('../generators/commands.mjs')
+  const { readFileSync } = await import('node:fs')
+  assert.equal(commandDescription('짧다.\n  두 줄.'), '짧다. 두 줄.')
+  const long = `${'가'.repeat(120)}다. ${'나'.repeat(60)}다. ${'다 '.repeat(40)}`
+  assert.equal(commandDescription(long), `${'가'.repeat(120)}다. ${'나'.repeat(60)}다.`)
+  const noSentence = '낱말 '.repeat(80)
+  const cut = commandDescription(noSentence)
+  assert.ok(cut.length <= 200 && cut.endsWith('낱말…'), cut)
+  const edge = `${'가'.repeat(198)}다. 뒤`
+  assert.equal(commandDescription(edge), `${'가'.repeat(198)}다.`)
+  assert.equal(commandDescription(`${'가'.repeat(199)} ${'나'.repeat(20)}`), `${'가'.repeat(199)}…`)
+  for (const file of ['change-light', 'change', 'work']) {
+    const text = readFileSync(new URL(`../../.claude/commands/${file}.md`, import.meta.url), 'utf8')
+    const d = /^description: (.*)$/m.exec(text)[1].replace(/^"|"$/g, '')
+    assert.match(d, /[.다)…]$/, `${file}: ${d.slice(-20)}`)
+  }
+})
