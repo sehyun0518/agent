@@ -444,7 +444,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   const approval = approvalOf(passThrough, evidence)
   const approvalNotice = approvalNoticeOf({ capability: step.capability, declaredKinds, evidence })
   const deviationNotice = deviationNoticeOf({
-    order: steps.map((s) => s?.id),
+    order: fileOrderWithInsertions(workflow, profiles),
     stepId: step.id,
     capability: step.capability,
     evidence,
@@ -525,6 +525,12 @@ function insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evi
   const sharesEntry = inserted.mode !== 'after'
   const expects = sharesEntry ? (anchor.expect ?? []) : []
   const expectAnyOf = sharesEntry ? (anchor.expectAnyOf ?? []) : []
+  const deviationNotice = deviationNoticeOf({
+    order: fileOrderWithInsertions(workflow, profiles),
+    stepId: inserted.id,
+    capability: inserted.capability ?? null,
+    evidence,
+  })
   return {
     workflow: workflow.id,
     step: inserted.id,
@@ -556,12 +562,26 @@ function insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evi
     produces: inserted.produces,
     skippable: false,
     insertions: [],
+    ...(deviationNotice ? { deviationNotice: { ...deviationNotice, recordStep: inserted.id } } : {}),
   }
 }
 
 /** 워크플로에 있는 단계 id. */
 export function stepIds(workflow) {
   return (workflow?.steps ?? []).map((s) => s?.id).filter(Boolean)
+}
+
+/** 워크플로 파일의 순서에 팩이 끼운 단계를 제자리에 넣은 단계 id의 목록. Git 단계도 든다. */
+export function fileOrderWithInsertions(workflow, profiles) {
+  const order = []
+  for (const step of workflow?.steps ?? []) {
+    if (!step?.id) continue
+    const inserted = insertionsFor(workflow?.id, step, profiles).filter((i) => i?.id)
+    order.push(...inserted.filter((i) => i.mode === 'before').map((i) => i.id))
+    order.push(step.id)
+    order.push(...inserted.filter((i) => i.mode !== 'before').map((i) => i.id))
+  }
+  return order
 }
 
 /** 이 흐름에서 레코드가 가리킬 수 있는 단계 — 워크플로의 단계와 팩이 끼운 단계 (ADR-0052). */

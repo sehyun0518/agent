@@ -1369,3 +1369,21 @@ test('I53: 선언하지 않은 kind는 거절이 아니고 알림만 내며 끼�
     assert.doesNotMatch(r.stderr, /frontend:a11y\.audited/)
   } finally { rmSync(packed, { recursive: true, force: true }) }
 })
+
+test('I54: 팩이 끼운 단계의 계약 이탈 기록은 그 단계와 뒤 단계의 안내에만 나온다', () => {
+  const dir = evidenceRepo({
+    records: [{ kind: 'contract-deviation', status: 'recorded', step: 'accessibility', summary: '끼운 단계의 이탈' }],
+  })
+  try {
+    writeFileSync(profileOf(dir), 'id: demo\nkind: repository\npacks: [ui]\n')
+    const shows = (stepId) => {
+      const r = stepAt(dir, root, 'change', stepId)
+      assert.equal(r.status, 0, r.stderr)
+      return r.stdout.includes('계약 이탈 기록  (1건)') && r.stdout.includes('accessibility — 끼운 단계의 이탈')
+    }
+    assert.equal(shows('accessibility'), true)
+    assert.equal(shows('review'), true)
+    assert.equal(shows('logic'), false)
+    assert.equal(shows('specification'), false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
