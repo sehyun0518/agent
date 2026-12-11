@@ -339,21 +339,25 @@ export function execInvocations(command, b, layer) {
 
 /**
  * 다시 돌릴 계층이 둘 이상일 때 계층마다 적을 원본. 경로를 미리 알 수 없으면 path가 null이다.
- * @param {{step?: string, runId?: string, rerun?: Array<object>|null}} b
- * @returns {null | Array<{layer: string, path: string|null}>}
+ * @param {{step?: string, runId?: string, rerun?: Array<object>|null, existingArtifacts?: string[]}} b
+ * @returns {null | Array<{layer: string, target?: string, path: string|null}>}
  */
 export function rerunArtifacts(b) {
   if (!Array.isArray(b?.rerun)) return null
   const runs = b.rerun
-    .filter((layer) => !layer?.notApplicable)
-    .map((layer) => ({ layer: layer.layer, lines: execInvocations(layer, b, layer.layer) }))
-    .filter((run) => run.lines.length > 0)
+    .filter((layer) => layer && !layer.notApplicable)
+    .flatMap((layer) => execInvocations(layer, b, layer.layer).map((line) => ({ layer: layer.layer, line })))
   if (runs.length < 2) return null
   const knownRun = typeof b.runId === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(b.runId)
-  return runs.map(({ layer, lines }) => {
-    const name = lines.length === 1 && !lines[0].includes(' --target ') ? lines[0].match(/ --name (\S+)/)?.[1] : undefined
-    const stem = name ? artifactStem({ name }).stem : undefined
-    return { layer, path: knownRun && stem ? `.harness/runs/${b.runId}/${artifactFileName(stem, 1)}` : null }
+  // 이미 있는 이름이면 도구가 번호를 붙인다. 그 이름은 미리 알 수 없다.
+  const taken = new Set(Array.isArray(b.existingArtifacts) ? b.existingArtifacts : [])
+  return runs.map(({ layer, line }) => {
+    const target = line.match(/ --target (\S+)/)?.[1]
+    const name = line.match(/ --name (\S+)/)?.[1]
+    const named = name ? artifactStem({ name }) : null
+    const file = named?.stem ? artifactFileName(named.stem, 1) : null
+    const path = knownRun && file && !taken.has(file) ? `.harness/runs/${b.runId}/${file}` : null
+    return { layer, ...(target ? { target } : {}), path }
   })
 }
 
@@ -1005,11 +1009,11 @@ export function renderStepBriefing(b) {
     // 적는 명령을 그대로 낸다. 원본이 전부 필수면 --artifact를 선택처럼 적지 않는다.
     const kinds = b.evidence.filter((e) => e?.kind)
     const perLayer = rerunArtifacts(b)
-    const flags = perLayer ? perLayer.map((r) => `--artifact ${r.path ?? `<${r.layer} 원본 경로>`}`).join(' ') : '--artifact <경로>'
+    const flags = perLayer ? perLayer.map((r) => `--artifact ${r.path ?? `<${[r.layer, r.target].filter(Boolean).join(' ')} 원본 경로>`}`).join(' ') : '--artifact <경로>'
     const artifact = kinds.length > 0 && kinds.every((e) => e.artifactRequired) ? flags : `[${flags}]`
     out.push(bullet([`적는 법    npm run record -- ${b.workflow} ${b.step} <kind> <status> --summary "<한 줄>" ${artifact}${recordSelectorsOrSlots(b)}`]))
     if (perLayer) {
-      out.push(bullet([`${' '.repeat(9)}  --artifact는 돌린 계층마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`]))
+      out.push(bullet([`${' '.repeat(9)}  --artifact는 돌린 명령마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`]))
     }
   }
 

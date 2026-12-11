@@ -1630,8 +1630,13 @@ test('I60: 기록 명령이 여러 원본으로 적은 파일을 손대지 않�
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-const RERUN_NOTE = `${' '.repeat(13)}--artifact는 돌린 계층마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`
+const RERUN_NOTE = `${' '.repeat(13)}--artifact는 돌린 명령마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`
 const RECORD_HOW = '적는 법    npm run record -- change final-verification <kind> <status> --summary "<한 줄>" '
+
+const shQuote = (v) => (/^[\w@%+=:,./-]+$/.test(v) ? v : `'${v.replaceAll("'", `'\\''`)}'`)
+/** 안내가 찍은 줄의 인자 부분을 셸이 푸는 그대로 넘겨 돌린다. */
+const runPrinted = (cli, argText) =>
+  spawnSync('sh', ['-c', `${shQuote(process.execPath)} ${shQuote(cli)} ${argText}`], { cwd: root, encoding: 'utf8', env: CLI_ENV })
 
 function finalVerification(dir) {
   const r = spawnSync(process.execPath,
@@ -1648,8 +1653,7 @@ test('I61: 계층 명령이 둘 이상이면 안내의 적는 법이 계층마�
     const how = lines.filter((l) => l.includes('돌리는 법  '))
     assert.equal(how.length, 2, lines.join('\n'))
     const paths = how.map((l) => {
-      const args = l.slice(l.indexOf('npm run exec -- ') + 'npm run exec -- '.length).split(' ')
-      const ran = spawnSync(process.execPath, [EXEC_CLI, ...args], { cwd: root, encoding: 'utf8', env: CLI_ENV })
+      const ran = runPrinted(EXEC_CLI, l.slice(l.indexOf('npm run exec -- ') + 'npm run exec -- '.length))
       assert.equal(ran.status, 0, ran.stdout + ran.stderr)
       return execArtifact(ran.stdout)
     })
@@ -1657,14 +1661,12 @@ test('I61: 계층 명령이 둘 이상이면 안내의 적는 법이 계층마�
 
     const at = lines.findIndex((l) => l.includes('적는 법    npm run record'))
     assert.notEqual(at, -1, lines.join('\n'))
-    assert.equal(lines[at].trim(), `${RECORD_HOW}${withArtifacts(...paths).join(' ')} --profile ${execProfile(dir)} --run r1`)
+    assert.equal(lines[at].trim(), `${RECORD_HOW}${withArtifacts(...paths).join(' ')} --profile ${shQuote(execProfile(dir))} --run r1`)
     assert.equal(lines[at + 1], RERUN_NOTE)
 
-    const argv = lines[at].split('npm run record -- ')[1].split(' [--profile')[0]
-      .replace('"<한 줄>"', '<SUMMARY>').split(' ')
-      .map((a) => (a === '<SUMMARY>' ? '둘 통과' : a === '<kind>' ? 'test.final.result' : a === '<status>' ? 'passed' : a))
-    const rec = spawnSync(process.execPath, [join(root, 'tooling/briefing/record-cli.mjs'), ...argv, '--profile', execProfile(dir), '--run', 'r1'],
-      { cwd: root, encoding: 'utf8', env: CLI_ENV })
+    const typed = lines[at].split('npm run record -- ')[1]
+      .replace('"<한 줄>"', "'둘 통과'").replace('<kind>', 'test.final.result').replace('<status>', 'passed')
+    const rec = runPrinted(join(root, 'tooling/briefing/record-cli.mjs'), typed)
     assert.equal(rec.status, 0, rec.stdout + rec.stderr)
     const records = parseYaml(readFileSync(evidenceFileOf(dir), 'utf8'))
     assert.equal(records.length, 1)
@@ -1679,8 +1681,20 @@ test('I61: 계층 명령이 하나뿐이면 적는 법은 --artifact <경로> �
     const lines = finalVerification(dir)
     const how = lines.filter((l) => l.includes('적는 법    npm run record'))
     assert.equal(how.length, 1, lines.join('\n'))
-    assert.equal(how[0].trim(), `${RECORD_HOW}--artifact <경로> --profile ${execProfile(dir)} --run r1`)
+    assert.equal(how[0].trim(), `${RECORD_HOW}--artifact <경로> --profile ${shQuote(execProfile(dir))} --run r1`)
     assert.equal(lines.includes(RERUN_NOTE), false)
-    assert.equal(lines.some((l) => l.includes('돌린 계층마다')), false)
+    assert.equal(lines.some((l) => l.includes('돌린 명령마다')), false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I62: 최종 검증을 다시 돌릴 때 안내는 이미 있는 원본의 이름을 찍지 않고 자리표를 낸다', () => {
+  const dir = execFixture((d) => ({ ...execUnit(d), 'test.integration': { command: probeCommand(d, { label: 'i' }) } }))
+  try {
+    const first = finalVerification(dir).find((l) => l.includes('적는 법    npm run record'))
+    assert.ok(first.includes('--artifact .harness/runs/r1/final-verification-unit.txt'), first)
+    mkdirSync(join(dir, '.harness/runs/r1'), { recursive: true })
+    writeFileSync(join(dir, '.harness/runs/r1/final-verification-unit.txt'), 'x')
+    const again = finalVerification(dir).find((l) => l.includes('적는 법    npm run record'))
+    assert.ok(again.includes('--artifact <unit 원본 경로> --artifact .harness/runs/r1/final-verification-integration.txt'), again)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

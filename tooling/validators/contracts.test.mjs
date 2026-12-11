@@ -8811,7 +8811,7 @@ test('commandDescription: 200자를 넘으면 문장 끝에서 끊고, 문장 �
     )
   })
 
-  test('multi-artifact U13 rerunArtifacts: runId가 없거나 경로 글자를 담거나 대상별이면 그 계층의 path가 null이다', () => {
+  test('multi-artifact U13 rerunArtifacts: runId가 없거나 경로 글자를 담으면 path가 null이고, 대상별 명령은 대상마다 한 건이다', () => {
     const two = [rl('unit'), rl('e2e')]
     const nulls = [
       { layer: 'unit', path: null },
@@ -8824,19 +8824,18 @@ test('commandDescription: 200자를 넘으면 문장 끝에서 끊고, 문장 �
     const targeted = { layer: 'e2e', notApplicable: false, key: 'test.e2e', command: null, targets: [{ name: 'ios', command: 'a' }] }
     assert.deepEqual(stepMod.rerunArtifacts({ ...FINAL, rerun: [rl('unit'), targeted] }), [
       { layer: 'unit', path: RUN('unit') },
-      { layer: 'e2e', path: null },
+      { layer: 'e2e', target: 'ios', path: RUN('e2e-ios') },
     ])
     const both = rl('e2e', { targets: [{ name: 'ios', command: 'a' }, { name: 'android', command: 'b' }] })
-    assert.deepEqual(stepMod.rerunArtifacts({ ...FINAL, rerun: [rl('unit'), both] }), [
-      { layer: 'unit', path: RUN('unit') },
-      { layer: 'e2e', path: null },
+    assert.deepEqual(stepMod.rerunArtifacts({ ...FINAL, rerun: [rl('unit'), both] }).map((r) => r.path), [
+      RUN('unit'), RUN('e2e'), RUN('e2e-ios'), RUN('e2e-android'),
     ])
   })
 
   const RECORD_LINE = (artifacts, run = '--run r1') =>
     `  적는 법    npm run record -- change final-verification <kind> <status> --summary "<한 줄>" ${artifacts} [--profile <경로>] ${run}`
   const ARTIFACT_NOTE =
-    `${' '.repeat(13)}--artifact는 돌린 계층마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`
+    `${' '.repeat(13)}--artifact는 돌린 명령마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`
   const REQUIRED = { kind: 'test.final.result', required: true, artifactRequired: true }
   const OPTIONAL = { kind: 'test.final.note', required: false }
 
@@ -8873,7 +8872,7 @@ test('commandDescription: 200자를 넘으면 문장 끝에서 끊고, 문장 �
   test('multi-artifact U14 renderStepBriefing: 계층이 하나이거나 rerun이 없으면 적는 법 줄이 그대로이고 더한 줄이 없다', () => {
     const one = finalBrief({ commands: { 'test.unit': { command: 'u' } } })
     assert.equal(one[recordLineAt(one)], RECORD_LINE('--artifact <경로>'))
-    assert.equal(one.some((l) => l.includes('돌린 계층마다')), false)
+    assert.equal(one.some((l) => l.includes('돌린 명령마다')), false)
 
     const oneLeft = finalBrief({
       commands: THREE,
@@ -8883,11 +8882,11 @@ test('commandDescription: 200자를 넘으면 문장 끝에서 끊고, 문장 �
       ],
     })
     assert.equal(oneLeft[recordLineAt(oneLeft)], RECORD_LINE('--artifact <경로>'))
-    assert.equal(oneLeft.some((l) => l.includes('돌린 계층마다')), false)
+    assert.equal(oneLeft.some((l) => l.includes('돌린 명령마다')), false)
 
     const plain = finalBrief({ commands: THREE, stepId: 'plain-step' })
     assert.equal(plain[recordLineAt(plain)], RECORD_LINE('--artifact <경로>').replace('final-verification', 'plain-step'))
-    assert.equal(plain.some((l) => l.includes('돌린 계층마다')), false)
+    assert.equal(plain.some((l) => l.includes('돌린 명령마다')), false)
   })
 
   test('multi-artifact U14 renderStepBriefing: 둘 이상이면 계층마다 --artifact를 찍고 한 줄을 더한다', () => {
@@ -8980,7 +8979,7 @@ test('commandDescription: 200자를 넘으면 문장 끝에서 끊고, 문장 �
     const runner = doc('../../capabilities/test-execution/agents/test-runner.md')
     const impl = doc('../../capabilities/implementation/agents/implementation.md')
     for (const sentence of [
-      '원본은 계층마다 따로 나옵니다. 증거 한 건에 계층별 원본을 모두 적습니다 — 기록 명령의 `--artifact`를 계층마다 한 번씩 줍니다.',
+      '원본은 돌린 명령마다 따로 나옵니다(계층마다, 대상별 명령이면 대상마다). 증거 한 건에 그 원본을 모두 적습니다 — 기록 명령의 `--artifact`를 돌린 명령마다 한 번씩 줍니다.',
       '원본들을 가리키는 색인 파일을 따로 만들지 않습니다.',
       '증거 레코드의 `summary`에는 통과 · 실패 건수를 반드시 담습니다.',
       '건수는 원본 파일에 남은 러너의 요약에서 읽고, 읽지 못했으면 읽지 못했다고 적습니다.',
@@ -8998,3 +8997,18 @@ test('commandDescription: 200자를 넘으면 문장 끝에서 끊고, 문장 �
     assert.match(String(record?.script), /\[--artifact <경로>\]\.\.\./)
   })
 }
+
+test('rerunArtifacts: 대상별 명령은 대상마다 한 건이고, 한 계층이어도 돌릴 명령이 둘이면 낸다', async () => {
+  const { rerunArtifacts } = await import('../briefing/step.mjs')
+  const targets = { layer: 'e2e', key: 'test.e2e', command: null, targets: [{ name: 'ios', command: 'a' }, { name: 'android', command: 'b' }] }
+  assert.deepEqual(rerunArtifacts({ step: 'final-verification', runId: 'r1', rerun: [targets] }), [
+    { layer: 'e2e', target: 'ios', path: '.harness/runs/r1/final-verification-e2e-ios.txt' },
+    { layer: 'e2e', target: 'android', path: '.harness/runs/r1/final-verification-e2e-android.txt' },
+  ])
+  const unit = { layer: 'unit', key: 'test.unit', command: 'u' }
+  assert.equal(rerunArtifacts({ step: 'final-verification', runId: 'r1', rerun: [unit] }), null)
+  assert.deepEqual(
+    rerunArtifacts({ step: 'final-verification', runId: 'r1', rerun: [unit, targets], existingArtifacts: ['final-verification-unit.txt'] }).map((r) => r.path),
+    [null, '.harness/runs/r1/final-verification-e2e-ios.txt', '.harness/runs/r1/final-verification-e2e-android.txt'],
+  )
+})

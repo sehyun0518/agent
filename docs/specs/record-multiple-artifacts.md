@@ -274,14 +274,14 @@ export function rerunArtifacts(b)
 - 그 줄 바로 다음에 한 줄을 더한다(글자 고정, 앞은 `bullet`의 두 칸 뒤 공백 열한 칸).
 
 ```text
-             --artifact는 돌린 계층마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다
+             --artifact는 돌린 명령마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다
 ```
 
 이 저장소의 프로파일로 낸 `change`의 `final-verification` 안내(`--run r1`).
 
 ```text
   적는 법    npm run record -- change final-verification <kind> <status> --summary "<한 줄>" --artifact .harness/runs/r1/final-verification-unit.txt --artifact .harness/runs/r1/final-verification-integration.txt --artifact .harness/runs/r1/final-verification-e2e.txt [--profile <경로>] [--run <runId>]
-             --artifact는 돌린 계층마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다
+             --artifact는 돌린 명령마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다
 ```
 
 실행을 고르지 못한 안내(`runId` 없음)는 `--artifact <unit 원본 경로> --artifact <integration 원본 경로> …`다.
@@ -600,3 +600,6 @@ I55의 글자.
 - 「남길 증거」의 적는 법 줄 끝이 자리표(`[--profile <경로>] [--run <runId>]`) 대신 안내가 고른
   `--profile` · `--run`을 담는다. 고르지 않은 쪽만 자리표로 남는다. 위 본문의 줄 글자는 이 줄로
   읽는다.
+- 적는 법의 `--artifact`는 계층이 아니라 돌릴 명령마다 하나다 — 대상별 명령은 대상마다 찍는다.
+  실행 폴더에 그 이름의 파일이 이미 있으면 경로 대신 자리표를 낸다. 더한 한 줄은 「돌린
+  명령마다」로 말한다.
