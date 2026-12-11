@@ -8160,6 +8160,433 @@ test('recordSelectors: 셸이 풀 글자가 든 경로는 작은따옴표로 글
   assert.equal(recordSelectors({ profilePaths: ['p.yaml'] }), ' --profile p.yaml')
 })
 
+// ---------------------------------------------------------------- 계약 이탈 묶음 · 거절 아래의 증거 목록 · 역할 문서 문장
+{
+  const { deviationNoticeOf, renderDeviationNotice, renderApprovalNotice } = await import('../briefing/step.mjs')
+  const { declaredOnRefusal } = await import('../briefing/record.mjs')
+  const { loadCapabilities } = await import('../briefing/load.mjs')
+  const { readFileSync, readdirSync } = await import('node:fs')
+
+  const rec = (kind, status, step = 'specification') => ({ kind, status, step })
+  const deviation = (step, summary, artifact) => ({ kind: 'contract-deviation', status: 'recorded', step, summary, artifact })
+  const naRecord = (layer, step = 'contract') => rec(`test.${layer}.applicability`, 'not-applicable', step)
+  const granted = (step) => rec('approval-record', 'granted', step)
+
+  const ORDER = ['contract', 'build', 'tests', 'review', 'ship']
+  const BUILD = deviation('build', '반환 모양을 배열로 택함', '.harness/runs/r1/deviation.md')
+  const BUILD_VISIBLE = { step: 'build', summary: '반환 모양을 배열로 택함', artifact: '.harness/runs/r1/deviation.md' }
+  const notice = (stepId, evidence, capability = 'plain', order = ORDER) => deviationNoticeOf({ order, stepId, capability, evidence })
+
+  const RULE = '  기록만으로는 진행할 수 없다 — 사람의 승인(approval-record = granted)을 받거나 계약 고정 단계로 되돌린다 (ADR-0014)'
+  const GRANTED_LINE = '  ✓ 사람의 승인 기록이 있다 (approval-record = granted)'
+  const MISSING_LINE = '  ⚠ 사람의 승인 기록이 없다 — 계약 이탈은 approval-record = granted가 있어야 진행한다'
+  const HOWTO = (workflow, step, selectors = '') => `    적는 법  npm run record -- ${workflow} ${step} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${selectors}`
+  const JUDGE_LINE = '  판정 단계다 — 이 묶음을 판정 역할에게 그대로 넘긴다'
+  const TITLE = (n) => `계약 이탈 기록  (${n}건)`
+  const ITEM = 'build — 반환 모양을 배열로 택함  (원본 .harness/runs/r1/deviation.md)'
+  const view = (overrides) => ({ records: [BUILD_VISIBLE], approval: 'missing', judge: false, recordStep: 'contract', ...overrides })
+
+  test('deviationNoticeOf: 기록이 적힌 단계의 안내는 그 기록 하나와 승인 없음 · 판정 아님을 낸다', () => {
+    assert.deepEqual(notice('build', [BUILD]), { records: [BUILD_VISIBLE], approval: 'missing', judge: false })
+  })
+
+  test('deviationNoticeOf: 기록이 적힌 단계의 뒤 단계도 같은 기록을 낸다', () => {
+    const expected = { records: [BUILD_VISIBLE], approval: 'missing', judge: false }
+    for (const stepId of ['tests', 'ship']) assert.deepEqual(notice(stepId, [BUILD]), expected, stepId)
+  })
+
+  test('deviationNoticeOf: 기록이 적힌 단계보다 앞 단계의 안내는 null이다', () => {
+    assert.equal(notice('contract', [BUILD]), null)
+  })
+
+  test('deviationNoticeOf: capability가 review일 때만 judge가 참이다', () => {
+    assert.deepEqual(notice('review', [BUILD], 'review'), { records: [BUILD_VISIBLE], approval: 'missing', judge: true })
+    assert.deepEqual(notice('review', [BUILD], 'plain'), { records: [BUILD_VISIBLE], approval: 'missing', judge: false })
+    assert.deepEqual(notice('review', [BUILD], undefined), { records: [BUILD_VISIBLE], approval: 'missing', judge: false })
+    assert.deepEqual(deviationNoticeOf({ order: ORDER, stepId: 'review', evidence: [BUILD] }), { records: [BUILD_VISIBLE], approval: 'missing', judge: false })
+  })
+
+  test('deviationNoticeOf: 단계마다 보이는 기록만 적힌 순서로 내고 같은 단계에 두 번 적힌 기록도 둘 다 낸다', () => {
+    const tests = deviation('tests', '시험 준비를 바꿈', '.harness/runs/r1/tests.md')
+    const testsVisible = { step: 'tests', summary: '시험 준비를 바꿈', artifact: '.harness/runs/r1/tests.md' }
+    assert.deepEqual(notice('build', [BUILD, tests]), { records: [BUILD_VISIBLE], approval: 'missing', judge: false })
+    assert.deepEqual(notice('tests', [BUILD, tests]), { records: [BUILD_VISIBLE, testsVisible], approval: 'missing', judge: false })
+    assert.deepEqual(notice('tests', [tests, BUILD]), { records: [testsVisible, BUILD_VISIBLE], approval: 'missing', judge: false })
+    const again = deviation('build', '다시 적음', '.harness/runs/r1/again.md')
+    assert.deepEqual(
+      notice('ship', [BUILD, again]),
+      { records: [BUILD_VISIBLE, { step: 'build', summary: '다시 적음', artifact: '.harness/runs/r1/again.md' }], approval: 'missing', judge: false },
+    )
+  })
+
+  test('deviationNoticeOf: step이 없거나 order에 없는 단계의 기록은 어느 단계에서도 보인다', () => {
+    const noStep = { kind: 'contract-deviation', status: 'recorded', summary: 's1', artifact: 'a1.md' }
+    const ghost = deviation('ghost', 's2', 'a2.md')
+    const numeric = deviation(5, 's3', 'a3.md')
+    const empty = deviation('', 's4', 'a4.md')
+    for (const stepId of ORDER) {
+      assert.deepEqual(
+        notice(stepId, [noStep, ghost, numeric, empty]),
+        {
+          records: [
+            { step: null, summary: 's1', artifact: 'a1.md' },
+            { step: 'ghost', summary: 's2', artifact: 'a2.md' },
+            { step: null, summary: 's3', artifact: 'a3.md' },
+            { step: null, summary: 's4', artifact: 'a4.md' },
+          ],
+          approval: 'missing',
+          judge: false,
+        },
+        stepId,
+      )
+    }
+  })
+
+  test('deviationNoticeOf: summary는 첫 줄을 다듬고 빈 값 · 문자열 아님은 null이며 artifact는 다듬거나 null이다', () => {
+    const only = (patch) => notice('build', [{ ...BUILD, ...patch }])
+    const shape = (summary, artifact) => ({ records: [{ step: 'build', summary, artifact }], approval: 'missing', judge: false })
+    assert.deepEqual(only({ summary: '  첫 줄  \n둘째 줄\n셋째 줄' }), shape('첫 줄', '.harness/runs/r1/deviation.md'))
+    assert.deepEqual(only({ summary: '' }), shape(null, '.harness/runs/r1/deviation.md'))
+    assert.deepEqual(only({ summary: '   ' }), shape(null, '.harness/runs/r1/deviation.md'))
+    assert.deepEqual(only({ summary: 7 }), shape(null, '.harness/runs/r1/deviation.md'))
+    assert.deepEqual(only({ summary: undefined }), shape(null, '.harness/runs/r1/deviation.md'))
+    assert.deepEqual(only({ artifact: undefined }), shape('반환 모양을 배열로 택함', null))
+    assert.deepEqual(only({ artifact: '   ' }), shape('반환 모양을 배열로 택함', null))
+    assert.deepEqual(only({ artifact: '  x.md  ' }), shape('반환 모양을 배열로 택함', 'x.md'))
+  })
+
+  test('deviationNoticeOf: 승인은 증거 전체의 마지막 approval-record가 granted일 때만 있고 그 단계는 보지 않는다', () => {
+    const cases = [
+      [[BUILD], 'missing'],
+      [[BUILD, granted('contract')], 'granted'],
+      [[BUILD, granted('git')], 'granted'],
+      [[granted('contract'), BUILD], 'granted'],
+      [[BUILD, granted('contract'), rec('approval-record', 'refused')], 'missing'],
+      [[BUILD, rec('approval-record', 'refused'), granted('contract')], 'granted'],
+    ]
+    for (const [evidence, approval] of cases) {
+      assert.deepEqual(notice('build', evidence), { records: [BUILD_VISIBLE], approval, judge: false })
+    }
+  })
+
+  test('deviationNoticeOf: 증거를 대조하지 않았거나 이탈 기록이 없으면 null이다', () => {
+    assert.equal(notice('build', null), null)
+    assert.equal(notice('build', undefined), null)
+    assert.equal(notice('build', 'contract-deviation'), null)
+    assert.equal(notice('build', []), null)
+    assert.equal(notice('build', [rec('changed-files', 'recorded', 'build')]), null)
+    assert.equal(notice('build', [rec('contract-diff', 'recorded', 'build'), granted('build')]), null)
+  })
+
+  test('deviationNoticeOf: order가 배열이 아니거나 stepId가 order에 없으면 null이고 인자가 없어도 던지지 않는다', () => {
+    assert.equal(deviationNoticeOf({ order: null, stepId: 'build', evidence: [BUILD] }), null)
+    assert.equal(deviationNoticeOf({ order: 'build', stepId: 'build', evidence: [BUILD] }), null)
+    assert.equal(deviationNoticeOf({ stepId: 'build', evidence: [BUILD] }), null)
+    assert.equal(notice('elsewhere', [BUILD]), null)
+    assert.equal(deviationNoticeOf({ order: ORDER, evidence: [BUILD] }), null)
+    assert.equal(deviationNoticeOf({}), null)
+    assert.equal(deviationNoticeOf(), null)
+  })
+
+  test('deviationNoticeOf: status가 recorded가 아니거나 다른 흐름 · 생산자의 기록도 센다', () => {
+    const violated = { ...BUILD, status: 'violated' }
+    const other = { ...BUILD, workflow: 'other-flow', producedBy: 'someone' }
+    assert.deepEqual(notice('tests', [violated, other]), { records: [BUILD_VISIBLE, BUILD_VISIBLE], approval: 'missing', judge: false })
+  })
+
+  test('renderDeviationNotice: 승인이 없으면 빈 줄 · 제목 · 기록 · 규칙 · 경고 · 적는 법 여섯 줄이다', () => {
+    assert.deepEqual(
+      renderDeviationNotice(view(), 'flow-x'),
+      ['', TITLE(1), `  ${ITEM}`, RULE, MISSING_LINE, HOWTO('flow-x', 'contract')],
+    )
+  })
+
+  test('renderDeviationNotice: 승인이 있으면 적는 법 없이 다섯 줄이다', () => {
+    assert.deepEqual(
+      renderDeviationNotice(view({ approval: 'granted' }), 'flow-x'),
+      ['', TITLE(1), `  ${ITEM}`, RULE, GRANTED_LINE],
+    )
+  })
+
+  test('renderDeviationNotice: 판정 단계면 승인이 있든 없든 맨 끝에 판정 줄이 하나 더 있다', () => {
+    assert.deepEqual(
+      renderDeviationNotice(view({ judge: true }), 'flow-x'),
+      ['', TITLE(1), `  ${ITEM}`, RULE, MISSING_LINE, HOWTO('flow-x', 'contract'), JUDGE_LINE],
+    )
+    assert.deepEqual(
+      renderDeviationNotice(view({ judge: true, approval: 'granted' }), 'flow-x'),
+      ['', TITLE(1), `  ${ITEM}`, RULE, GRANTED_LINE, JUDGE_LINE],
+    )
+  })
+
+  test('renderDeviationNotice: 기록이 둘이면 제목이 2건이고 값이 없는 칸은 대신 글자로 채운다', () => {
+    const lines = renderDeviationNotice(
+      view({
+        records: [
+          { step: 'logic', summary: '계약 C2의 반환 모양이 모순이라 배열을 택함', artifact: '.harness/runs/r1/deviation-logic.md' },
+          { step: null, summary: null, artifact: null },
+        ],
+        judge: true,
+        recordStep: 'specification',
+      }),
+      'change',
+      ' --run r1',
+    )
+    assert.deepEqual(lines, [
+      '',
+      TITLE(2),
+      '  logic — 계약 C2의 반환 모양이 모순이라 배열을 택함  (원본 .harness/runs/r1/deviation-logic.md)',
+      '  ? — 요약 없음  (원본 경로 없음)',
+      RULE,
+      MISSING_LINE,
+      HOWTO('change', 'specification', ' --run r1'),
+      JUDGE_LINE,
+    ])
+  })
+
+  test('renderDeviationNotice: selectors는 적는 법 줄 끝에 붙고 승인 묶음의 적는 법 줄과 글자가 같다', () => {
+    const selectors = ' --profile p.yaml --run r1'
+    const rendered = renderDeviationNotice(view(), 'flow-x', selectors)
+    assert.equal(rendered.at(-1), HOWTO('flow-x', 'contract', selectors))
+    const approvalLines = renderApprovalNotice({ layers: ['e2e'], approval: 'missing', recordStep: 'contract' }, 'flow-x', selectors)
+    assert.equal(rendered.at(-1), approvalLines.at(-1))
+  })
+
+  test('renderDeviationNotice: 묶음이 없으면 빈 배열이다', () => {
+    assert.deepEqual(renderDeviationNotice(null, 'change'), [])
+    assert.deepEqual(renderDeviationNotice(undefined, 'change'), [])
+    assert.deepEqual(renderDeviationNotice(), [])
+  })
+
+  const flowOf = (id, steps) => ({ id, steps })
+  const layerStep = (id, variant, evidenceKind, from) => ({
+    id,
+    capability: 'test-design',
+    variant,
+    expectAnyOf: [{ conditions: [{ evidence: evidenceKind, status: 'not-applicable', from }] }],
+  })
+  const specCapability = {
+    evidence: ['ui', 'integration', 'e2e'].map((layer) => ({ kind: `test.${layer}.applicability`, required: true, artifactRequired: true })),
+  }
+  const caps = new Map([
+    ['spec', specCapability],
+    ['review', { evidence: [{ kind: 'review-verdict', required: true, artifactRequired: true }] }],
+    ['plain', { evidence: [] }],
+  ])
+  const devFlow = flowOf('flow-x', [
+    { id: 'contract', capability: 'spec' },
+    { id: 'build', capability: 'plain' },
+    { id: 'tests', capability: 'plain' },
+    { id: 'review', capability: 'review' },
+    { id: 'ship', capability: 'plain' },
+  ])
+  const layerFlow = flowOf('flow-x', [
+    { id: 'contract', capability: 'spec' },
+    layerStep('e2e-design', 'e2e', 'test.e2e.applicability', 'contract'),
+    { id: 'review', capability: 'review' },
+    { id: 'docs', capability: 'plain' },
+  ])
+  const brief = (workflow, stepId, evidence, capabilities = caps) => buildStepBriefing({ workflow, stepId, capabilities, evidence })
+  const show = (...args) => renderStepBriefing(brief(...args))
+  const realFlows = readdirSync(new URL('../../workflows/', import.meta.url))
+    .filter((name) => name.endsWith('.yaml'))
+    .map((name) => parseYaml(readFileSync(new URL(`../../workflows/${name}`, import.meta.url), 'utf8')))
+  const realFlow = (id) => realFlows.find((wf) => wf.id === id)
+  const realCapabilities = loadCapabilities()
+
+  test('buildStepBriefing: 이탈 기록이 적힌 단계와 뒤 단계의 브리핑이 묶음을 싣고 판정 단계만 judge가 참이다', () => {
+    for (const id of ['build', 'tests', 'review', 'ship']) {
+      assert.deepEqual(
+        brief(devFlow, id, [BUILD]).deviationNotice,
+        { records: [BUILD_VISIBLE], approval: 'missing', judge: id === 'review', recordStep: 'contract' },
+        id,
+      )
+    }
+  })
+
+  test('buildStepBriefing: 앞 단계 · 증거 없음 · 이탈 기록 없는 증거의 브리핑에는 deviationNotice 키가 없다', () => {
+    assert.equal('deviationNotice' in brief(devFlow, 'contract', [BUILD]), false)
+    for (const id of ORDER) {
+      assert.equal('deviationNotice' in brief(devFlow, id), false, `증거 없음 ${id}`)
+      assert.equal('deviationNotice' in brief(devFlow, id, [rec('changed-files', 'recorded', 'build')]), false, `이탈 기록 없음 ${id}`)
+    }
+  })
+
+  test('renderStepBriefing: 앞 단계의 출력은 이탈 기록을 뺀 증거의 출력과 바이트로 같다', () => {
+    const withRecord = show(devFlow, 'contract', [BUILD])
+    assert.equal(typeof withRecord, 'string')
+    assert.equal(withRecord, show(devFlow, 'contract', []))
+    assert.doesNotMatch(withRecord, /계약 이탈/)
+  })
+
+  test('renderStepBriefing: 묶음 줄을 한 번 지우면 deviationNotice 키를 뺀 출력과 같다', () => {
+    const briefing = brief(devFlow, 'build', [BUILD])
+    assert.deepEqual(briefing.deviationNotice, view())
+    const text = renderStepBriefing(briefing)
+    const block = renderDeviationNotice(briefing.deviationNotice, briefing.workflow, '').join('\n')
+    assert.ok(text.includes(block), '묶음이 출력에 있다')
+    const { deviationNotice, ...without } = briefing
+    assert.equal(text.replace(`\n${block}`, ''), renderStepBriefing(without))
+  })
+
+  test('renderStepBriefing: 해당 없음 판정의 승인 묶음과 별개 블록으로 나오고 적는 법 줄이 같다', () => {
+    const evidence = [naRecord('integration'), naRecord('e2e'), deviation('contract', '바꿈', 'x.md')]
+    const approvalTitle = '해당 없음 판정의 승인  (integration · e2e 계층)'
+    const lines = show(layerFlow, 'review', evidence).split('\n')
+    const titleAt = lines.findIndex((line) => line.startsWith('계약 이탈 기록  ('))
+    assert.ok(titleAt >= 0, '이탈 묶음이 있다')
+    assert.equal(lines.filter((line) => line.startsWith('계약 이탈 기록  (')).length, 1)
+    assert.equal(lines.filter((line) => line === approvalTitle).length, 1)
+    assert.ok(titleAt > lines.indexOf(approvalTitle), '승인 묶음이 먼저')
+    assert.equal(lines[titleAt - 1], '')
+    const howto = lines.filter((line) => line.startsWith('    적는 법  npm run record -- flow-x contract approval-record granted'))
+    assert.equal(howto.length, 2)
+    assert.equal(howto[0], howto[1])
+    const approved = show(layerFlow, 'review', [...evidence, granted('contract')]).split('\n')
+    assert.equal(approved.filter((line) => line === GRANTED_LINE).length, 2)
+    assert.equal(approved.some((line) => line.includes('사람의 승인 기록이 없다')), false)
+  })
+
+  test('renderStepBriefing: 넘어간다 묶음이 나오는 단계에서는 이탈 묶음이 넘어간다 줄보다 앞에 있다', () => {
+    const evidence = [naRecord('e2e'), deviation('contract', '바꿈', 'x.md')]
+    const lines = show(layerFlow, 'e2e-design', evidence).split('\n')
+    const passAt = lines.indexOf('넘어간다 — 이 단계는 하지 않는다')
+    assert.ok(passAt >= 0, '넘어간다 묶음이 있다')
+    const titleAt = lines.indexOf(TITLE(1))
+    assert.ok(titleAt >= 0, '이탈 묶음이 있다')
+    assert.ok(titleAt < passAt)
+  })
+
+  test('renderStepBriefing: 이 흐름으로는 끝까지 갈 수 없다는 경고와 함께여도 이탈 묶음이 나온다', () => {
+    const blocked = flowOf('flow-x', [
+      { id: 'contract', capability: 'spec' },
+      { id: 'late', capability: 'plain', expect: [{ evidence: 'test.e2e.applicability', status: 'applicable', from: 'contract' }] },
+    ])
+    const text = show(blocked, 'contract', [naRecord('e2e'), deviation('contract', '바꿈', 'x.md')])
+    assert.match(text, /이 흐름으로는 끝까지 갈 수 없다/)
+    assert.ok(text.split('\n').includes(TITLE(1)))
+  })
+
+  test('buildStepBriefing: 판정을 남기는 단계가 없는 흐름에서는 recordStep이 안내를 낸 단계 자신이다', () => {
+    const plainFlow = flowOf('flow-y', [
+      { id: 'first', capability: 'plain' },
+      { id: 'second', capability: 'plain' },
+      { id: 'review', capability: 'review' },
+    ])
+    const evidence = [deviation('first', 's', 'a.md')]
+    for (const id of ['first', 'second', 'review']) {
+      assert.deepEqual(
+        brief(plainFlow, id, evidence).deviationNotice,
+        { records: [{ step: 'first', summary: 's', artifact: 'a.md' }], approval: 'missing', judge: id === 'review', recordStep: id },
+        id,
+      )
+    }
+  })
+
+  test('buildStepBriefing: 실제 change 흐름에서 logic의 기록은 logic 이후 단계에만 실리고 recordStep은 specification이다', () => {
+    const change = realFlow('change')
+    const evidence = [deviation('logic', '반환 모양을 배열로 택함', '.harness/runs/r1/deviation-logic.md')]
+    for (const id of ['logic', 'unit-green', 'review', 'commit']) {
+      const briefing = brief(change, id, evidence, realCapabilities)
+      assert.equal(briefing?.deviationNotice?.recordStep, 'specification', id)
+      assert.equal(briefing.deviationNotice.records.length, 1, id)
+    }
+    for (const id of ['requirements', 'specification', 'logic-scaffold', 'unit-design', 'unit-red']) {
+      assert.equal('deviationNotice' in brief(change, id, evidence, realCapabilities), false, id)
+    }
+  })
+
+  const VOCABULARY = JSON.parse(readFileSync(new URL('../../packages/manifest-contracts/vocabulary.json', import.meta.url), 'utf8')).evidence
+  const KIND_HEADER = (stepId) => `${stepId} 단계가 남기는 증거  (kind = status 후보)`
+  const UNKNOWN = { problem: 'unknown-kind' }
+  const NOT_ALLOWED = { problem: 'status-not-allowed' }
+  const refuse = (problems, declared, evidenceVocabulary = VOCABULARY, stepId = 'specification') =>
+    declaredOnRefusal({ problems, stepId, declared, evidenceVocabulary })
+
+  test('declaredOnRefusal: 어휘에 없는 kind 거절이면 빈 줄 · 제목 · 선언 순서의 줄을 낸다', () => {
+    assert.deepEqual(
+      refuse([UNKNOWN], [{ kind: 'changed-files' }, { kind: 'contract-diff' }, { kind: 'documentation-impact' }]),
+      ['', KIND_HEADER('specification'), '  changed-files = recorded', '  contract-diff = recorded · violated', '  documentation-impact = required · not-applicable'],
+    )
+  })
+
+  test('declaredOnRefusal: status 거절도 다른 문제와 섞여도 낸다', () => {
+    const expected = ['', KIND_HEADER('specification'), '  contract-diff = recorded · violated']
+    assert.deepEqual(refuse([NOT_ALLOWED], [{ kind: 'contract-diff' }]), expected)
+    assert.deepEqual(refuse([{ problem: 'artifact-required' }, NOT_ALLOWED], [{ kind: 'contract-diff' }]), expected)
+  })
+
+  test('declaredOnRefusal: kind · status가 틀린 거절이 아니면 빈 배열이다', () => {
+    const declared = [{ kind: 'contract-diff' }]
+    assert.deepEqual(refuse([{ problem: 'artifact-required' }], declared), [])
+    assert.deepEqual(refuse([{ problem: 'missing-kind' }], declared), [])
+    assert.deepEqual(refuse([{ problem: 'unknown-step' }], declared), [])
+    assert.deepEqual(refuse([], declared), [])
+    assert.deepEqual(refuse(null, declared), [])
+  })
+
+  test('declaredOnRefusal: approval-record 줄 끝에 사람이 준다는 꼬리가 붙는다', () => {
+    assert.deepEqual(
+      refuse([UNKNOWN], [{ kind: 'approval-record' }]),
+      ['', KIND_HEADER('specification'), '  approval-record = granted · refused  (사람이 준다 — 역할이 만들지 않는다)'],
+    )
+  })
+
+  test('declaredOnRefusal: 어휘가 status를 정하지 않는 kind는 그렇게 말한다', () => {
+    const NONE = '(어휘가 status를 정하지 않는다)'
+    assert.deepEqual(
+      refuse([UNKNOWN], [{ kind: 'a11y:audit' }, { kind: 'empty-kind' }, { kind: 'changed-files' }], { ...VOCABULARY, 'empty-kind': { statuses: [] } }),
+      ['', KIND_HEADER('specification'), `  a11y:audit = ${NONE}`, `  empty-kind = ${NONE}`, '  changed-files = recorded'],
+    )
+    assert.deepEqual(refuse([UNKNOWN], [{ kind: 'changed-files' }], null), ['', KIND_HEADER('specification'), `  changed-files = ${NONE}`])
+  })
+
+  test('declaredOnRefusal: 같은 kind는 한 줄이고 kind가 없는 항목은 건너뛴다', () => {
+    assert.deepEqual(
+      refuse([UNKNOWN], [{ kind: 'contract-diff' }, null, {}, { kind: '' }, { kind: 7 }, { kind: 'contract-diff' }]),
+      ['', KIND_HEADER('specification'), '  contract-diff = recorded · violated'],
+    )
+    assert.deepEqual(refuse([UNKNOWN], [null, {}]), [])
+  })
+
+  test('declaredOnRefusal: 선언이 없거나 인자가 없으면 빈 배열이고 던지지 않는다', () => {
+    assert.deepEqual(refuse([UNKNOWN], []), [])
+    assert.deepEqual(refuse([UNKNOWN], null), [])
+    assert.deepEqual(refuse([UNKNOWN], undefined), [])
+    assert.deepEqual(declaredOnRefusal({}), [])
+    assert.deepEqual(declaredOnRefusal(), [])
+  })
+
+  test('declaredOnRefusal: 실제 어휘와 실제 specification 선언으로 낸 줄은 계약의 보기와 같다', () => {
+    const specification = realCapabilities.get('specification')
+    assert.ok(Array.isArray(specification?.evidence), 'specification 선언이 있다')
+    assert.deepEqual(
+      declaredOnRefusal({ problems: [UNKNOWN], stepId: 'specification', declared: specification.evidence, evidenceVocabulary: VOCABULARY }),
+      [
+        '',
+        KIND_HEADER('specification'),
+        '  changed-files = recorded',
+        '  contract-diff = recorded · violated',
+        '  documentation-impact = required · not-applicable',
+        '  test.ui.applicability = applicable · not-applicable',
+        '  test.integration.applicability = applicable · not-applicable',
+        '  test.e2e.applicability = applicable · not-applicable',
+        '  approval-record = granted · refused  (사람이 준다 — 역할이 만들지 않는다)',
+      ],
+    )
+  })
+
+  const roleSentence = '- 계약과 어긋나는 것을 발견하면 스스로 맞추지 않습니다. 그 사실을 반환해 계약 고정 단계로 되돌리게 합니다.'
+  test('역할 문서 소스: 구현 역할과 테스트 작성 역할에 계약 어긋남을 되돌리는 문장이 정확히 한 번 있다', () => {
+    for (const path of ['../../capabilities/implementation/agents/implementation.md', '../../capabilities/test-design/agents/tester.md']) {
+      const text = readFileSync(new URL(path, import.meta.url), 'utf8')
+      const found = text.match(new RegExp(execPhrase(roleSentence).source, 'g')) ?? []
+      assert.equal(found.length, 1, path)
+      assert.doesNotMatch(text, /`specification`/, path)
+    }
+  })
+}
+
 test('commandDescription: 200자를 넘으면 문장 끝에서 끊고, 문장 끝이 없으면 낱말 사이에서 끊는다', async () => {
   const { commandDescription } = await import('../generators/commands.mjs')
   const { readFileSync } = await import('node:fs')

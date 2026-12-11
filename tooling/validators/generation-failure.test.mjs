@@ -553,15 +553,15 @@ const NOT_APPLICABLE_BOTH = [
 ]
 const GRANTED = { kind: 'approval-record', status: 'granted' }
 
-/** @param {Array<{kind: string, status: string, step?: string, workflow?: string}>} records */
+/** @param {Array<{kind: string, status: string, step?: string, workflow?: string, summary?: string, artifact?: string}>} records */
 function evidenceText(records) {
   return records.map((r) => [
     `- kind: ${r.kind}`,
     `  status: ${r.status}`,
     `  step: ${r.step ?? 'specification'}`,
     `  workflow: ${r.workflow ?? 'change'}`,
-    '  summary: "판정"',
-    '  artifact: .harness/runs/r1/x.md',
+    `  summary: "${r.summary ?? '판정'}"`,
+    `  artifact: ${r.artifact ?? '.harness/runs/r1/x.md'}`,
     '',
   ].join('\n')).join('')
 }
@@ -1169,5 +1169,221 @@ test('I43: 선언한 작업 폴더에서 명령이 돌고 묶음과 머리에 �
     const text = readFileSync(join(dir, execArtifact(r.stdout)), 'utf8')
     assert.match(text, /^# 작업 폴더: sub$/m)
     assert.ok(text.split('\n').includes(`cwd=${realpathSync(join(dir, 'sub'))}`), text)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const DEVIATION_TITLE = '계약 이탈 기록  (1건)'
+const DEVIATION = {
+  kind: 'contract-deviation',
+  status: 'recorded',
+  step: 'logic',
+  summary: '반환 모양을 배열로 택함',
+  artifact: '.harness/runs/r1/deviation.md',
+}
+const DEVIATION_RULE = '  기록만으로는 진행할 수 없다 — 사람의 승인(approval-record = granted)을 받거나 계약 고정 단계로 되돌린다 (ADR-0014)'
+const DEVIATION_MISSING = '  ⚠ 사람의 승인 기록이 없다 — 계약 이탈은 approval-record = granted가 있어야 진행한다'
+const DEVIATION_JUDGE = '  판정 단계다 — 이 묶음을 판정 역할에게 그대로 넘긴다'
+const DEVIATION_RECORD_LINE = '  logic — 반환 모양을 배열로 택함  (원본 .harness/runs/r1/deviation.md)'
+const DEVIATION_HOW_PREFIX = '    적는 법  npm run record -- '
+const DEVIATION_HOW = (dir) =>
+  `${DEVIATION_HOW_PREFIX}change specification ${RECORD_TAIL}${selectorsOf(dir)}`
+
+test('I44: 이탈 기록이 있으면 기록 단계와 뒤 단계의 안내가 묶음을 연달아 내고 판정 단계만 넘김 줄을 더하며 종료 코드와 증거 파일은 그대로다', () => {
+  const dir = evidenceRepo({ records: [DEVIATION] })
+  try {
+    const before = readFileSync(evidenceFileOf(dir))
+    for (const stepId of ['logic', 'unit-green', 'review']) {
+      for (const extra of [[], ['--strict']]) {
+        const r = stepAt(dir, root, 'change', stepId, ...extra)
+        assert.equal(r.status, 0, r.stderr)
+        const head = [DEVIATION_TITLE, DEVIATION_RECORD_LINE, DEVIATION_RULE, DEVIATION_MISSING, DEVIATION_HOW(dir)]
+        const judge = stepId === 'review'
+        assert.deepEqual(blockFrom(r.stdout, DEVIATION_TITLE, judge ? 6 : 5), judge ? [...head, DEVIATION_JUDGE] : head)
+        assert.equal(r.stdout.split('\n').filter((l) => l === DEVIATION_TITLE).length, 1)
+        assert.equal(r.stdout.split('\n').includes(DEVIATION_JUDGE), judge, stepId)
+      }
+    }
+    assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I45: 승인 기록을 더하면 세 단계 모두 ✓ 줄을 내고 승인이 없다는 경고가 없다', () => {
+  const dir = evidenceRepo({ records: [DEVIATION, GRANTED] })
+  try {
+    for (const stepId of ['logic', 'unit-green', 'review']) {
+      const r = stepAt(dir, root, 'change', stepId)
+      assert.equal(r.status, 0, r.stderr)
+      assert.deepEqual(blockFrom(r.stdout, DEVIATION_TITLE, 4),
+        [DEVIATION_TITLE, DEVIATION_RECORD_LINE, DEVIATION_RULE, GRANTED_LINE])
+      assert.doesNotMatch(r.stdout, /사람의 승인 기록이 없다/)
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I46: 앞 단계 · 이탈 기록 없음 · 증거 파일 없음의 안내에는 계약 이탈 글자가 없다', () => {
+  const cases = [
+    ...['requirements', 'specification', 'unit-red'].map((stepId) => ({ stepId, records: [DEVIATION] })),
+    { stepId: 'review', records: [{ kind: 'changed-files', status: 'recorded' }] },
+    { stepId: 'review', records: null },
+  ]
+  for (const { stepId, records } of cases) {
+    const dir = evidenceRepo({ records })
+    try {
+      const r = stepAt(dir, root, 'change', stepId)
+      assert.equal(r.status, 0, r.stderr)
+      assert.ok(r.stdout.length > 0, stepId)
+      assert.doesNotMatch(r.stdout, /계약 이탈/, stepId)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+})
+
+test('I47: 앞 단계의 안내는 이탈 기록이 있든 같은 자리의 다른 기록이 있든 바이트로 같다', () => {
+  const dir = evidenceRepo({ records: [DEVIATION] })
+  try {
+    const withDeviation = stepAt(dir, root, 'change', 'requirements')
+    assert.equal(withDeviation.status, 0, withDeviation.stderr)
+    writeFileSync(evidenceFileOf(dir), evidenceText([{ ...DEVIATION, kind: 'changed-files' }]))
+    const without = stepAt(dir, root, 'change', 'requirements')
+    assert.equal(without.status, 0, without.stderr)
+    assert.ok(without.stdout.length > 0)
+    assert.equal(withDeviation.stdout, without.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I48: 해당 없음 승인 묶음과 이탈 묶음이 따로 나오고 적는 법 줄이 서로 같다', () => {
+  const dir = evidenceRepo({ records: [...NOT_APPLICABLE_BOTH, DEVIATION] })
+  try {
+    const r = stepAt(dir, root, 'change', 'review')
+    assert.equal(r.status, 0, r.stderr)
+    const lines = r.stdout.split('\n')
+    assert.equal(lines.filter((l) => l === BOTH_TITLE).length, 1)
+    assert.equal(lines.filter((l) => l === DEVIATION_TITLE).length, 1)
+    const approvalAt = lines.indexOf(BOTH_TITLE)
+    const deviationAt = lines.indexOf(DEVIATION_TITLE)
+    assert.ok(approvalAt !== -1 && approvalAt < deviationAt, r.stdout)
+    assert.ok(lines.slice(approvalAt, deviationAt).includes(''), r.stdout)
+    assert.equal(lines[deviationAt - 1], '')
+    const how = lines.filter((l) => l.startsWith(`${DEVIATION_HOW_PREFIX}change specification approval-record granted`))
+    assert.equal(how.length, 2, r.stdout)
+    assert.equal(how[0], how[1])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I49: 안내가 적은 승인 명령을 값만 채워 그대로 치면 적히고 다시 낸 안내가 ✓ 줄을 낸다', () => {
+  const dir = evidenceRepo({ records: [DEVIATION] })
+  try {
+    const first = stepAt(dir, root, 'change', 'review')
+    assert.equal(first.status, 0, first.stderr)
+    const how = first.stdout.split('\n').filter((l) => l.startsWith(DEVIATION_HOW_PREFIX))
+    assert.deepEqual(how, [DEVIATION_HOW(dir)])
+    const artifact = join(dir, '.harness/runs/r1/approval.md')
+    writeFileSync(artifact, '승인\n')
+    const argv = how[0].slice(DEVIATION_HOW_PREFIX.length)
+      .replace('"<누가 언제 승인했나>"', '<SUMMARY>')
+      .split(' ')
+      .map((a) => (a === '<SUMMARY>' ? '검토자가 승인함' : a === '<경로>' ? artifact : a))
+    const rec = spawnSync(process.execPath, [join(root, 'tooling/briefing/record-cli.mjs'), ...argv],
+      { cwd: root, encoding: 'utf8', env: CLI_ENV })
+    assert.equal(rec.status, 0, rec.stdout + rec.stderr)
+    const records = parseYaml(readFileSync(evidenceFileOf(dir), 'utf8'))
+    assert.ok(records.some((x) => x.kind === 'approval-record' && x.status === 'granted'))
+    const again = stepAt(dir, root, 'change', 'review')
+    assert.equal(again.status, 0, again.stderr)
+    assert.deepEqual(blockFrom(again.stdout, DEVIATION_TITLE, 4),
+      [DEVIATION_TITLE, DEVIATION_RECORD_LINE, DEVIATION_RULE, GRANTED_LINE])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const SPECIFICATION_CANDIDATES = [
+  '',
+  'specification 단계가 남기는 증거  (kind = status 후보)',
+  '  changed-files = recorded',
+  '  contract-diff = recorded · violated',
+  '  documentation-impact = required · not-applicable',
+  '  test.ui.applicability = applicable · not-applicable',
+  '  test.integration.applicability = applicable · not-applicable',
+  '  test.e2e.applicability = applicable · not-applicable',
+  '  approval-record = granted · refused  (사람이 준다 — 역할이 만들지 않는다)',
+]
+
+test('I50: 없는 kind로 거절되면 표준 오류가 거절 문장과 그 단계의 증거 목록을 글자 그대로 낸다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const r = recordAt(dir, 'r1', 'change', 'specification', 'bogus-kind', 'recorded')
+    assert.equal(r.status, 1)
+    assert.equal(r.stdout, '')
+    assert.equal(r.stderr, ['적지 않았다.', '  kind: bogus-kind 는 어휘에 없다', ...SPECIFICATION_CANDIDATES].join('\n') + '\n')
+    assert.equal(existsSync(evidenceFileOf(dir)), false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I51: 그 kind에 없는 status로 거절돼도 같은 목록이 거절 문장 아래에 나온다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const r = recordAt(dir, 'r1', 'change', 'specification', 'contract-diff', 'bogus', '--artifact', 'x.md')
+    assert.equal(r.status, 1)
+    assert.equal(r.stderr, ['적지 않았다.',
+      '  허용되지 않는 status — contract-diff: bogus (허용: recorded · violated)',
+      ...SPECIFICATION_CANDIDATES].join('\n') + '\n')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I52: 원본 경로만 빠진 거절 · 없는 단계 · 없는 흐름에는 증거 목록이 없다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const cases = [
+      [['change', 'specification', 'contract-diff', 'recorded'], 1],
+      [['change', 'nostep', 'contract-diff', 'recorded'], 2],
+      [['nope', 'specification', 'contract-diff', 'recorded'], 2],
+    ]
+    for (const [args, code] of cases) {
+      const r = recordAt(dir, 'r1', ...args)
+      assert.equal(r.status, code, r.stdout + r.stderr)
+      assert.ok(r.stderr.length > 0, args.join(' '))
+      assert.doesNotMatch(r.stdout + r.stderr, /단계가 남기는 증거/, args.join(' '))
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I53: 선언하지 않은 kind는 거절이 아니고 알림만 내며 끼운 단계의 거절은 팩 목록의 증거를 낸다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const r = recordAt(dir, 'r1', 'change', 'specification', 'contract-deviation', 'recorded', '--artifact', 'x.md')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const records = parseYaml(readFileSync(evidenceFileOf(dir), 'utf8'))
+    assert.ok(records.some((x) => x.kind === 'contract-deviation'))
+    const lines = r.stdout.split('\n')
+    assert.ok(lines.includes('알림: contract-deviation 는 specification 단계가 남긴다고 선언한 증거가 아니다.'), r.stdout)
+    assert.ok(lines.includes('  선언된 것: changed-files · contract-diff · documentation-impact · test.ui.applicability · test.integration.applicability · test.e2e.applicability · approval-record'), r.stdout)
+    assert.doesNotMatch(r.stdout + r.stderr, /단계가 남기는 증거/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+  const packed = evidenceRepo({ records: null })
+  try {
+    writeFileSync(profileOf(packed), 'id: demo\nkind: repository\npacks: [ui]\n')
+    const r = recordAt(packed, 'r1', 'change', 'accessibility', 'bogus-kind', 'x')
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    const lines = r.stderr.split('\n')
+    const at = lines.indexOf('accessibility 단계가 남기는 증거  (kind = status 후보)')
+    assert.notEqual(at, -1, r.stderr)
+    assert.deepEqual(lines.slice(at - 1, at + 3), ['', lines[at], '  review-findings = recorded', ''])
+    assert.doesNotMatch(r.stderr, /frontend:a11y\.audited/)
+  } finally { rmSync(packed, { recursive: true, force: true }) }
+})
+
+test('I54: 팩이 끼운 단계의 계약 이탈 기록은 그 단계와 뒤 단계의 안내에만 나온다', () => {
+  const dir = evidenceRepo({
+    records: [{ kind: 'contract-deviation', status: 'recorded', step: 'accessibility', summary: '끼운 단계의 이탈' }],
+  })
+  try {
+    writeFileSync(profileOf(dir), 'id: demo\nkind: repository\npacks: [ui]\n')
+    const shows = (stepId) => {
+      const r = stepAt(dir, root, 'change', stepId)
+      assert.equal(r.status, 0, r.stderr)
+      return r.stdout.includes('계약 이탈 기록  (1건)') && r.stdout.includes('accessibility — 끼운 단계의 이탈')
+    }
+    assert.equal(shows('accessibility'), true)
+    assert.equal(shows('review'), true)
+    assert.equal(shows('logic'), false)
+    assert.equal(shows('specification'), false)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

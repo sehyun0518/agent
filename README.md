@@ -294,6 +294,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0075](docs/adr/0075-step-briefing-gaps.md) | 승인 요구를 판정을 남기는 단계와 판정 단계의 안내에도 알리고, 쓰는 도구 줄과 증거 폴더 줄을 사실대로 고치고, 승인을 적는 단계를 글자로 고정하지 않습니다. |
 | [ADR-0076](docs/adr/0076-readonly-role-memory.md) | 읽기 전용으로 선언한 역할은 메모리를 선언하지 않고 검증이 그 조합을 막습니다. 단계 안내의 쓰는 도구 줄은 메모리 선언을 가릅니다. |
 | [ADR-0077](docs/adr/0077-test-run-tool.md) | 프로파일이 선언한 명령은 도구(`npm run exec`)로 돌리고, 도구가 출력 원본과 종료 코드를 남깁니다. 도구는 판정하지 않습니다. |
+| [ADR-0078](docs/adr/0078-contract-deviation-surfaced.md) | 계약 이탈 기록이 적힌 단계와 그 뒤 단계의 안내가 기록 · 규칙 · 승인 유무를 묶음으로 말하고, 기록 명령은 kind · status로 거절할 때 그 단계가 남기는 증거를 보입니다. 막지 않습니다. |
 | [ADR-0069](docs/adr/0069-unattended-run-gaps.md) | 사람 없는 실행이 헛도는 안내 넷을 고칩니다. 프로파일이 선언한 사실은 추론이 아닙니다. |
 | [ADR-0068](docs/adr/0068-briefing-counts-without-git.md) | 단계 안내의 번호는 Git 단계를 빼고 팩이 끼운 단계를 넣어 셉니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |

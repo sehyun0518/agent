@@ -14,6 +14,7 @@ import {
   appendRecord,
   renderRecord,
   describeRefusal,
+  declaredOnRefusal,
 } from './record.mjs'
 import {
   readYaml,
@@ -111,14 +112,16 @@ const record = buildRecord({
   producedBy: flags['--produced-by'] ?? producer,
 })
 
+const evidenceVocabulary = loadEvidenceVocabulary()
 const problems = checkRecord(record, {
-  evidenceVocabulary: loadEvidenceVocabulary(),
+  evidenceVocabulary,
   stepIds: known,
   declared,
 })
 if (problems.length > 0) {
   console.error('적지 않았다.')
   for (const problem of problems) console.error(`  ${describeRefusal(problem)}`)
+  for (const line of declaredOnRefusal({ problems, stepId, declared, evidenceVocabulary })) console.error(line)
   process.exit(1)
 }
 
