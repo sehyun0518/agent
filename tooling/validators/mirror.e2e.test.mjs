@@ -232,3 +232,47 @@ test('E13: 커밋된 구현 역할 본문이 원본 이름 규칙 둘을 담고 
 test('E14: 커밋된 /record 명령의 사용법 줄이 --artifact를 여러 번 받는다고 적는다', () => {
   assert.ok(read('.claude/commands/record.md').includes('[--artifact <경로>]...'))
 })
+
+/** parts가 text 안에 이 순서로 있는지 보고, 각 문장의 시작 위치를 돌려준다. */
+const inOrder = (text, parts, from = 0) => {
+  const starts = []
+  for (const part of parts) {
+    const found = phrase(part).exec(text.slice(from))
+    assert.ok(found, `순서대로 있어야 한다: ${part}`)
+    starts.push(from + found.index)
+    from += found.index + found[0].length
+  }
+  return starts
+}
+
+const INTEGRATION_CLOSING =
+  '둘 다 거짓이면 해당 없음입니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를 사유에 적습니다.'
+const APPROVAL_FIRST = '**통합 · E2E를 해당 없음으로 판정하면 사람의 승인이 있어야 판정 단계를 통과합니다** (ADR-0066).'
+const E2E_SENTENCES = [
+  '**E2E 계층은 아래 가운데 하나라도 참이면 해당 있음입니다** (ADR-0081).',
+  '수용 기준의 관찰 지점이 사용자가 시작하는 자리부터 최종 결과까지 간 끝에 있고, unit · ui · integration 테스트가 그 끝을 보지 못하는가.',
+  '프로파일이 E2E 계층에 배정한 파일(`testing.layers.e2e.filePatterns`) · 수동 절차(`testing.layers.e2e.manual.procedure`) · 사람 확인(`testing.layers.e2e.humanCheck.procedure`)이 이 변경이 바꾸는 값 · 동작을 이미 단언 · 확인하거나, 그것들이 읽는 입력이 이 변경으로 달라지는가.',
+  'E2E 계층도 둘 다 거짓이면 해당 없음이고, 질문마다 어떻게 확인했는지를 사유에 적습니다.',
+  '러너 없이 수동 절차나 사람 확인만 선언한 계층도 같은 질문으로 읽습니다 — 그 절차 문서가 따라가는 화면 · 흐름 · 값을 이 변경이 바꾸면 둘째 질문이 참입니다.',
+  '판정은 두 질문이 합니다. 프로파일의 `e2eExemptPaths`는 판정을 대신하지 않습니다 — 둘째 질문의 「읽는 입력이 달라지는가」에 저장소가 미리 적어 둔 답일 뿐이고, 변경이 전부 그 경로 안이어도 질문 하나가 참이면 해당 있음입니다.',
+]
+const E2E_EXCEPTION_FIRST = '**E2E의 해당 없음에는 예외가 하나 있습니다** (ADR-0081).'
+
+test('E15: 커밋된 계약 고정 역할 문서가 E2E 문장 여섯을 통합 맺음 문장과 승인 문단 사이에 담고 예외 문단이 승인 문단 뒤에 온다', () => {
+  const text = read('.claude/agents/spec.md')
+  const [closing, approval, exception] = inOrder(text, [INTEGRATION_CLOSING, APPROVAL_FIRST, E2E_EXCEPTION_FIRST])
+  const between = text.slice(closing, approval)
+  inOrder(between, E2E_SENTENCES)
+  assert.ok(exception > approval, '예외 문단이 승인 문단 뒤에 있다')
+})
+
+const REVIEW_EXEMPTION_SENTENCES = [
+  '안내가 「해당 없음 승인 면제」 묶음을 넘겼으면 그대로 믿지 않고 둘을 봅니다 (ADR-0081).',
+  'base 대비 `git diff`의 변경 파일이 전부 프로파일의 `e2eExemptPaths` 안이고 프로파일 파일이 그 변경에 없는가 — 안내는 작업 트리와 HEAD만 견주므로 이미 커밋된 변경은 여기서만 보입니다.',
+  '선언한 경로가 E2E 계층이 읽는 것(그 계층의 테스트 파일과 그 테스트가 읽는 입력)을 담고 있지 않은가.',
+  '하나라도 아니면 면제가 아닙니다 — 승인 기록이 없으면 **판정하지 않고 되돌립니다.**',
+]
+
+test('E16: 커밋된 판정 역할 문서가 E2E 승인 면제를 확인하는 문장 넷을 이 순서로 담는다', () => {
+  inOrder(read('.claude/agents/review.md'), REVIEW_EXEMPTION_SENTENCES)
+})

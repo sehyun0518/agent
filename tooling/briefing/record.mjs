@@ -1,6 +1,7 @@
 // 증거 레코드 하나를 모양을 확인한 뒤 파일 끝에 덧붙인다. 판정하지 않는다 (ADR-0052).
 
 import { lintEvidenceRecords, normalizeArtifacts } from './evidence.mjs'
+import { refusalLine } from './exemption.mjs'
 
 /** 따옴표 없이 적어도 YAML이 문자열로 읽는 값. 콜론으로 끝나면 키로 읽힌다. */
 const PLAIN = /^\.{0,2}\/?[A-Za-z][A-Za-z0-9_.:#/-]*(?<!:)$/
@@ -173,4 +174,36 @@ export function declaredOnRefusal(input) {
     return `  ${kind} = ${shown}${kind === 'approval-record' ? '  (사람이 준다 — 역할이 만들지 않는다)' : ''}`
   })
   return ['', `${stepId} 단계가 남기는 증거  (kind = status 후보)`, ...lines]
+}
+
+const NOTICE_LAYERS = { 'test.integration.applicability': 'integration', 'test.e2e.applicability': 'e2e' }
+
+/**
+ * 통합 · E2E의 해당 없음을 적었을 때 승인이 필요한지 · 있는지 · 면제인지를 알린다.
+ * @param {{kind?: string, status?: string, approval?: 'granted'|'missing', howTo?: string, finding?: object|null}} input
+ * @returns {string[]}
+ */
+export function applicabilityRecordNotice(input) {
+  const layer = Object.hasOwn(NOTICE_LAYERS, input?.kind ?? '') ? NOTICE_LAYERS[input.kind] : null
+  if (!layer || input.status !== 'not-applicable') return []
+  const finding = layer === 'e2e' ? input.finding : null
+  if (finding?.exempt === true) {
+    return [
+      '',
+      `알림: e2e 계층의 해당 없음에 사람의 승인을 요구하지 않는다 — 바뀐 파일 ${finding.count}개가 전부 프로파일이 선언한 경로 안이다 (ADR-0081).`,
+      '  작업 트리와 HEAD를 견준 것이다 — 선언 밖의 파일이나 프로파일을 고치면 승인이 필요해진다. 판정 단계의 안내가 다시 대조한다',
+    ]
+  }
+  const howTo = typeof input.howTo === 'string' && input.howTo !== '' ? input.howTo : null
+  const approvalLines =
+    input.approval === 'granted'
+      ? ['  ✓ 승인 기록이 있다 (approval-record = granted) — 이 판정에 대한 승인인지는 그 원본 파일로 확인한다']
+      : ['  ⚠ 승인 기록이 아직 없다 — 사람에게 받아 적는다. 역할이 만들지 않는다', ...(howTo ? [`  적는 법  ${howTo}`] : [])]
+  const refusal = finding?.exempt === false ? refusalLine(finding) : ''
+  return [
+    '',
+    `알림: ${layer} 계층의 해당 없음은 사람의 승인 기록(approval-record = granted)이 있어야 판정을 통과한다 (ADR-0066).`,
+    ...approvalLines,
+    ...(refusal ? [`  ${refusal}`] : []),
+  ]
 }

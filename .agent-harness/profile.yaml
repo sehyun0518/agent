@@ -38,6 +38,16 @@ testing:
       libraries: ["node:test"]
       filePatterns: ["tooling/validators/*.e2e.test.mjs"]
 
+# 이 경로만 바꾼 변경은 E2E 계층이 볼 것이 없다 — 변경 파일이 전부 여기 맞으면 E2E 해당
+# 없음에 사람의 승인을 요구하지 않는다 (ADR-0081). E2E 파일이 읽는 것과 생성기의 입력은
+# 넣지 않는다.
+e2eExemptPaths:
+  - tooling/briefing/**
+  - docs/**
+  - README.md
+  - tooling/validators/contracts.test.mjs
+  - tooling/validators/generation-failure.test.mjs
+
 permissions:
   network: none
   destructive: false

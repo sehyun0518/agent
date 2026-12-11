@@ -15,8 +15,10 @@
 | unit | `test.unit.result`가 존재한다. 생략 불가 |
 | ui | `test.ui.result`가 있거나, 계약 고정 단계가 `test.ui.applicability`를 `not-applicable`로 판정함 |
 | integration | `test.integration.result` 또는 `test.integration.manual-result`가 있거나, 계약 고정 단계가 `test.integration.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있음** |
-| e2e | `test.e2e.result` 또는 `test.e2e.manual-result`가 있거나, 계약 고정 단계가 `test.e2e.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있음** |
+| e2e | `test.e2e.result` 또는 `test.e2e.manual-result`가 있거나, 계약 고정 단계가 `test.e2e.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있거나 승인이 면제됨** (아래 「e2e의 승인 면제」 행) |
 | integration의 해당 없음 사유 | 사유가 통합 계층의 두 질문(계약 고정 역할 문서의 해당 여부 판정 · ADR-0072)에 각각 답하고, 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를 적었고, **두 답이 모두 거짓**임. 하나라도 빠지거나 답이 하나라도 참이면 **차단** — 참이면 해당 있음이다. 사람이 읽어 본다 — 도구는 보지 않는다 |
+| e2e의 해당 없음 사유 | 사유가 E2E 계층의 두 질문(계약 고정 역할 문서의 해당 여부 판정 · ADR-0081)에 각각 답하고, 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를 적었고, **두 답이 모두 거짓**임. 하나라도 빠지거나 답이 하나라도 참이면 **차단** — 참이면 해당 있음이다. 승인이 면제된 판정에도 같다. 사람이 읽어 본다 — 도구는 보지 않는다 |
+| e2e의 승인 면제 | 판정 단계의 안내가 「해당 없음 승인 면제」 묶음을 냈고, base 대비 변경 파일이 전부 프로파일의 `e2eExemptPaths` 안이며 프로파일 파일이 그 변경에 없고, 선언한 경로가 E2E 계층이 읽는 것을 담지 않음 (ADR-0081). 셋 다 참이어야 면제다. 하나라도 아니면 **`approval-record: granted`가 있어야 한다** |
 
 증거가 없는데 **해당 없음 판정도 없으면** 차단한다. 판정은 계약 고정 단계가 내고 그
 사유를 담는다 — 실행 계층이 자기 일의 유무를 스스로 선언하지 않는다 (ADR-0038).
@@ -30,6 +32,12 @@
 `<단계>`는 그 계층의 단계 안내가 적는 법으로 내는 단계이고, 판정을 남기는 단계(계약 고정)가
 흐름에 있으면 그 단계, 없으면 안내를 낸 단계다. 그 계층의 단계 안내가 승인이 있는지 없는지를
 말한다 (ADR-0066 · ADR-0075).
+
+**`e2e`의 `not-applicable`에는 면제가 하나 있다** (ADR-0081). 프로파일이 `e2eExemptPaths`로
+「이 경로만 바꾼 변경은 E2E 계층이 볼 것이 없다」고 선언했고 변경 파일이 전부 그 경로 안이면
+승인을 요구하지 않는다. 선언을 커밋한 것이 그 종류의 변경에 대한 한 번의 승인이다. 프로파일
+파일을 고친 변경, 선언 밖의 파일을 하나라도 건드린 변경, 대조하지 못한 변경은 면제가 아니다.
+`integration`에는 면제가 없다. 단계 안내와 기록 명령이 대조해 알리고 증거로는 적지 않는다.
 
 **이 요구는 규약이지 장치가 아니다.** 전에는 `skippable.approvalRequired`가 선언에
 있었지만 그것도 어휘에 `approval-record`가 있는지만 봤을 뿐 실제 승인을 강제하지

@@ -6293,7 +6293,7 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
     const rows = body.split('\n').filter((line) => line.startsWith('|'))
     // 머리 행 · 구분 행을 뺀 자료 행.
     const data = rows.slice(2)
-    assert.equal(data.length, 5)
+    assert.equal(data.length, 7)
     assert.equal(data[0], '| unit | `test.unit.result`가 존재한다. 생략 불가 |')
     assert.equal(data[1], '| ui | `test.ui.result`가 있거나, 계약 고정 단계가 `test.ui.applicability`를 `not-applicable`로 판정함 |')
     assert.equal(
@@ -6302,7 +6302,7 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
     )
     assert.equal(
       data[3],
-      '| e2e | `test.e2e.result` 또는 `test.e2e.manual-result`가 있거나, 계약 고정 단계가 `test.e2e.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있음** |',
+      '| e2e | `test.e2e.result` 또는 `test.e2e.manual-result`가 있거나, 계약 고정 단계가 `test.e2e.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있거나 승인이 면제됨** (아래 「e2e의 승인 면제」 행) |',
     )
     const added = data[4] ?? ''
     assert.match(added, /^\| integration의 해당 없음 사유 \|/)
@@ -6311,6 +6311,14 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
     assert.match(added, /두 답이 모두 거짓/)
     assert.match(added, /답이 하나라도 참이면/)
     assert.match(added, /도구는 보지 않는다/)
+    assert.equal(
+      data[5],
+      '| e2e의 해당 없음 사유 | 사유가 E2E 계층의 두 질문(계약 고정 역할 문서의 해당 여부 판정 · ADR-0081)에 각각 답하고, 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를 적었고, **두 답이 모두 거짓**임. 하나라도 빠지거나 답이 하나라도 참이면 **차단** — 참이면 해당 있음이다. 승인이 면제된 판정에도 같다. 사람이 읽어 본다 — 도구는 보지 않는다 |',
+    )
+    assert.equal(
+      data[6],
+      '| e2e의 승인 면제 | 판정 단계의 안내가 「해당 없음 승인 면제」 묶음을 냈고, base 대비 변경 파일이 전부 프로파일의 `e2eExemptPaths` 안이며 프로파일 파일이 그 변경에 없고, 선언한 경로가 E2E 계층이 읽는 것을 담지 않음 (ADR-0081). 셋 다 참이어야 면제다. 하나라도 아니면 **`approval-record: granted`가 있어야 한다** |',
+    )
   })
 
   test('change-light의 설명이 시작 조건과 두 질문이 있는 곳을 앞 200자 안에서 말한다', () => {
@@ -9444,5 +9452,899 @@ test('rerunArtifacts: 대상별 명령은 대상마다 한 건이고, 한 계층
     for (const title of titles) assert.equal(occurrences(shown, title), 1, title)
     const at = titles.map((title) => shown.indexOf(title))
     assert.deepEqual(at, [...at].sort((a, b) => a - b))
+  })
+}
+
+// ---------------------------------------------------------------- E2E 해당 없음 승인의 면제 (ADR-0081)
+{
+  const {
+    exemptPathsOf,
+    exemptionTarget,
+    findExemption,
+    exemptLine,
+    refusalLine,
+    renderExemptionNotice,
+  } = await import('../briefing/exemption.mjs')
+  const { headFacts } = await import('../briefing/tree.mjs')
+  const { applicabilityRecordNotice } = await import('../briefing/record.mjs')
+  const { applicabilityJudgeStep } = await import('../briefing/step.mjs')
+  const { loadCapabilities } = await import('../briefing/load.mjs')
+  const { readFileSync, readdirSync } = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+
+  const ROOT = fileURLToPath(new URL('../../', import.meta.url))
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const fold = (text) => text.replace(/\s+/g, ' ')
+
+  const PROFILE = '.agent-harness/profile.yaml'
+  const PATTERNS = ['docs/**', 'README.md']
+  const repoProfile = (paths = PATTERNS) => ({ id: 'repo', kind: 'repository', namespace: 'x', e2eExemptPaths: paths })
+  const domainProfile = (paths = PATTERNS) => ({ id: 'pack', kind: 'domain', namespace: 'x', e2eExemptPaths: paths })
+  const record = (kind, status, step = 'specification') => ({ kind, status, step })
+  const notApplicable = (layer, step) => record(`test.${layer}.applicability`, 'not-applicable', step)
+  const applicable = (layer, step) => record(`test.${layer}.applicability`, 'applicable', step)
+  const approved = (step) => record('approval-record', 'granted', step)
+
+  // findExemption이 면제를 내는 입력. 각 경우는 여기서 하나만 바꾼다.
+  const exemptInput = (extra = {}) => ({
+    patterns: PATTERNS,
+    profileFiles: [PROFILE],
+    changes: { files: ['docs/a.md', 'README.md'] },
+    head: { topLevel: true, committed: [PROFILE] },
+    ...extra,
+  })
+  const EXEMPT = { exempt: true, count: 2, patterns: PATTERNS, profileFiles: [PROFILE] }
+
+  const EXEMPT_LINE = (count) => `✓ 사람의 승인을 요구하지 않는다 — 바뀐 파일 ${count}개가 전부 프로파일이 선언한 경로 안이다 (ADR-0081)`
+  const REFUSAL = (why) => `e2e 계층의 승인을 면제하지 않았다 — ${why} (ADR-0081)`
+  const NOTICE_TITLE = '해당 없음 승인 면제  (e2e 계층)'
+  const NOTICE_BASIS = '  작업 트리와 HEAD를 견준 것이다 — 선언 밖의 파일이나 프로파일을 고치면 승인이 필요해지고, 이미 커밋된 변경은 보지 못한다'
+  const NOTICE_JUDGE = '  판정 단계다 — 이 묶음을 판정 역할에게 그대로 넘긴다'
+  const noticeLines = (count, patterns, profileFiles, judge) => [
+    '',
+    NOTICE_TITLE,
+    `  ${EXEMPT_LINE(count)}`,
+    `  선언  e2eExemptPaths: ${patterns.join(' · ')}   ←  ${profileFiles.join(' · ')}`,
+    NOTICE_BASIS,
+    ...(judge ? [NOTICE_JUDGE] : []),
+  ]
+  const APPROVAL_TITLE = (layers) => `해당 없음 판정의 승인  (${layers.join(' · ')} 계층)`
+  const APPROVAL_WARN = (layers) => `  ⚠ 사람의 승인 기록이 없다 — ${layers.join(' · ')} 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다`
+  const APPROVAL_GRANTED = '  ✓ 사람의 승인 기록이 있다 (approval-record = granted)'
+  const PASS_LINES = [
+    '넘어간다 — 이 단계는 하지 않는다',
+    '  e2e 계층이 이 변경에 해당 없다고 판정됐다 (ADR-0038)',
+    '  역할을 부르지 않고 증거도 남기지 않는다. 다음 단계로 간다.',
+  ]
+  const PASS_WARN = '  ⚠ 사람의 승인 기록이 없다 — 이 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다'
+
+  // ---- exemptPathsOf · exemptionTarget
+
+  test('U1 exemptPathsOf: repository 문서의 선언을 모으고 같은 값은 처음 것만 순서대로 남긴다', () => {
+    assert.deepEqual(
+      exemptPathsOf([
+        { kind: 'repository', e2eExemptPaths: ['a/**', 'b', 'a/**', '', 3, null] },
+        { kind: 'domain', e2eExemptPaths: ['c'] },
+        { kind: 'repository', e2eExemptPaths: 'd' },
+        { kind: 'repository', e2eExemptPaths: ['b', 'e'] },
+      ]),
+      ['a/**', 'b', 'e'],
+    )
+  })
+
+  test('U1 exemptPathsOf: 선언이 없거나 모양이 틀리면 빈 배열이고 던지지 않는다', () => {
+    assert.deepEqual(exemptPathsOf([{ kind: 'repository' }]), [])
+    assert.deepEqual(exemptPathsOf([domainProfile()]), [])
+    assert.deepEqual(exemptPathsOf([{ kind: 'repository', e2eExemptPaths: {} }]), [])
+    assert.deepEqual(exemptPathsOf([{ e2eExemptPaths: ['a'] }]), [])
+    assert.deepEqual(exemptPathsOf([]), [])
+    assert.deepEqual(exemptPathsOf([null, 'x', 3]), [])
+    assert.deepEqual(exemptPathsOf(null), [])
+    assert.deepEqual(exemptPathsOf(undefined), [])
+    assert.deepEqual(exemptPathsOf('x'), [])
+    assert.deepEqual(exemptPathsOf(), [])
+  })
+
+  test('U2 exemptionTarget: 마지막 E2E 판정이 not-applicable이고 선언이 있으면 patterns다', () => {
+    assert.deepEqual(exemptionTarget({ profiles: [repoProfile()], evidence: [notApplicable('e2e')] }), { patterns: PATTERNS })
+    assert.deepEqual(
+      exemptionTarget({ profiles: [domainProfile(['z']), repoProfile()], evidence: [notApplicable('e2e')] }),
+      { patterns: PATTERNS },
+    )
+    // 마지막 레코드가 이긴다. 레코드의 단계는 보지 않는다.
+    assert.deepEqual(
+      exemptionTarget({ profiles: [repoProfile()], evidence: [applicable('e2e', 'specification'), notApplicable('e2e', 'elsewhere')] }),
+      { patterns: PATTERNS },
+    )
+  })
+
+  test('U2 exemptionTarget: 조건 하나라도 아니면 null이고 던지지 않는다', () => {
+    const ok = { profiles: [repoProfile()], evidence: [notApplicable('e2e')] }
+    assert.equal(exemptionTarget({ ...ok, evidence: [applicable('e2e')] }), null, 'applicable')
+    assert.equal(exemptionTarget({ ...ok, evidence: [notApplicable('e2e', 'specification'), applicable('e2e', 'elsewhere')] }), null, '마지막이 applicable')
+    assert.equal(exemptionTarget({ ...ok, evidence: [notApplicable('integration'), notApplicable('ui')] }), null, 'E2E 레코드 없음')
+    assert.equal(exemptionTarget({ ...ok, evidence: [] }), null, '빈 증거')
+    assert.equal(exemptionTarget({ ...ok, evidence: undefined }), null, '증거 없음')
+    assert.equal(exemptionTarget({ ...ok, evidence: null }), null, '증거 null')
+    assert.equal(exemptionTarget({ ...ok, profiles: [{ id: 'repo', kind: 'repository' }] }), null, '선언 없음')
+    assert.equal(exemptionTarget({ ...ok, profiles: [repoProfile([])] }), null, '빈 선언')
+    assert.equal(exemptionTarget({ ...ok, profiles: [domainProfile()] }), null, 'domain 문서에만 선언')
+    assert.equal(exemptionTarget({ ...ok, profiles: undefined }), null, '프로파일 없음')
+    assert.equal(exemptionTarget({}), null)
+    assert.equal(exemptionTarget(null), null)
+    assert.equal(exemptionTarget(), null)
+  })
+
+  // ---- findExemption
+
+  test('U3 findExemption: 변경이 전부 패턴 안이고 프로파일이 HEAD에 있고 바뀌지 않았으면 면제다', () => {
+    assert.deepEqual(findExemption(exemptInput()), EXEMPT)
+    // count는 중복을 뺀 변경 파일 수다.
+    assert.deepEqual(
+      findExemption(exemptInput({ changes: { files: ['docs/a.md', 'docs/a.md', 'README.md', 'docs/b/c.md'] } })),
+      { ...EXEMPT, count: 3 },
+    )
+  })
+
+  const refusalCases = [
+    ['2 changes-error', { changes: { error: '작업 트리를 못 읽었다\n둘째 줄' } }, { reason: 'changes-error', detail: '작업 트리를 못 읽었다' }],
+    ['3 head 없음', { head: undefined }, { reason: 'head-error', detail: '확인하지 않았다' }],
+    ['3 head-error', { head: { error: 'HEAD가 없다\n둘째 줄' } }, { reason: 'head-error', detail: 'HEAD가 없다' }],
+    ['4 not-top-level', { head: { topLevel: false, committed: [PROFILE] } }, { reason: 'not-top-level' }],
+    ['5 profileFiles 없음', { profileFiles: undefined }, { reason: 'no-profile-file' }],
+    ['5 profileFiles 빈 배열', { profileFiles: [] }, { reason: 'no-profile-file' }],
+    ['5 profileFiles 빈 값뿐', { profileFiles: ['', 3, null] }, { reason: 'no-profile-file' }],
+    ['6 ..', { profileFiles: ['..'] }, { reason: 'profile-outside', detail: '..' }],
+    ['6 ../', { profileFiles: [PROFILE, '../other/profile.yaml', '/abs/p.yaml'] }, { reason: 'profile-outside', detail: '../other/profile.yaml' }],
+    ['6 절대 경로', { profileFiles: ['/abs/p.yaml'] }, { reason: 'profile-outside', detail: '/abs/p.yaml' }],
+    ['6 드라이브 문자', { profileFiles: ['C:\\repo\\p.yaml'] }, { reason: 'profile-outside', detail: 'C:\\repo\\p.yaml' }],
+    ['7 profile-uncommitted', { profileFiles: [PROFILE, 'local.yaml'] }, { reason: 'profile-uncommitted', detail: 'local.yaml' }],
+    ['7 HEAD가 비었다', { head: { topLevel: true, committed: [] } }, { reason: 'profile-uncommitted', detail: PROFILE }],
+    ['8 profile-changed', { changes: { files: ['docs/a.md', PROFILE] } }, { reason: 'profile-changed', detail: PROFILE }],
+    ['9 no-changes', { changes: { files: [] } }, { reason: 'no-changes' }],
+    [
+      '10 outside-files',
+      { changes: { files: ['docs/a.md', 'src/z.js', 'src/b.js', 'src/b.js', 'README.md'] } },
+      { reason: 'outside-files', files: ['src/b.js', 'src/z.js'] },
+    ],
+  ]
+
+  test('U4 findExemption: 표의 2 – 10행이 각각 그 까닭과 detail · files를 낸다', () => {
+    for (const [label, change, expected] of refusalCases) {
+      const finding = findExemption(exemptInput(change))
+      assert.equal(finding?.exempt, false, label)
+      assert.equal(finding?.reason, expected.reason, label)
+      if ('detail' in expected) assert.equal(finding?.detail, expected.detail, label)
+      if ('files' in expected) assert.deepEqual(finding?.files, expected.files, label)
+    }
+  })
+
+  test('U5 findExemption: 둘 이상이 걸리면 표에서 위에 있는 것이 난다', () => {
+    const first = (change) => findExemption(exemptInput(change))?.reason
+    assert.equal(first({ changes: { error: 'x' }, head: { error: 'y' } }), 'changes-error')
+    assert.equal(first({ head: { error: 'y' }, profileFiles: ['../p.yaml'] }), 'head-error')
+    assert.equal(first({ head: { topLevel: false, committed: [] }, profileFiles: [] }), 'not-top-level')
+    assert.equal(first({ profileFiles: ['../p.yaml', 'local.yaml'] }), 'profile-outside')
+    assert.equal(first({ profileFiles: ['local.yaml'], changes: { files: ['local.yaml'] } }), 'profile-uncommitted')
+    assert.equal(first({ changes: { files: [PROFILE, 'src/x.js'] } }), 'profile-changed')
+  })
+
+  test('U6 findExemption: 대상이 없거나 changes가 없으면 null이고 모양이 틀린 입력에 던지지 않는다', () => {
+    assert.equal(findExemption(undefined), null)
+    assert.equal(findExemption(null), null)
+    assert.equal(findExemption(), null)
+    assert.equal(findExemption({ patterns: PATTERNS }), null)
+    assert.equal(findExemption({ ...exemptInput(), changes: undefined }), null)
+    for (const bad of [
+      'x',
+      3,
+      [],
+      { patterns: 'x', changes: { files: ['a'] } },
+      { patterns: PATTERNS, changes: 'x' },
+      { patterns: PATTERNS, changes: { files: 'x' }, head: { topLevel: true, committed: 'x' }, profileFiles: PROFILE },
+      { patterns: null, changes: { files: [null, 3] }, head: null, profileFiles: [PROFILE] },
+    ]) {
+      assert.doesNotThrow(() => findExemption(bad), JSON.stringify(bad))
+    }
+  })
+
+  test('U7 findExemption: 패턴이 프로파일을 덮어도 프로파일이 바뀌었으면 profile-changed다', () => {
+    for (const patterns of [['**'], ['.agent-harness/**'], [PROFILE]]) {
+      const finding = findExemption(exemptInput({ patterns, changes: { files: [PROFILE] } }))
+      assert.equal(finding?.exempt, false, patterns[0])
+      assert.equal(finding?.reason, 'profile-changed', patterns[0])
+      assert.equal(finding?.detail, PROFILE, patterns[0])
+    }
+  })
+
+  test('U8 findExemption: 패턴은 경로 전체와 맞춘다 — docs/**와 최상위 README.md', () => {
+    assert.deepEqual(findExemption(exemptInput({ changes: { files: ['docs/a/b.md'] } })), { ...EXEMPT, count: 1 })
+    for (const file of ['docsx/a.md', 'tooling/README.md', 'newdir/x.js']) {
+      const finding = findExemption(exemptInput({ changes: { files: [file] } }))
+      assert.equal(finding?.exempt, false, file)
+      assert.equal(finding?.reason, 'outside-files', file)
+      assert.deepEqual(finding?.files, [file], file)
+    }
+  })
+
+  // ---- 문구
+
+  test('U9 exemptLine: 면제일 때만 C2의 글자이고 그 밖에는 빈 문자열이다', () => {
+    assert.equal(exemptLine(EXEMPT), EXEMPT_LINE(2))
+    assert.equal(exemptLine({ ...EXEMPT, count: 7 }), EXEMPT_LINE(7))
+    assert.equal(exemptLine({ exempt: false, reason: 'no-changes' }), '')
+    assert.equal(exemptLine(null), '')
+    assert.equal(exemptLine(undefined), '')
+    assert.equal(exemptLine(), '')
+  })
+
+  test('U9 refusalLine: reason 아홉의 까닭이 C2의 글자와 같다', () => {
+    const cases = [
+      [{ reason: 'changes-error', detail: 'git이 없다' }, '작업 트리의 변경을 구하지 못했다: git이 없다'],
+      [{ reason: 'head-error', detail: '확인하지 않았다' }, 'HEAD를 확인하지 못했다: 확인하지 않았다'],
+      [{ reason: 'not-top-level' }, '증거를 찾는 폴더가 저장소 최상위가 아니다 — 폴더 밖의 변경을 보지 못한다'],
+      [{ reason: 'no-profile-file' }, '선언을 담은 프로파일의 경로를 알 수 없다'],
+      [{ reason: 'profile-outside', detail: '../p.yaml' }, '프로파일이 증거를 찾는 저장소 밖에 있다: ../p.yaml'],
+      [{ reason: 'profile-uncommitted', detail: PROFILE }, `프로파일이 HEAD에 없다: ${PROFILE}`],
+      [{ reason: 'profile-changed', detail: PROFILE }, `프로파일이 바뀌었다: ${PROFILE}`],
+      [{ reason: 'no-changes' }, '바뀐 파일이 없다 — 이미 커밋된 변경은 대조하지 못한다'],
+      [{ reason: 'outside-files', files: ['src/x.js'] }, '선언 밖의 파일이 바뀌었다: src/x.js'],
+    ]
+    for (const [finding, why] of cases) assert.equal(refusalLine({ exempt: false, ...finding }), REFUSAL(why), finding.reason)
+  })
+
+  test('U9 refusalLine: 선언 밖 파일은 셋까지 잇고 넘으면 남은 수를 붙인다', () => {
+    const outside = (files) => refusalLine({ exempt: false, reason: 'outside-files', files })
+    assert.equal(outside(['a', 'b', 'c']), REFUSAL('선언 밖의 파일이 바뀌었다: a · b · c'))
+    assert.equal(outside(['a', 'b', 'c', 'd']), REFUSAL('선언 밖의 파일이 바뀌었다: a · b · c 외 1개'))
+    assert.equal(outside(['a', 'b', 'c', 'd', 'e']), REFUSAL('선언 밖의 파일이 바뀌었다: a · b · c 외 2개'))
+  })
+
+  test('U9 refusalLine: 면제가 아닌 결과에만 줄을 내고 그 밖에는 빈 문자열이다', () => {
+    assert.equal(refusalLine(EXEMPT), '')
+    assert.equal(refusalLine(null), '')
+    assert.equal(refusalLine(undefined), '')
+    assert.equal(refusalLine(), '')
+  })
+
+  test('U10 renderExemptionNotice: 판정 역할이면 여섯 원소, 아니면 다섯이고 C2의 줄과 같다', () => {
+    const finding = { exempt: true, count: 3, patterns: ['docs/**', 'README.md', 'tooling/briefing/**'], profileFiles: [PROFILE, 'local.yaml'] }
+    const judged = renderExemptionNotice(finding, true)
+    assert.deepEqual(judged, [
+      '',
+      '해당 없음 승인 면제  (e2e 계층)',
+      '  ✓ 사람의 승인을 요구하지 않는다 — 바뀐 파일 3개가 전부 프로파일이 선언한 경로 안이다 (ADR-0081)',
+      '  선언  e2eExemptPaths: docs/** · README.md · tooling/briefing/**   ←  .agent-harness/profile.yaml · local.yaml',
+      '  작업 트리와 HEAD를 견준 것이다 — 선언 밖의 파일이나 프로파일을 고치면 승인이 필요해지고, 이미 커밋된 변경은 보지 못한다',
+      '  판정 단계다 — 이 묶음을 판정 역할에게 그대로 넘긴다',
+    ])
+    assert.deepEqual(renderExemptionNotice(finding, false), judged.slice(0, 5))
+    assert.equal(judged.some((line) => line.includes('해당 없음 판정의 승인')), false)
+  })
+
+  test('U10 renderExemptionNotice: 면제가 아니거나 null이면 빈 배열이다', () => {
+    assert.deepEqual(renderExemptionNotice({ exempt: false, reason: 'no-changes' }, true), [])
+    assert.deepEqual(renderExemptionNotice(null, true), [])
+    assert.deepEqual(renderExemptionNotice(undefined, false), [])
+    assert.deepEqual(renderExemptionNotice(), [])
+  })
+
+  const RECORD_NOTICE = (layer) =>
+    `알림: ${layer} 계층의 해당 없음은 사람의 승인 기록(approval-record = granted)이 있어야 판정을 통과한다 (ADR-0066).`
+  const RECORD_MISSING = '  ⚠ 승인 기록이 아직 없다 — 사람에게 받아 적는다. 역할이 만들지 않는다'
+  const RECORD_GRANTED = '  ✓ 승인 기록이 있다 (approval-record = granted) — 이 판정에 대한 승인인지는 그 원본 파일로 확인한다'
+  const HOW_TO = 'npm run record -- change specification approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로> --profile .agent-harness/profile.yaml --run r1'
+
+  test('U11 applicabilityRecordNotice: 통합 계층은 승인이 없으면 네 줄, 있으면 세 줄이다', () => {
+    assert.deepEqual(
+      applicabilityRecordNotice({ kind: 'test.integration.applicability', status: 'not-applicable', approval: 'missing', howTo: HOW_TO, finding: null }),
+      ['', RECORD_NOTICE('integration'), RECORD_MISSING, `  적는 법  ${HOW_TO}`],
+    )
+    assert.deepEqual(
+      applicabilityRecordNotice({ kind: 'test.integration.applicability', status: 'not-applicable', approval: 'granted', howTo: HOW_TO, finding: null }),
+      ['', RECORD_NOTICE('integration'), RECORD_GRANTED],
+    )
+  })
+
+  test('U11 applicabilityRecordNotice: E2E가 면제면 승인을 요구하지 않는다는 세 줄이다', () => {
+    const expected = [
+      '',
+      '알림: e2e 계층의 해당 없음에 사람의 승인을 요구하지 않는다 — 바뀐 파일 2개가 전부 프로파일이 선언한 경로 안이다 (ADR-0081).',
+      '  작업 트리와 HEAD를 견준 것이다 — 선언 밖의 파일이나 프로파일을 고치면 승인이 필요해진다. 판정 단계의 안내가 다시 대조한다',
+    ]
+    assert.deepEqual(
+      applicabilityRecordNotice({ kind: 'test.e2e.applicability', status: 'not-applicable', approval: 'missing', howTo: HOW_TO, finding: EXEMPT }),
+      expected,
+    )
+  })
+
+  test('U11 applicabilityRecordNotice: E2E가 면제가 아니고 승인이 없으면 까닭 줄까지 다섯 줄이다', () => {
+    const finding = { exempt: false, reason: 'outside-files', files: ['src/x.js'] }
+    assert.deepEqual(
+      applicabilityRecordNotice({ kind: 'test.e2e.applicability', status: 'not-applicable', approval: 'missing', howTo: HOW_TO, finding }),
+      ['', RECORD_NOTICE('e2e'), RECORD_MISSING, `  적는 법  ${HOW_TO}`, `  ${REFUSAL('선언 밖의 파일이 바뀌었다: src/x.js')}`],
+    )
+    assert.deepEqual(
+      applicabilityRecordNotice({ kind: 'test.e2e.applicability', status: 'not-applicable', approval: 'granted', howTo: HOW_TO, finding }),
+      ['', RECORD_NOTICE('e2e'), RECORD_GRANTED, `  ${REFUSAL('선언 밖의 파일이 바뀌었다: src/x.js')}`],
+    )
+    // 대조하지 않았으면(null) 까닭 줄이 없다.
+    assert.deepEqual(
+      applicabilityRecordNotice({ kind: 'test.e2e.applicability', status: 'not-applicable', approval: 'missing', howTo: HOW_TO, finding: null }),
+      ['', RECORD_NOTICE('e2e'), RECORD_MISSING, `  적는 법  ${HOW_TO}`],
+    )
+  })
+
+  test('U11 applicabilityRecordNotice: howTo가 없으면 적는 법 줄이 없다', () => {
+    for (const howTo of [undefined, '', 3]) {
+      assert.deepEqual(
+        applicabilityRecordNotice({ kind: 'test.integration.applicability', status: 'not-applicable', approval: 'missing', howTo }),
+        ['', RECORD_NOTICE('integration'), RECORD_MISSING],
+        String(howTo),
+      )
+    }
+  })
+
+  test('U11 applicabilityRecordNotice: 통합 계층에는 finding을 줘도 면제 · 까닭 줄이 없다', () => {
+    const expected = ['', RECORD_NOTICE('integration'), RECORD_MISSING, `  적는 법  ${HOW_TO}`]
+    for (const finding of [EXEMPT, { exempt: false, reason: 'no-changes' }]) {
+      assert.deepEqual(
+        applicabilityRecordNotice({ kind: 'test.integration.applicability', status: 'not-applicable', approval: 'missing', howTo: HOW_TO, finding }),
+        expected,
+        String(finding.exempt),
+      )
+    }
+  })
+
+  test('U12 applicabilityRecordNotice: 화면 계층 · applicable · 다른 kind · 인자 없음은 빈 배열이다', () => {
+    const base = { status: 'not-applicable', approval: 'missing', howTo: HOW_TO, finding: null }
+    assert.deepEqual(applicabilityRecordNotice({ ...base, kind: 'test.ui.applicability' }), [])
+    assert.deepEqual(applicabilityRecordNotice({ ...base, kind: 'test.e2e.applicability', status: 'applicable' }), [])
+    assert.deepEqual(applicabilityRecordNotice({ ...base, kind: 'test.integration.applicability', status: 'applicable' }), [])
+    assert.deepEqual(applicabilityRecordNotice({ ...base, kind: 'test.unit.result', status: 'passed' }), [])
+    assert.deepEqual(applicabilityRecordNotice({ ...base, kind: 'approval-record', status: 'granted' }), [])
+    assert.deepEqual(applicabilityRecordNotice({}), [])
+    assert.deepEqual(applicabilityRecordNotice(null), [])
+    assert.deepEqual(applicabilityRecordNotice(), [])
+  })
+
+  // ---- headFacts
+
+  const withoutParentRepo = (dir, run) => {
+    const before = process.env.GIT_CEILING_DIRECTORIES
+    process.env.GIT_CEILING_DIRECTORIES = recPath.dirname(dir)
+    try {
+      return run()
+    } finally {
+      if (before === undefined) delete process.env.GIT_CEILING_DIRECTORIES
+      else process.env.GIT_CEILING_DIRECTORIES = before
+    }
+  }
+
+  test('U13 headFacts: 저장소 최상위면 topLevel이 참이고 하위 폴더면 거짓이다', () => {
+    const { repo } = treeRepo((dir, run) => {
+      recFs.mkdirSync(recPath.join(dir, 'sub'))
+      recFs.writeFileSync(recPath.join(dir, 'sub', 's.txt'), 's\n')
+      run('add', '-A')
+      run('commit', '-q', '-m', 'sub')
+    })
+    try {
+      assert.equal(headFacts(repo, [])?.topLevel, true, '최상위')
+      assert.equal(headFacts(recPath.join(repo, 'sub'), [])?.topLevel, false, '하위 폴더')
+    } finally {
+      removeRepo(repo)
+    }
+  })
+
+  test('U13 headFacts: 심볼릭 링크를 지난 경로여도 같은 폴더면 최상위다', () => {
+    const { repo } = treeRepo()
+    const holder = recFs.mkdtempSync(recPath.join(recOs.tmpdir(), 'harness-head-link-'))
+    try {
+      const link = recPath.join(holder, 'link')
+      recFs.symlinkSync(repo, link, 'dir')
+      assert.equal(headFacts(link, [])?.topLevel, true, '링크')
+      assert.equal(headFacts(recFs.realpathSync(repo), [])?.topLevel, true, '실제 경로')
+    } finally {
+      removeRepo(holder)
+      removeRepo(repo)
+    }
+  })
+
+  test('U14 headFacts: committed에는 HEAD에 파일로 있는 것만 준 순서대로 든다', () => {
+    const { repo } = treeRepo((dir, run) => {
+      recFs.mkdirSync(recPath.join(dir, 'conf'))
+      recFs.writeFileSync(recPath.join(dir, 'conf', 'p.yaml'), 'p\n')
+      recFs.writeFileSync(recPath.join(dir, 'b.txt'), 'b\n')
+      run('add', '-A')
+      run('commit', '-q', '-m', 'more')
+    })
+    try {
+      recFs.writeFileSync(recPath.join(repo, 'a.txt'), 'changed\n')
+      recFs.writeFileSync(recPath.join(repo, 'new.txt'), 'n\n')
+      recFs.mkdirSync(recPath.join(repo, '.harness'))
+      recFs.writeFileSync(recPath.join(repo, '.harness', 'local.yaml'), 'l\n')
+      const paths = ['conf/p.yaml', 'new.txt', '.harness/local.yaml', 'missing.txt', '../x', '/abs/a.txt', 'conf', 'a.txt', 'b.txt']
+      assert.deepEqual(headFacts(repo, paths), { topLevel: true, committed: ['conf/p.yaml', 'a.txt', 'b.txt'] })
+      assert.deepEqual(headFacts(repo, ['b.txt', 'a.txt']), { topLevel: true, committed: ['b.txt', 'a.txt'] })
+    } finally {
+      removeRepo(repo)
+    }
+  })
+
+  test('U14 headFacts: HEAD에 없는 경로만 주면 committed가 비고 error가 아니다', () => {
+    const { repo } = treeRepo()
+    try {
+      recFs.writeFileSync(recPath.join(repo, 'new.txt'), 'n\n')
+      const result = headFacts(repo, ['new.txt', 'missing.txt', '../x'])
+      assert.equal(result?.error, undefined)
+      assert.deepEqual(result?.committed, [])
+    } finally {
+      removeRepo(repo)
+    }
+  })
+
+  test('U15 headFacts: 첫 커밋 전이면 committed가 비어 있다', () => {
+    const repo = recFs.mkdtempSync(recPath.join(recOs.tmpdir(), 'harness-head-fresh-'))
+    try {
+      const git = (...args) => recSpawn('git', ['-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' })
+      git('init', '-q')
+      recFs.writeFileSync(recPath.join(repo, 'a.txt'), 'a\n')
+      recFs.writeFileSync(recPath.join(repo, 'staged.txt'), 's\n')
+      git('add', 'staged.txt')
+      const result = headFacts(repo, ['a.txt', 'staged.txt'])
+      assert.equal(result?.error, undefined)
+      assert.deepEqual(result?.committed, [])
+    } finally {
+      removeRepo(repo)
+    }
+  })
+
+  test('U15 headFacts: git 저장소가 아니면 던지지 않고 한 줄 error다', () => {
+    const dir = recFs.mkdtempSync(recPath.join(recOs.tmpdir(), 'harness-head-none-'))
+    try {
+      withoutParentRepo(dir, () => {
+        const result = headFacts(dir, ['a.txt'])
+        assert.deepEqual(Object.keys(result ?? {}), ['error'])
+        assert.equal(typeof result.error, 'string')
+        assert.notEqual(result.error, '')
+        assert.equal(/[\r\n]/.test(result.error), false)
+      })
+    } finally {
+      removeRepo(dir)
+    }
+  })
+
+  test('U16 headFacts: 부르기 전후의 git status가 같다', () => {
+    const { repo, git } = treeRepo()
+    try {
+      recFs.writeFileSync(recPath.join(repo, 'a.txt'), 'changed\n')
+      recFs.writeFileSync(recPath.join(repo, 'new.txt'), 'n\n')
+      recFs.writeFileSync(recPath.join(repo, 'staged.txt'), 's\n')
+      git('add', 'staged.txt')
+      const before = git('status', '--porcelain').stdout
+      headFacts(repo, ['a.txt', 'new.txt', 'staged.txt'])
+      assert.equal(git('status', '--porcelain').stdout, before)
+    } finally {
+      removeRepo(repo)
+    }
+  })
+
+  // ---- buildStepBriefing · renderStepBriefing
+
+  const specCapability = {
+    evidence: ['ui', 'integration', 'e2e'].map((layer) => ({ kind: `test.${layer}.applicability`, required: true, artifactRequired: true })),
+  }
+  const caps = new Map([
+    ['spec', specCapability],
+    ['review', { evidence: [{ kind: 'review-verdict', required: true, artifactRequired: true }] }],
+    ['plain', { evidence: [] }],
+  ])
+  const layerStep = (id, variant, evidenceKind) => ({
+    id,
+    capability: 'test-design',
+    variant,
+    expectAnyOf: [{ conditions: [{ evidence: evidenceKind, status: 'not-applicable', from: 'contract' }] }],
+  })
+  const exFlow = {
+    id: 'flow-x',
+    steps: [
+      { id: 'contract', capability: 'spec' },
+      layerStep('integration-design', 'integration', 'test.integration.applicability'),
+      layerStep('e2e-design', 'e2e', 'test.e2e.applicability'),
+      {
+        id: 'e2e-implementation',
+        capability: 'plain',
+        expectAnyOf: [{ conditions: [{ evidence: 'test.e2e.red-proof', status: 'moot', from: 'e2e-red' }] }],
+      },
+      { id: 'review', capability: 'review' },
+      { id: 'documentation', capability: 'plain' },
+    ],
+  }
+  const exBrief = (stepId, evidence, extra = {}) =>
+    buildStepBriefing({ workflow: exFlow, stepId, capabilities: caps, profiles: [repoProfile()], evidence, ...extra })
+  const dropExemption = (b) => {
+    const { exemption, ...rest } = b
+    return rest
+  }
+  const realCapabilities = loadCapabilities()
+  const realFlows = readdirSync(new URL('../../workflows/', import.meta.url))
+    .filter((name) => name.endsWith('.yaml'))
+    .map((name) => parseYaml(readFileSync(new URL(`../../workflows/${name}`, import.meta.url), 'utf8')))
+  const realFlow = (id) => realFlows.find((wf) => wf.id === id)
+  const realBrief = (wfId, stepId, evidence, profiles = [repoProfile()]) =>
+    buildStepBriefing({ workflow: realFlow(wfId), stepId, capabilities: realCapabilities, profiles, evidence })
+  const E2E_ONLY = [notApplicable('e2e')]
+  const BOTH = [notApplicable('integration'), notApplicable('e2e')]
+  const OUTSIDE = { changes: { files: ['docs/a.md', 'src/x.js'] } }
+  const OUTSIDE_LINE = `  ${REFUSAL('선언 밖의 파일이 바뀌었다: src/x.js')}`
+
+  test('U17 buildStepBriefing: 판정을 남기는 단계 · 판정 역할 · 넘어가는 E2E 단계가 exemption을 싣는다', () => {
+    const evidence = [notApplicable('e2e', 'contract')]
+    for (const id of ['contract', 'review', 'e2e-design']) {
+      assert.deepEqual(exBrief(id, evidence).exemption, { patterns: PATTERNS }, id)
+    }
+  })
+
+  test('U18 buildStepBriefing: 조건이 하나라도 아니면 exemption 키가 없다', () => {
+    const e2e = [notApplicable('e2e', 'contract')]
+    const both = [notApplicable('integration', 'contract'), notApplicable('e2e', 'contract')]
+    const absent = [
+      ['선언 없는 프로파일', exBrief('review', e2e, { profiles: [{ id: 'repo', kind: 'repository', namespace: 'x' }] })],
+      ['프로파일 없음', exBrief('review', e2e, { profiles: undefined })],
+      ['domain 문서에만 선언', exBrief('review', e2e, { profiles: [domainProfile()] })],
+      ['E2E가 applicable', exBrief('review', [notApplicable('integration', 'contract'), applicable('e2e', 'contract')])],
+      ['증거를 넘기지 않음', exBrief('review', undefined)],
+      ['통합만 해당 없음인 승인 묶음', exBrief('contract', [notApplicable('integration', 'contract')])],
+      ['넘어가는 통합 계층 단계', exBrief('integration-design', both)],
+      ['계층에 속하지 않는 단계', exBrief('documentation', both)],
+      ['처음부터 통과로 넘어가는 E2E 단계', exBrief('e2e-implementation', [...both, record('test.e2e.red-proof', 'moot', 'e2e-red')])],
+    ]
+    for (const [label, briefing] of absent) assert.equal('exemption' in briefing, false, label)
+    assert.equal(exBrief('e2e-implementation', [...both, record('test.e2e.red-proof', 'moot', 'e2e-red')]).passThrough?.reason, 'moot')
+  })
+
+  test('U19 buildStepBriefing: 실제 흐름마다 판정 단계 · 판정 역할 · E2E 계층 단계만 exemption을 싣는다', () => {
+    const evidence = [notApplicable('integration', 'specification'), notApplicable('e2e', 'specification')]
+    for (const id of ['change', 'bugfix', 'change-light', 'review']) {
+      const wf = realFlow(id)
+      const judge = applicabilityJudgeStep(wf.steps, realCapabilities)
+      const expected = wf.steps
+        .filter((s) => s.id === judge || s.capability === 'review' || layerOfStep(s.id) === 'e2e')
+        .map((s) => s.id)
+      const carrying = wf.steps.map((s) => s.id).filter((stepId) => 'exemption' in realBrief(id, stepId, evidence))
+      assert.deepEqual(carrying, expected, id)
+      for (const stepId of carrying) assert.deepEqual(realBrief(id, stepId, evidence).exemption, { patterns: PATTERNS }, `${id}/${stepId}`)
+    }
+  })
+
+  test('U20 renderStepBriefing: 면제면 판정 단계에 승인 묶음 대신 면제 묶음이 머리 뒤 · 계약 이탈 앞에 나온다', () => {
+    const deviation = { kind: 'contract-deviation', status: 'recorded', step: 'logic', summary: '모양을 바꿈', artifact: 'dev.md' }
+    const base = realBrief('change', 'review', [...E2E_ONLY, deviation])
+    const text = renderStepBriefing({ ...base, exemption: exemptInput() })
+    const lines = text.split('\n')
+    assert.equal(text.includes('해당 없음 판정의 승인'), false, '승인 묶음이 없다')
+    const at = lines.indexOf(NOTICE_TITLE)
+    assert.equal(at > 0, true, '면제 묶음이 있다')
+    assert.deepEqual(lines.slice(at - 1, at + 5), noticeLines(2, PATTERNS, [PROFILE], true))
+    assert.equal(lines.filter((l) => l === NOTICE_TITLE).length, 1)
+    const deviationAt = lines.findIndex((l) => l.startsWith('계약 이탈 기록  ('))
+    assert.equal(deviationAt > at, true, '계약 이탈 묶음 앞')
+    const contractAt = lines.indexOf('계약이 있는 곳')
+    assert.equal(contractAt === -1 || contractAt > at, true, '계약이 있는 곳 앞')
+  })
+
+  test('U20 renderStepBriefing: 판정 역할이 아닌 단계의 면제 묶음에는 판정 단계 줄이 없고 넘어간다 · 계약이 있는 곳 앞이다', () => {
+    const spec = realBrief('change', 'specification', E2E_ONLY)
+    const specLines = renderStepBriefing({ ...spec, exemption: exemptInput() }).split('\n')
+    const at = specLines.indexOf(NOTICE_TITLE)
+    assert.equal(at > 0, true, '판정을 남기는 단계에 면제 묶음이 있다')
+    assert.deepEqual(specLines.slice(at - 1, at + 4), noticeLines(2, PATTERNS, [PROFILE], false))
+    assert.equal(specLines.includes(NOTICE_JUDGE), false)
+    for (const title of ['계약을 둘 곳', '계약이 있는 곳']) {
+      const titleAt = specLines.indexOf(title)
+      assert.equal(titleAt === -1 || titleAt > at, true, title)
+    }
+
+    const pass = realBrief('change', 'e2e-design', E2E_ONLY)
+    const passLines = renderStepBriefing({ ...pass, exemption: exemptInput() }).split('\n')
+    const noticeAt = passLines.indexOf(NOTICE_TITLE)
+    assert.equal(noticeAt > 0, true, '넘어가는 E2E 단계에도 면제 묶음이 있다')
+    assert.equal(passLines.indexOf(PASS_LINES[0]) > noticeAt, true, '넘어간다 앞')
+    assert.equal(passLines.includes(NOTICE_JUDGE), false)
+  })
+
+  test('U21 renderStepBriefing: 통합도 해당 없음이면 승인 묶음은 통합 계층만 말하고 바로 뒤에 면제 묶음이 온다', () => {
+    const recordStepHowTo = (lines) => lines.find((l) => l.startsWith('    적는 법  npm run record -- change specification approval-record granted'))
+    const missing = realBrief('change', 'review', BOTH)
+    const lines = renderStepBriefing({ ...missing, exemption: exemptInput() }).split('\n')
+    const titleAt = lines.indexOf(APPROVAL_TITLE(['integration']))
+    assert.equal(titleAt > 0, true, '통합 계층만의 제목')
+    assert.equal(lines.includes(APPROVAL_TITLE(['integration', 'e2e'])), false)
+    const howTo = recordStepHowTo(lines)
+    assert.ok(howTo, '적는 법 줄')
+    assert.deepEqual(lines.slice(titleAt, titleAt + 3), [APPROVAL_TITLE(['integration']), APPROVAL_WARN(['integration']), howTo])
+    assert.deepEqual(lines.slice(titleAt + 3, titleAt + 9), noticeLines(2, PATTERNS, [PROFILE], true))
+
+    const granted = realBrief('change', 'review', [...BOTH, approved('specification')])
+    const grantedLines = renderStepBriefing({ ...granted, exemption: exemptInput() }).split('\n')
+    const grantedAt = grantedLines.indexOf(APPROVAL_TITLE(['integration']))
+    assert.equal(grantedAt > 0, true, '승인이 있을 때의 제목')
+    assert.deepEqual(grantedLines.slice(grantedAt, grantedAt + 8), [
+      APPROVAL_TITLE(['integration']),
+      APPROVAL_GRANTED,
+      ...noticeLines(2, PATTERNS, [PROFILE], true),
+    ])
+  })
+
+  test('U22 renderStepBriefing: 면제가 아니면 까닭 한 줄을 승인 묶음 마지막 줄 아래에 더할 뿐이다', () => {
+    for (const evidence of [E2E_ONLY, [...E2E_ONLY, approved('specification')]]) {
+      const base = realBrief('change', 'review', evidence)
+      const reference = renderStepBriefing(dropExemption(base))
+      const lines = renderStepBriefing({ ...base, exemption: exemptInput(OUTSIDE) }).split('\n')
+      const at = lines.indexOf(OUTSIDE_LINE)
+      assert.equal(at > 0, true, '까닭 줄이 있다')
+      assert.equal(lines.filter((l) => l === OUTSIDE_LINE).length, 1)
+      const title = lines.indexOf(APPROVAL_TITLE(['e2e']))
+      assert.equal(title > 0, true, '승인 묶음이 그대로 있다')
+      const last = evidence.length > E2E_ONLY.length ? APPROVAL_GRANTED : lines[title + 2]
+      assert.equal(lines[at - 1], last, '승인 묶음의 마지막 줄 바로 아래')
+      assert.equal(evidence.length > E2E_ONLY.length ? at === title + 2 : at === title + 3, true, '자리')
+      assert.equal(lines.includes(NOTICE_TITLE), false)
+      assert.equal([...lines.slice(0, at), ...lines.slice(at + 1)].join('\n'), reference)
+    }
+  })
+
+  test('U23 renderStepBriefing: 넘어가는 E2E 단계가 면제면 승인 줄 대신 면제 줄 하나다', () => {
+    const base = realBrief('change', 'e2e-design', E2E_ONLY)
+    const text = renderStepBriefing({ ...base, exemption: exemptInput() })
+    const lines = text.split('\n')
+    const at = lines.indexOf(PASS_LINES[0])
+    assert.equal(at > 0, true)
+    assert.deepEqual(lines.slice(at, at + 4), [...PASS_LINES, `  ${EXEMPT_LINE(2)}`])
+    assert.equal(text.includes('사람의 승인 기록'), false)
+  })
+
+  test('U23 renderStepBriefing: 넘어가는 E2E 단계가 면제가 아니면 지금의 줄 뒤에 까닭 한 줄이다', () => {
+    const base = realBrief('change', 'e2e-design', E2E_ONLY)
+    const reference = renderStepBriefing(dropExemption(base)).split('\n')
+    const lines = renderStepBriefing({ ...base, exemption: exemptInput(OUTSIDE) }).split('\n')
+    const at = lines.indexOf(PASS_LINES[0])
+    assert.equal(at > 0, true)
+    const howTo = lines[at + 4]
+    assert.deepEqual(lines.slice(at, at + 6), [...PASS_LINES, PASS_WARN, howTo, OUTSIDE_LINE])
+    assert.match(howTo, /^ {4}적는 법 {2}npm run record -- change specification approval-record granted/)
+    assert.deepEqual([...lines.slice(0, at + 5), ...lines.slice(at + 6)], reference)
+  })
+
+  test('U23 renderStepBriefing: 넘어가는 통합 단계의 넘어간다 묶음은 exemption을 실어도 바뀌지 않는다', () => {
+    const base = realBrief('change', 'integration-design', BOTH)
+    const reference = renderStepBriefing(dropExemption(base))
+    assert.equal(renderStepBriefing({ ...base, exemption: exemptInput(OUTSIDE) }), reference)
+    const passBlock = (text) => {
+      const lines = text.split('\n')
+      const at = lines.indexOf('넘어간다 — 이 단계는 하지 않는다')
+      const end = lines.findIndex((l, i) => i > at && l === '')
+      return lines.slice(at, end === -1 ? undefined : end)
+    }
+    assert.deepEqual(passBlock(renderStepBriefing({ ...base, exemption: exemptInput() })), passBlock(reference))
+    assert.equal(passBlock(reference).includes(PASS_WARN), true)
+  })
+
+  test('U24 renderStepBriefing: exemption이 없거나 changes가 없으면 키를 지운 출력과 같다', () => {
+    for (const [wfId, stepId, evidence] of [
+      ['change', 'review', E2E_ONLY],
+      ['change', 'specification', BOTH],
+      ['change', 'e2e-design', E2E_ONLY],
+    ]) {
+      const base = realBrief(wfId, stepId, evidence)
+      const reference = renderStepBriefing(dropExemption(base))
+      assert.equal(renderStepBriefing({ ...base, exemption: { patterns: PATTERNS } }), reference, `${stepId} patterns만`)
+      const { changes, ...noChanges } = exemptInput()
+      assert.equal(renderStepBriefing({ ...base, exemption: noChanges }), reference, `${stepId} changes 없음`)
+    }
+  })
+
+  test('U24 buildStepBriefing: 선언을 지운 프로파일의 브리핑과는 exemption 키 하나만 다르다', () => {
+    const evidence = [notApplicable('e2e', 'specification')]
+    const declared = realBrief('change', 'review', evidence)
+    const undeclared = realBrief('change', 'review', evidence, [{ id: 'repo', kind: 'repository', namespace: 'x' }])
+    assert.notDeepEqual(declared, undeclared)
+    assert.deepEqual(dropExemption(declared), undeclared)
+  })
+
+  // ---- 스키마 · 선언
+
+  const schemaValidators = async () => {
+    const { default: Ajv } = await import('ajv/dist/2020.js')
+    const ajv = new Ajv({ allErrors: true, strict: false })
+    const contract = (name) => JSON.parse(read(`packages/manifest-contracts/${name}`))
+    const profileSchema = contract('profile.schema.json')
+    const validateProfile = ajv.compile(profileSchema)
+    const validatePacks = ajv.compile(contract('packs.schema.json'))
+    return { profileSchema, validateProfile, validatePacks }
+  }
+  const minimalProfile = { schemaVersion: 1, id: 'x', kind: 'repository', namespace: 'x' }
+
+  test('U25 프로파일 스키마가 e2eExemptPaths를 받는다', async () => {
+    const { validateProfile } = await schemaValidators()
+    assert.equal(validateProfile({ ...minimalProfile, e2eExemptPaths: ['a/**'] }), true)
+    assert.equal(validateProfile({ ...minimalProfile, e2eExemptPaths: ['docs/**', 'README.md'] }), true)
+  })
+
+  test('U25 프로파일 스키마가 모양이 틀린 선언과 testing 아래의 선언을 거절하고 판은 1이다', async () => {
+    const { profileSchema, validateProfile } = await schemaValidators()
+    for (const bad of [[], [''], [3], ['a', 'a'], 'a/**']) {
+      assert.equal(validateProfile({ ...minimalProfile, e2eExemptPaths: bad }), false, JSON.stringify(bad))
+    }
+    const underLayer = {
+      ...minimalProfile,
+      testing: { layers: { e2e: { libraries: ['node:test'], filePatterns: ['x.e2e.test.mjs'], e2eExemptPaths: ['a/**'] } } },
+    }
+    assert.equal(validateProfile(underLayer), false, 'testing.layers.e2e 아래')
+    assert.equal(validateProfile(minimalProfile), true, '속성이 없는 프로파일')
+    assert.deepEqual(profileSchema.properties.schemaVersion.const, 1)
+  })
+
+  test('U26 팩 목록 스키마가 팩과 base 안의 e2eExemptPaths를 거절한다', async () => {
+    const { validatePacks } = await schemaValidators()
+    const ok = { schemaVersion: 1, namespace: 'x', packs: { web: { title: '웹' } } }
+    assert.equal(validatePacks(ok), true)
+    assert.equal(validatePacks({ ...ok, packs: { web: { title: '웹', e2eExemptPaths: ['a/**'] } } }), false, '팩 안')
+    assert.equal(validatePacks({ ...ok, base: { e2eExemptPaths: ['a/**'] } }), false, 'base 안')
+  })
+
+  const ownProfile = () => parseYaml(read(PROFILE))
+
+  test('U27 이 저장소의 프로파일이 다섯 경로를 이 순서로 선언하고 capabilities는 없다', () => {
+    const declared = ownProfile()?.e2eExemptPaths
+    assert.deepEqual(declared, [
+      'tooling/briefing/**',
+      'docs/**',
+      'README.md',
+      'tooling/validators/contracts.test.mjs',
+      'tooling/validators/generation-failure.test.mjs',
+    ])
+    assert.equal(declared.some((p) => String(p).startsWith('capabilities')), false)
+  })
+
+  // 생성기에서 상대 import를 따라 닿는 .mjs. 동적 import()는 보지 못한다.
+  const generatorClosure = () => {
+    const seen = new Set()
+    const queue = ['tooling/generators/generate.mjs']
+    while (queue.length) {
+      const file = queue.shift()
+      if (seen.has(file)) continue
+      seen.add(file)
+      const text = read(file)
+      for (const match of text.matchAll(/(?:from|import)\s+['"](\.{1,2}\/[^'"]+)['"]/g)) {
+        const target = recPath.posix.normalize(recPath.posix.join(recPath.posix.dirname(file), match[1]))
+        if (target.endsWith('.mjs')) queue.push(target)
+      }
+    }
+    return [...seen]
+  }
+
+  test('U28 이 저장소의 선언이 생성기와 E2E 계층이 읽는 경로에 맞지 않는다', () => {
+    const declared = (ownProfile()?.e2eExemptPaths ?? []).filter((p) => typeof p === 'string' && p !== '')
+    const closure = generatorClosure()
+    assert.ok(closure.includes('tooling/generators/generate.mjs'))
+    assert.ok(closure.includes('tooling/shell.mjs'), '닫힘이 생성기 밖 모듈까지 닿는다')
+    const json = readdirSync(new URL('../../tooling/generators/', import.meta.url))
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => `tooling/generators/${name}`)
+    assert.equal(json.length >= 3, true)
+    const inputs = [
+      'capabilities/x/capability.yaml',
+      'capabilities/x/agents/a.md',
+      'workflows/x.yaml',
+      'packs/packs.yaml',
+      'packs/skills/x/SKILL.md',
+      'packages/orchestrator/orchestrator.yaml',
+      'packages/boundary-contracts/x/SKILL.md',
+    ]
+    const e2ePatterns = ownProfile()?.testing?.layers?.e2e?.filePatterns ?? []
+    const e2eFiles = walk(ROOT, () => true)
+      .map((path) => recPath.relative(ROOT, path).split(recPath.sep).join('/'))
+      .filter((path) => e2ePatterns.some((pattern) => matchesFilePattern(path, pattern)))
+    assert.equal(e2eFiles.length >= 1, true, 'E2E 계층 파일이 있다')
+    const e2eReads = []
+    for (const file of e2eFiles) {
+      for (const match of read(file).matchAll(/\b(?:read|exists)\(\s*['"`]([^'"`]*)/g)) {
+        const literal = match[1].split('${')[0]
+        e2eReads.push(literal, `${literal}x`)
+      }
+    }
+    assert.equal(e2eReads.length > 0, true, 'E2E 파일이 읽는 경로')
+    const guarded = [...closure, ...json, ...inputs, ...e2eFiles, ...e2eReads, PROFILE]
+    const hits = []
+    for (const pattern of declared) {
+      for (const path of guarded) if (matchesFilePattern(path, pattern)) hits.push(`${pattern} ← ${path}`)
+    }
+    assert.deepEqual(hits, [])
+  })
+
+  test('U29 init의 뼈대에 e2eExemptPaths가 없다', () => {
+    const text = skeleton({ id: 'r', namespace: 'r', commandKeys: ['test.unit', 'test.e2e'], conventionKeys: ['preflight'] })
+    assert.equal(text.includes('e2eExemptPaths'), false)
+  })
+
+  // ---- 역할 · 게이트 문서의 소스
+
+  const INTEGRATION_TAIL = '둘 다 거짓이면 해당 없음입니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를 사유에 적습니다.'
+  const APPROVAL_PARAGRAPH = '**통합 · E2E를 해당 없음으로 판정하면 사람의 승인이 있어야 판정 단계를 통과합니다** (ADR-0066).'
+  const E2E_HEAD = '**E2E 계층은 아래 가운데 하나라도 참이면 해당 있음입니다** (ADR-0081).'
+  const E2E_Q1 = '수용 기준의 관찰 지점이 사용자가 시작하는 자리부터 최종 결과까지 간 끝에 있고, unit · ui · integration 테스트가 그 끝을 보지 못하는가.'
+  const E2E_Q2 = '프로파일이 E2E 계층에 배정한 파일(`testing.layers.e2e.filePatterns`) · 수동 절차(`testing.layers.e2e.manual.procedure`) · 사람 확인(`testing.layers.e2e.humanCheck.procedure`)이 이 변경이 바꾸는 값 · 동작을 이미 단언 · 확인하거나, 그것들이 읽는 입력이 이 변경으로 달라지는가.'
+  const E2E_TAIL = 'E2E 계층도 둘 다 거짓이면 해당 없음이고, 질문마다 어떻게 확인했는지를 사유에 적습니다.'
+  const E2E_MANUAL = '러너 없이 수동 절차나 사람 확인만 선언한 계층도 같은 질문으로 읽습니다 — 그 절차 문서가 따라가는 화면 · 흐름 · 값을 이 변경이 바꾸면 둘째 질문이 참입니다.'
+  const E2E_JUDGE = '판정은 두 질문이 합니다. 프로파일의 `e2eExemptPaths`는 판정을 대신하지 않습니다 — 둘째 질문의 「읽는 입력이 달라지는가」에 저장소가 미리 적어 둔 답일 뿐이고, 변경이 전부 그 경로 안이어도 질문 하나가 참이면 해당 있음입니다.'
+  const E2E_EXCEPTION =
+    '**E2E의 해당 없음에는 예외가 하나 있습니다** (ADR-0081). 프로파일이 `e2eExemptPaths`를 선언했고 변경 파일이 전부 그 경로 안이면 승인을 요구하지 않습니다. 면제인지는 스스로 정하지 않습니다 — 판정을 적을 때 기록 명령이, 그 뒤에는 단계 안내가 변경 파일을 대조해 부른 쪽에 알립니다. 반환에는 지금처럼 어느 계층의 승인이 필요한지 올리고, E2E에는 「면제 알림이 없으면」이라고 붙입니다. 통합 계층에는 이 예외가 없습니다.'
+
+  test('U30 계약 고정 역할 문서가 E2E 계층의 두 질문을 통합 계층 뒤 · 승인 문단 앞에 이 순서로 적는다', () => {
+    const spec = fold(read('capabilities/specification/agents/spec.md'))
+    const sentences = [E2E_HEAD, E2E_Q1, E2E_Q2, E2E_TAIL, E2E_MANUAL, E2E_JUDGE]
+    const at = sentences.map((sentence) => spec.indexOf(sentence))
+    sentences.forEach((sentence, i) => assert.equal(at[i] >= 0, true, sentence.slice(0, 30)))
+    assert.deepEqual(at, [...at].sort((a, b) => a - b), '여섯 문장의 순서')
+    assert.equal(spec.includes(`1. ${E2E_Q1}`), true, '1번 질문')
+    assert.equal(spec.includes(`2. ${E2E_Q2}`), true, '2번 질문')
+    const integrationTail = spec.indexOf(INTEGRATION_TAIL)
+    const approval = spec.indexOf(APPROVAL_PARAGRAPH)
+    assert.equal(integrationTail >= 0 && approval >= 0, true, '통합 계층의 맺음과 승인 문단이 그대로 있다')
+    assert.equal(integrationTail < at[0] && at[5] < approval, true, '통합 계층 맺음 뒤 · 승인 문단 앞')
+  })
+
+  test('U30 계약 고정 역할 문서의 E2E 예외 문단이 승인 문단 뒤에 있다', () => {
+    const spec = fold(read('capabilities/specification/agents/spec.md'))
+    const approval = spec.indexOf(APPROVAL_PARAGRAPH)
+    const exception = spec.indexOf(E2E_EXCEPTION)
+    assert.equal(exception >= 0, true, '예외 문단')
+    assert.equal(approval >= 0 && approval < exception, true, '승인 문단 뒤')
+  })
+
+  const REVIEW_SENTENCES = [
+    '안내가 「해당 없음 승인 면제」 묶음을 넘겼으면 그대로 믿지 않고 둘을 봅니다 (ADR-0081).',
+    'base 대비 `git diff`의 변경 파일이 전부 프로파일의 `e2eExemptPaths` 안이고 프로파일 파일이 그 변경에 없는가 — 안내는 작업 트리와 HEAD만 견주므로 이미 커밋된 변경은 여기서만 보입니다.',
+    '선언한 경로가 E2E 계층이 읽는 것(그 계층의 테스트 파일과 그 테스트가 읽는 입력)을 담고 있지 않은가.',
+    '하나라도 아니면 면제가 아닙니다 — 승인 기록이 없으면 **판정하지 않고 되돌립니다.**',
+  ]
+
+  test('U31 판정 역할 문서가 면제 묶음을 받았을 때 보는 것을 test.e2e.result 항목 뒤에 적는다', () => {
+    const source = read('capabilities/review/agents/review.md')
+    const review = fold(source)
+    const at = REVIEW_SENTENCES.map((sentence) => review.indexOf(sentence))
+    REVIEW_SENTENCES.forEach((sentence, i) => assert.equal(at[i] >= 0, true, sentence.slice(0, 30)))
+    assert.deepEqual(at, [...at].sort((a, b) => a - b), '네 문장의 순서')
+    const e2eItem = review.indexOf('`test.e2e.result` 또는 해당 없음 판정')
+    const next = review.indexOf('4. 넘겨받은 기록에')
+    assert.equal(e2eItem >= 0 && next >= 0, true, '앞뒤 항목이 그대로 있다')
+    assert.equal(e2eItem < at[0] && at[3] < next, true, 'test.e2e.result 항목 뒤 · 4번 앞')
+    assert.doesNotMatch(source, /`specification`/)
+  })
+
+  test('U33 게이트 문서 본문이 e2e의 면제 문단을 담고 integration에는 면제가 없다고 말한다', () => {
+    const gate = fold(read('workflows/gates/require-test-evidence.md'))
+    assert.equal(gate.includes('**`e2e`의 `not-applicable`에는 면제가 하나 있다** (ADR-0081).'), true, '첫 문장')
+    assert.equal(gate.includes('`integration`에는 면제가 없다.'), true)
+  })
+
+  test('U34 change-light의 설명은 다섯 문장 그대로다', () => {
+    const { description } = parseYaml(read('workflows/change-light.yaml'))
+    assert.equal(
+      fold(String(description)).trim(),
+      '통합 경계와 사용자 여정을 건드리지 않는 변경을 unit → ui 두 계층의 red-green으로 끝낸다. 프로파일이 사람이 보는 출력을 통합 · E2E 계층에 배정한 저장소에서는 그 출력을 바꾸는 변경을 이 흐름으로 시작하지 않는다. 시작 전에 계약 고정 역할 문서의 통합 계층 두 질문에 답해 본다 (ADR-0072). 요구사항 단계가 없고 integration · e2e 단계가 없다. 계약 고정에서 integration · e2e가 둘 다 해당 없음으로 판정되지 않으면 이 흐름을 쓰지 않고 change로 옮긴다 (ADR-0045).',
+    )
+  })
+
+  test('U34 approval-record를 전이 조건으로 둔 곳은 change-light의 review와 rollout의 apply뿐이다', () => {
+    const found = []
+    for (const wf of realFlows) {
+      for (const step of wf?.steps ?? []) {
+        const conditions = [...(step.expect ?? []), ...(step.expectAnyOf ?? []).flatMap((group) => group?.conditions ?? [])]
+        if (conditions.some((c) => c?.evidence === 'approval-record')) found.push(`${wf.id}/${step.id}`)
+      }
+    }
+    assert.deepEqual(found.sort(), ['change-light/review', 'rollout/apply'])
   })
 }

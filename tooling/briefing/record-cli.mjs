@@ -2,11 +2,21 @@
 // `npm run record -- <workflow> <step> <kind> <status>` — 증거 레코드 한 건을 적는다.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
-import { dirname, relative } from 'node:path'
+import { dirname, relative, resolve, sep } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { knownStepIds, insertedStep, externalConditions } from './step.mjs'
-import { TREE_KINDS, workingTreeSha } from './tree.mjs'
 import {
+  knownStepIds,
+  insertedStep,
+  externalConditions,
+  approvalNoticeOf,
+  applicabilityJudgeStep,
+  recordSelectors,
+} from './step.mjs'
+import { TREE_KINDS, workingTreeSha, workingTreeChanges, headFacts } from './tree.mjs'
+import { exemptionTarget, findExemption } from './exemption.mjs'
+import { readEvidenceRecords } from './evidence.mjs'
+import {
+  applicabilityRecordNotice,
   buildRecord,
   checkRecord,
   checkArtifactValues,
@@ -33,6 +43,8 @@ import {
 const USAGE =
   '사용법: npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]...\n' +
   '        [--produced-by <capability[#variant]>] [--profile <경로>] [--run <runId>] [--dry-run]'
+
+const NOTICE_KINDS = ['test.integration.applicability', 'test.e2e.applicability']
 
 const args = process.argv.slice(2)
 const { paths: profilePaths, used } = profileArgs(args)
@@ -196,4 +208,25 @@ if (stray) {
 const notice = insertedStepNotice(stepId, inserted)
 if (notice !== null) {
   console.log(`\n${notice}`)
+}
+
+if (NOTICE_KINDS.includes(kind) && status === 'not-applicable') {
+  const evidence = readEvidenceRecords(parseYaml(result.text)).records
+  const approval = approvalNoticeOf({ declaredKinds: [kind], evidence })?.approval ?? 'missing'
+  const judge = applicabilityJudgeStep(workflow?.steps, loadCapabilities()) ?? stepId
+  const howTo =
+    `npm run record -- ${workflowId} ${judge} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>` +
+    recordSelectors({ profilePaths, runId: run.runId })
+  const target = kind === 'test.e2e.applicability' ? exemptionTarget({ profiles, evidence }) : null
+  let finding = null
+  if (target) {
+    const profileFiles = profilePaths.map((p) => relative(base, resolve(p)).split(sep).join('/'))
+    finding = findExemption({
+      ...target,
+      profileFiles,
+      changes: workingTreeChanges(base),
+      head: headFacts(base, profileFiles),
+    })
+  }
+  for (const line of applicabilityRecordNotice({ kind, status, approval, howTo, finding })) console.log(line)
 }

@@ -5,6 +5,7 @@ import { matchExpectations, artifactsOf } from './evidence.mjs'
 import { compareTree } from './tree.mjs'
 import { execInvocation, artifactStem, artifactFileName } from './exec.mjs'
 import { crossCheckTarget, findCrossCheck, renderCrossCheck } from './cross-check.mjs'
+import { exemptionTarget, findExemption, exemptLine, refusalLine, renderExemptionNotice } from './exemption.mjs'
 import { layerOfStep } from '../validators/layer-applicability.mjs'
 import { DEFAULT_SPECIFICATION_DIRECTORY, findSpecificationDirectoryProblem } from '../validators/profile-specification.mjs'
 
@@ -588,6 +589,9 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   })
   const recordStep =
     approval !== null || approvalNotice || deviationNotice ? (applicabilityJudgeStep(steps, capabilities) ?? step.id) : null
+  const speaksE2eApproval =
+    (approval !== null && passThrough?.layer === 'e2e') || !!approvalNotice?.layers?.includes('e2e')
+  const exemption = speaksE2eApproval ? exemptionTarget({ profiles, evidence }) : null
   const matches = evidence ? matchExpectations(evidence, step.expect) : null
   const staleNotice = staleNoticeFor({ workflow, capabilities, profiles, evidence, matches, anyOfMatches, capability: step.capability })
 
@@ -617,6 +621,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     // 요구사항 단계에 넘길 프로파일의 사실 (ADR-0069).
     ...(step.capability === REQUIREMENTS_CAPABILITY && hasNoUiLayer(profiles) ? { noUiLayer: true } : {}),
     ...(crossCheck ? { crossCheck } : {}),
+    ...(exemption ? { exemption } : {}),
     ...(approvalNotice ? { approvalNotice: { ...approvalNotice, recordStep } } : {}),
     ...(deviationNotice ? { deviationNotice: { ...deviationNotice, recordStep } } : {}),
     ...(staleNotice ? { staleNotice } : {}),
@@ -898,7 +903,16 @@ export function renderStepBriefing(b) {
   }
 
   out.push(...renderCrossCheck(findCrossCheck(b.crossCheck)))
-  out.push(...renderApprovalNotice(b.approvalNotice, b.workflow, recordSelectors(b)))
+  const exemption = findExemption(b.exemption)
+  let approvalNotice = b.approvalNotice
+  if (exemption?.exempt === true && approvalNotice) {
+    const layers = (approvalNotice.layers ?? []).filter((layer) => layer !== 'e2e')
+    approvalNotice = layers.length > 0 ? { ...approvalNotice, layers } : null
+  }
+  const approvalLines = renderApprovalNotice(approvalNotice, b.workflow, recordSelectors(b))
+  if (exemption?.exempt === false && approvalLines.length > 0) approvalLines.push(`  ${refusalLine(exemption)}`)
+  out.push(...approvalLines)
+  out.push(...renderExemptionNotice(exemption, b.capability === 'review'))
   out.push(...renderDeviationNotice(b.deviationNotice, b.workflow, recordSelectors(b)))
   out.push(...renderStaleNotice(b.staleNotice))
 
@@ -910,14 +924,20 @@ export function renderStepBriefing(b) {
     const recordStep = typeof b.approvalRecordStep === 'string' && b.approvalRecordStep !== '' ? b.approvalRecordStep : b.step
     out.push('', '넘어간다 — 이 단계는 하지 않는다')
     out.push(bullet([why, '역할을 부르지 않고 증거도 남기지 않는다. 다음 단계로 간다.']))
-    if (b.approval === 'granted') out.push(bullet(['✓ 사람의 승인 기록이 있다 (approval-record = granted)']))
-    if (b.approval === 'missing') {
-      out.push(
-        bullet([
-          '⚠ 사람의 승인 기록이 없다 — 이 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다',
-          `  적는 법  npm run record -- ${b.workflow} ${recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${recordSelectors(b)}`,
-        ]),
-      )
+    const e2ePass = b.passThrough.layer === 'e2e'
+    if (e2ePass && exemption?.exempt === true) {
+      out.push(bullet([exemptLine(exemption)]))
+    } else {
+      if (b.approval === 'granted') out.push(bullet(['✓ 사람의 승인 기록이 있다 (approval-record = granted)']))
+      if (b.approval === 'missing') {
+        out.push(
+          bullet([
+            '⚠ 사람의 승인 기록이 없다 — 이 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다',
+            `  적는 법  npm run record -- ${b.workflow} ${recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${recordSelectors(b)}`,
+          ]),
+        )
+      }
+      if (e2ePass && exemption?.exempt === false) out.push(bullet([refusalLine(exemption)]))
     }
   }
 
