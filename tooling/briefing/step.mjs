@@ -207,6 +207,108 @@ export function renderDeviationNotice(notice, workflowId, selectors = '') {
   return out
 }
 
+/**
+ * 조건을 채운 기록 뒤에 앞 단계가 자기 증거를 다시 적었으면 그 단계들.
+ * @param {{order?: Array<string|undefined>|null, declared?: Record<string, string[]>|null, evidence?: object[]|null, found?: object|null}} input
+ * @returns {null | {step: string, redone: string[]}}
+ */
+export function staleMarkOf(input) {
+  const { order, declared, evidence, found } = input ?? {}
+  if (!Array.isArray(order) || !Array.isArray(evidence)) return null
+  if (declared === null || typeof declared !== 'object' || found === null || typeof found !== 'object') return null
+  const i = evidence.lastIndexOf(found)
+  if (i === -1 || typeof found.step !== 'string') return null
+  const p = order.indexOf(found.step)
+  if (p === -1) return null
+  const redone = new Set()
+  const seen = new Set()
+  const keyOf = (e) => (typeof e?.step === 'string' && typeof e.kind === 'string' ? JSON.stringify([e.step, e.kind]) : null)
+  for (let j = 0; j < evidence.length; j++) {
+    const r = evidence[j]
+    const key = keyOf(r)
+    if (key === null) continue
+    const again = seen.has(key)
+    seen.add(key)
+    if (j <= i || !again || r.kind === 'approval-record') continue
+    const q = order.indexOf(r.step)
+    if (q < 0 || q >= p) continue
+    if (!Array.isArray(declared[r.step]) || !declared[r.step].includes(r.kind)) continue
+    redone.add(r.step)
+  }
+  if (redone.size === 0) return null
+  return { step: found.step, redone: order.filter((id, at) => redone.has(id) && order.indexOf(id) === at) }
+}
+
+/** 단계마다 그 단계가 선언한 증거의 kind. 워크플로의 단계와 팩이 끼운 단계를 담는다. @returns {Record<string, string[]>} */
+export function declaredKindsByStep(workflow, capabilities, profiles) {
+  const out = {}
+  if (!Array.isArray(workflow?.steps)) return out
+  const kindsOf = (list) => (Array.isArray(list) ? list : []).map((e) => e?.kind).filter((k) => typeof k === 'string' && k !== '')
+  for (const step of workflow.steps) {
+    if (typeof step?.id !== 'string') continue
+    const capability = capabilities?.get?.(step.capability)
+    out[step.id] = kindsOf(capability?.variants?.[step.variant]?.evidence ?? capability?.evidence)
+  }
+  for (const id of knownStepIds(workflow, profiles)) {
+    if (Object.hasOwn(out, id)) continue
+    out[id] = kindsOf(insertedStep(workflow, id, profiles)?.evidence)
+  }
+  return out
+}
+
+/**
+ * 성립한 조건 가운데 앞 단계를 다시 하기 전의 증거로 성립한 것.
+ * @param {{order?: Array<string|undefined>|null, declared?: Record<string, string[]>|null, evidence?: object[]|null, matches?: Array<{found?: object|null}>|null, anyOfMatches?: Array<Array<{found?: object|null}>>|null, capability?: string|null}} input
+ * @returns {null | {expects: Array<{step: string, redone: string[]}|null>, anyOf: Array<Array<{step: string, redone: string[]}|null>>, rerun: string[], judge: boolean}}
+ */
+export function staleNoticeOf(input) {
+  const { order, declared, evidence, matches, anyOfMatches, capability } = input ?? {}
+  if (!Array.isArray(evidence)) return null
+  const markOf = (m) => (m?.found ? staleMarkOf({ order, declared, evidence, found: m.found }) : null)
+  const expects = Array.isArray(matches) ? matches.map(markOf) : []
+  const anyOf = (Array.isArray(anyOfMatches) ? anyOfMatches : []).map((group) => {
+    const list = Array.isArray(group) ? group : []
+    const held = list.length > 0 && list.every((m) => m?.found)
+    return list.map((m) => (held ? markOf(m) : null))
+  })
+  const marks = [...expects, ...anyOf.flat()].filter(Boolean)
+  if (marks.length === 0) return null
+  const steps = new Set(marks.map((m) => m.step))
+  const rerun = order.filter((id, at) => steps.has(id) && order.indexOf(id) === at)
+  return { expects, anyOf, rerun, judge: capability === 'review' }
+}
+
+/** 낡은 조건 아래의 한 줄(들여쓰기 없이). @param {{step: string, redone: string[]} | null | undefined} mark @returns {string} */
+export function renderStaleMark(mark) {
+  if (!mark) return ''
+  return `⚠ 이 증거 뒤에 앞 단계가 다시 기록됐다 (${mark.redone.join(' · ')}) — 그 다시 하기 전의 것이라 무효일 수 있다. ${mark.step} 단계를 다시 돌려 새로 적으면 이 줄이 사라진다 (ADR-0080)`
+}
+
+/** 다시 돌려야 할 수 있는 단계 묶음의 줄. @param {{rerun: string[], judge: boolean} | null | undefined} notice @returns {string[]} */
+export function renderStaleNotice(notice) {
+  if (!notice) return []
+  const out = [
+    '',
+    `다시 돌려야 할 수 있는 단계  (${notice.rerun.length}개)`,
+    `  ${notice.rerun.join(' · ')}`,
+    '  다시 실행한 단계의 산출에 의존하는 하류 증거는 무효다 — 의존하지 않는 계층까지 다시 돌리지 않는다 (operations.md §1.4.1)',
+  ]
+  if (notice.judge) out.push('  판정 단계다 — 이 묶음을 판정 역할에게 그대로 넘긴다')
+  return out
+}
+
+function staleNoticeFor({ workflow, capabilities, profiles, evidence, matches, anyOfMatches, capability }) {
+  if (!Array.isArray(evidence)) return null
+  return staleNoticeOf({
+    order: fileOrderWithInsertions(workflow, profiles),
+    declared: declaredKindsByStep(workflow, capabilities, profiles),
+    evidence,
+    matches,
+    anyOfMatches,
+    capability,
+  })
+}
+
 /** 고른 프로파일과 실행을 붙이고, 고르지 않은 쪽은 자리표로 남긴다. @returns {string} */
 export function recordSelectorsOrSlots(b) {
   const hasProfile = Array.isArray(b?.profilePaths) && b.profilePaths.some((v) => typeof v === 'string' && v !== '')
@@ -458,7 +560,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   const steps = workflow?.steps ?? []
   const index = steps.findIndex((s) => s?.id === stepId)
   // 워크플로 파일에 없으면 팩이 끼운 단계일 수 있다.
-  if (index === -1) return insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evidenceVocabulary })
+  if (index === -1) return insertedStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence, evidenceVocabulary })
 
   const step = steps[index]
   const capability = capabilities?.get(step.capability)
@@ -486,6 +588,8 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   })
   const recordStep =
     approval !== null || approvalNotice || deviationNotice ? (applicabilityJudgeStep(steps, capabilities) ?? step.id) : null
+  const matches = evidence ? matchExpectations(evidence, step.expect) : null
+  const staleNotice = staleNoticeFor({ workflow, capabilities, profiles, evidence, matches, anyOfMatches, capability: step.capability })
 
   return {
     workflow: workflow.id,
@@ -515,6 +619,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     ...(crossCheck ? { crossCheck } : {}),
     ...(approvalNotice ? { approvalNotice: { ...approvalNotice, recordStep } } : {}),
     ...(deviationNotice ? { deviationNotice: { ...deviationNotice, recordStep } } : {}),
+    ...(staleNotice ? { staleNotice } : {}),
     rerun: rerunFor(capability, variant, profiles, evidence),
     testLayer: testLayerFor(step.variant, profiles),
     specification: specificationFor(capability, variant, profiles),
@@ -526,7 +631,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     expects: step.expect ?? [],
     expectAnyOf: step.expectAnyOf ?? [],
     // 증거를 안 넘기면 대조하지 않는다.
-    matches: evidence ? matchExpectations(evidence, step.expect) : null,
+    matches,
     anyOfMatches,
     passThrough,
     approval,
@@ -553,7 +658,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
  * 팩이 끼운 단계의 브리핑. 그런 단계가 없으면 null.
  * `before` · `parallel-with`는 앵커의 선행 단계 · 게이트 · 전이 조건을 그대로 받고, `after`는 앵커 단계가 끝난 뒤에 돈다.
  */
-function insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evidenceVocabulary }) {
+function insertedStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence, evidenceVocabulary }) {
   const inserted = insertedStep(workflow, stepId, profiles)
   if (!inserted) return null
   const anchor = inserted.anchor
@@ -566,6 +671,9 @@ function insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evi
     capability: inserted.capability ?? null,
     evidence,
   })
+  const matches = evidence ? matchExpectations(evidence, expects) : null
+  const anyOfMatches = evidence ? expectAnyOf.map((g) => matchExpectations(evidence, g?.conditions)) : null
+  const staleNotice = staleNoticeFor({ workflow, capabilities, profiles, evidence, matches, anyOfMatches, capability: null })
   return {
     workflow: workflow.id,
     step: inserted.id,
@@ -582,8 +690,8 @@ function insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evi
     gates: (sharesEntry ? gateNames(anchor.gate) : []).map((name) => ({ name, ...parseGateHeader(gates?.get(name)) })),
     expects,
     expectAnyOf,
-    matches: evidence ? matchExpectations(evidence, expects) : null,
-    anyOfMatches: evidence ? expectAnyOf.map((g) => matchExpectations(evidence, g?.conditions)) : null,
+    matches,
+    anyOfMatches,
     requires: [],
     // 계약의 기본값은 필수다. 읽을 때 기본값을 채우지 않으므로 여기서 채운다.
     evidence: inserted.evidence
@@ -598,6 +706,7 @@ function insertedStepBriefing({ workflow, stepId, profiles, gates, evidence, evi
     skippable: false,
     insertions: [],
     ...(deviationNotice ? { deviationNotice: { ...deviationNotice, recordStep: inserted.id } } : {}),
+    ...(staleNotice ? { staleNotice } : {}),
   }
 }
 
@@ -791,6 +900,7 @@ export function renderStepBriefing(b) {
   out.push(...renderCrossCheck(findCrossCheck(b.crossCheck)))
   out.push(...renderApprovalNotice(b.approvalNotice, b.workflow, recordSelectors(b)))
   out.push(...renderDeviationNotice(b.deviationNotice, b.workflow, recordSelectors(b)))
+  out.push(...renderStaleNotice(b.staleNotice))
 
   if (b.passThrough) {
     const why =
@@ -918,6 +1028,8 @@ export function renderStepBriefing(b) {
         if (tree === null && match.found.tree && b.currentTreeError) {
           out.push(bullet([`        ⚠ 지금 작업 트리를 구하지 못해 대조하지 않았다 — ${b.currentTreeError}`]))
         }
+        const staleMark = b.staleNotice?.expects?.[i]
+        if (staleMark) out.push(bullet([`        ${renderStaleMark(staleMark)}`]))
       } else if (match.superseded) out.push(bullet(['        ⚠ 있었는데 같은 단계의 나중 기록이 바꿨다']))
       else if (match.sameKind) {
         // 판정이 달라서 안 맞는 것이면 그 값을 말한다.
@@ -952,6 +1064,10 @@ export function renderStepBriefing(b) {
               ? ''
               : '  ⚠'
         out.push(bullet([`      · ${conditions}${mark}`]))
+        for (const [c, m] of (groupMatches ?? []).entries()) {
+          const staleMark = b.staleNotice?.anyOf?.[gi]?.[c]
+          if (staleMark) out.push(bullet([`          ${m.expectation.evidence} — ${renderStaleMark(staleMark)}`]))
+        }
         // 다른 값으로 이미 적혀 있으면 그 값을 말한다.
         if (!satisfied) {
           for (const m of groupMatches ?? []) {

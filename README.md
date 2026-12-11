@@ -298,6 +298,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0077](docs/adr/0077-test-run-tool.md) | 프로파일이 선언한 명령은 도구(`npm run exec`)로 돌리고, 도구가 출력 원본과 종료 코드를 남깁니다. 도구는 판정하지 않습니다. |
 | [ADR-0078](docs/adr/0078-contract-deviation-surfaced.md) | 계약 이탈 기록이 적힌 단계와 그 뒤 단계의 안내가 기록 · 규칙 · 승인 유무를 묶음으로 말하고, 기록 명령은 kind · status로 거절할 때 그 단계가 남기는 증거를 보입니다. 막지 않습니다. |
 | [ADR-0079](docs/adr/0079-record-multiple-artifacts.md) | 증거 한 건이 원본 여럿을 가리킵니다. 기록 명령이 `--artifact`를 여러 번 받아 첫째는 `artifact`에, 전부는 `artifacts` 목록에 적고, 최종 검증의 안내가 계층마다 `--artifact`를 찍습니다. 색인 파일을 만들지 않습니다. |
+| [ADR-0080](docs/adr/0080-stale-after-redo.md) | 앞 단계가 자기 증거를 다시 적은 뒤로 새로 적히지 않은 뒤 단계의 증거로 조건이 성립하면, 단계 안내가 그 조건 아래에 무효일 수 있다는 줄을 내고 다시 돌려야 할 수 있는 단계를 묶음으로 보입니다. 의존하는지는 가리지 않습니다. 막지 않습니다. |
 | [ADR-0069](docs/adr/0069-unattended-run-gaps.md) | 사람 없는 실행이 헛도는 안내 넷을 고칩니다. 프로파일이 선언한 사실은 추론이 아닙니다. |
 | [ADR-0068](docs/adr/0068-briefing-counts-without-git.md) | 단계 안내의 번호는 Git 단계를 빼고 팩이 끼운 단계를 넣어 셉니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |

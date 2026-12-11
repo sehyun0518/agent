@@ -1698,3 +1698,147 @@ test('I62: 최종 검증을 다시 돌릴 때 안내는 이미 있는 원본의 
     assert.ok(again.includes('--artifact <unit 원본 경로> --artifact .harness/runs/r1/final-verification-integration.txt'), again)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+const staleMark = (redone, step) =>
+  `⚠ 이 증거 뒤에 앞 단계가 다시 기록됐다 (${redone}) — 그 다시 하기 전의 것이라 무효일 수 있다. ${step} 단계를 다시 돌려 새로 적으면 이 줄이 사라진다 (ADR-0080)`
+const staleTitle = (n) => `다시 돌려야 할 수 있는 단계  (${n}개)`
+const STALE_RULE = '  다시 실행한 단계의 산출에 의존하는 하류 증거는 무효다 — 의존하지 않는 계층까지 다시 돌리지 않는다 (operations.md §1.4.1)'
+const STALE_JUDGE = '  판정 단계다 — 이 묶음을 판정 역할에게 그대로 넘긴다'
+const STALE_WORDS = ['다시 기록됐다', '다시 돌려야 할 수 있는 단계']
+const UNIT_OK = '          ✓ 있다 — 단위 통과'
+const FINAL_OK = '          ✓ 있다 — 최종 통과'
+const TREE_ZERO = '0000000000000000000000000000000000000000'
+
+const logicFiles = (summary) => ({ kind: 'changed-files', status: 'recorded', step: 'logic', summary })
+const unitPassed = { kind: 'test.unit.result', status: 'passed', step: 'unit-green', summary: '단위 통과' }
+const finalPassed = { kind: 'test.final.result', status: 'passed', step: 'final-verification', summary: '최종 통과' }
+const REDO = [logicFiles('첫 구현'), unitPassed, finalPassed, logicFiles('다시 구현')]
+
+function redoStep(dir, stepId, ...extra) {
+  const r = stepAt(dir, root, 'change', stepId, ...extra)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(r.stderr, '', stepId)
+  return r.stdout
+}
+
+/** line을 찾지 못하면 단언 실패이고, 찾으면 그 줄에서 offset만큼 떨어진 줄을 돌려준다. */
+function lineAt(stdout, line, offset = 1) {
+  const lines = stdout.split('\n')
+  const at = lines.indexOf(line)
+  assert.notEqual(at, -1, stdout)
+  return lines[at + offset]
+}
+
+test('I63: 앞 단계를 다시 한 뒤의 review 안내가 조건 아래 낡음 줄과 묶음을 내고 종료 코드와 증거 파일은 그대로다', () => {
+  const dir = evidenceRepo({ records: REDO })
+  try {
+    const before = readFileSync(evidenceFileOf(dir))
+    for (const extra of [[], ['--strict']]) {
+      const out = redoStep(dir, 'review', ...extra)
+      assert.deepEqual(
+        blockFrom(out, staleTitle(2), 4),
+        [staleTitle(2), '  unit-green · final-verification', STALE_RULE, STALE_JUDGE],
+      )
+      assert.equal(lineAt(out, staleTitle(2), -1), '')
+      assert.equal(lineAt(out, UNIT_OK), `          ${staleMark('logic', 'unit-green')}`)
+      assert.match(lineAt(out, FINAL_OK), /^ {10}⚠ tree가 없다/)
+      assert.equal(lineAt(out, FINAL_OK, 2), `          ${staleMark('logic', 'final-verification')}`)
+    }
+    assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I64: expectAnyOf로 성립한 조건에도 낡음 줄이 붙고 판정 단계가 아니면 판정 줄이 없다', () => {
+  const dir = evidenceRepo({ records: REDO })
+  try {
+    const out = redoStep(dir, 'ui-scaffold')
+    const groupLine = '        · test.unit.result = passed (from: unit-green)  ✓'
+    assert.equal(lineAt(out, groupLine), `            test.unit.result — ${staleMark('logic', 'unit-green')}`)
+    assert.deepEqual(blockFrom(out, staleTitle(1), 3), [staleTitle(1), '  unit-green', STALE_RULE])
+    assert.equal(out.split('\n').includes(STALE_JUDGE), false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const approved = { kind: 'approval-record', status: 'granted', step: 'specification' }
+const NOT_STALE_CASES = {
+  '같은 단계가 다시 적었다': [unitPassed, finalPassed, { ...finalPassed, summary: '최종 다시' }],
+  '조건을 채운 기록이 다시 하기보다 뒤다': [...REDO, unitPassed, finalPassed],
+  '다시 적은 것이 승인 기록뿐이다': [approved, unitPassed, finalPassed, approved],
+  '앞 단계가 처음 적었다': [unitPassed, finalPassed, logicFiles('늦은 처음')],
+  '증거 파일이 없다': null,
+}
+
+test('I65: 낡음이 아닌 경우의 review 안내에는 낡음 글자가 없고 종료 코드는 0이다', () => {
+  for (const [name, records] of Object.entries(NOT_STALE_CASES)) {
+    const dir = evidenceRepo({ records })
+    try {
+      const out = redoStep(dir, 'review')
+      for (const word of STALE_WORDS) assert.equal(out.includes(word), false, `${name}: ${word}\n${out}`)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+})
+
+test('I66: 일부만 다시 돌렸으면 묶음에 남은 단계만 있고 다시 돌린 단계의 낡음 줄은 없다', () => {
+  const dir = evidenceRepo({ records: [...REDO, unitPassed] })
+  try {
+    const out = redoStep(dir, 'review')
+    assert.deepEqual(blockFrom(out, staleTitle(1), 4), [staleTitle(1), '  final-verification', STALE_RULE, STALE_JUDGE])
+    assert.equal(lineAt(out, UNIT_OK).includes('다시 기록됐다'), false)
+    assert.equal(lineAt(out, FINAL_OK, 2), `          ${staleMark('logic · unit-green', 'final-verification')}`)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I67: 낡은 것이 없는 증거의 안내는 낡은 증거의 안내에서 묶음과 낡음 줄을 뺀 것과 바이트로 같다', () => {
+  const dir = evidenceRepo({ records: REDO })
+  try {
+    const withStale = redoStep(dir, 'review').split('\n')
+    const at = withStale.indexOf(staleTitle(2))
+    assert.notEqual(at, -1)
+    const marks = [`          ${staleMark('logic', 'unit-green')}`, `          ${staleMark('logic', 'final-verification')}`]
+    const stripped = withStale.filter((l, i) => !(i >= at - 1 && i <= at + 3) && !marks.includes(l))
+    assert.equal(stripped.length, withStale.length - 7)
+
+    const clean = [...REDO.slice(0, 3), { kind: 'review-findings', status: 'recorded', step: 'review', summary: '지적' }]
+    writeFileSync(evidenceFileOf(dir), evidenceText(clean))
+    assert.equal(redoStep(dir, 'review'), stripped.join('\n'))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I68: 트리 대조 줄과 낡음 줄이 둘 다 해당하면 트리 줄이 먼저 연달아 나온다', () => {
+  const dir = treeRepo()
+  try {
+    const text = evidenceText(REDO).replace('step: final-verification\n', `step: final-verification\n  tree: "${TREE_ZERO}"\n`)
+    assert.ok(text.includes(TREE_ZERO))
+    writeFileSync(evidenceFileOf(dir), text)
+    const out = redoStep(dir, 'review')
+    assert.match(lineAt(out, FINAL_OK), /^ {10}⚠ 지금 작업 트리와 다른 트리에서 나왔다/)
+    assert.equal(lineAt(out, FINAL_OK, 2), `          ${staleMark('logic', 'final-verification')}`)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I69: 팩이 끼운 단계는 순서에 들어 낡음을 가리고 끼우지 않은 프로파일에서는 가리지 않는다', () => {
+  const findings = (summary) => ({ kind: 'review-findings', status: 'recorded', step: 'accessibility', summary })
+  const documented = { kind: 'changed-files', status: 'recorded', step: 'documentation', summary: '문서' }
+  const check = (summary) => ({ kind: 'completeness-check', status: 'passed', step: 'requirements', summary })
+  const impact = { kind: 'documentation-impact', status: 'required', step: 'specification', summary: '문서 필요' }
+  const dir = evidenceRepo({ records: [findings('첫 점검'), documented, findings('다시 점검')] })
+  try {
+    writeFileSync(profileOf(dir), 'id: demo\nkind: repository\npacks: [ui]\n')
+    const out = redoStep(dir, 'final-verification')
+    const groupLine = '        · changed-files = recorded (from: documentation)  ✓'
+    assert.equal(lineAt(out, groupLine), `            changed-files — ${staleMark('accessibility', 'documentation')}`)
+    assert.deepEqual(blockFrom(out, staleTitle(1), 3), [staleTitle(1), '  documentation', STALE_RULE])
+
+    writeFileSync(profileOf(dir), 'id: demo\nkind: repository\npacks: []\n')
+    const plain = redoStep(dir, 'final-verification')
+    for (const word of STALE_WORDS) assert.equal(plain.includes(word), false, word)
+
+    writeFileSync(profileOf(dir), 'id: demo\nkind: repository\npacks: [ui]\n')
+    writeFileSync(evidenceFileOf(dir), evidenceText([check('완결'), impact, check('다시 완결')]))
+    const inserted = redoStep(dir, 'accessibility')
+    assert.ok(
+      inserted.split('\n').includes(`            documentation-impact — ${staleMark('requirements', 'specification')}`),
+      inserted,
+    )
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
