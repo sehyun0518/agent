@@ -1842,3 +1842,474 @@ test('I69: 팩이 끼운 단계는 순서에 들어 낡음을 가리고 끼우�
     )
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+const EXEMPT_TITLE = '해당 없음 승인 면제  (e2e 계층)'
+const E2E_TITLE = `${APPROVAL_TITLE}  (e2e 계층)`
+const E2E_MISSING = '  ⚠ 사람의 승인 기록이 없다 — e2e 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다'
+const PASS_E2E = [
+  PASS_TITLE,
+  '  e2e 계층이 이 변경에 해당 없다고 판정됐다 (ADR-0038)',
+  '  역할을 부르지 않고 증거도 남기지 않는다. 다음 단계로 간다.',
+]
+const PASS_MISSING = '  ⚠ 사람의 승인 기록이 없다 — 이 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다'
+const EXEMPT_PATTERNS = ['docs/**', 'tooling/briefing/**']
+const exemptLineOf = (count) =>
+  `  ✓ 사람의 승인을 요구하지 않는다 — 바뀐 파일 ${count}개가 전부 프로파일이 선언한 경로 안이다 (ADR-0081)`
+const exemptBlock = (count, { judge }) => [
+  EXEMPT_TITLE,
+  exemptLineOf(count),
+  '  선언  e2eExemptPaths: docs/** · tooling/briefing/**   ←  .agent-harness/profile.yaml',
+  '  작업 트리와 HEAD를 견준 것이다 — 선언 밖의 파일이나 프로파일을 고치면 승인이 필요해지고, 이미 커밋된 변경은 보지 못한다',
+  ...(judge ? [DEVIATION_JUDGE] : []),
+]
+const refusalOf = (why) => `  e2e 계층의 승인을 면제하지 않았다 — ${why} (ADR-0081)`
+const REFUSAL_AT = '  e2e 계층의 승인을 면제하지 않았다 — '
+const CHANGES_ERROR = /^ {2}e2e 계층의 승인을 면제하지 않았다 — 작업 트리의 변경을 구하지 못했다: \S.* \(ADR-0081\)$/
+const howToOf = (dir) => `    적는 법  npm run record -- change specification ${RECORD_TAIL}${selectorsOf(dir)}`
+const e2eApproval = (dir) => [E2E_TITLE, E2E_MISSING, howToOf(dir)]
+const E2E_ONLY_NA = [
+  { kind: 'test.integration.applicability', status: 'applicable' },
+  { kind: 'test.e2e.applicability', status: 'not-applicable' },
+]
+const INTEGRATION_ONLY = [{ kind: 'test.integration.applicability', status: 'applicable' }]
+const recordNotice = (layer, dir) => [
+  '',
+  `알림: ${layer} 계층의 해당 없음은 사람의 승인 기록(approval-record = granted)이 있어야 판정을 통과한다 (ADR-0066).`,
+  '  ⚠ 승인 기록이 아직 없다 — 사람에게 받아 적는다. 역할이 만들지 않는다',
+  `  적는 법  npm run record -- change specification ${RECORD_TAIL}${selectorsOf(dir)}`,
+]
+const RECORD_GRANTED = '  ✓ 승인 기록이 있다 (approval-record = granted) — 이 판정에 대한 승인인지는 그 원본 파일로 확인한다'
+const recordExempt = (count) => [
+  '',
+  `알림: e2e 계층의 해당 없음에 사람의 승인을 요구하지 않는다 — 바뀐 파일 ${count}개가 전부 프로파일이 선언한 경로 안이다 (ADR-0081).`,
+  '  작업 트리와 HEAD를 견준 것이다 — 선언 밖의 파일이나 프로파일을 고치면 승인이 필요해진다. 판정 단계의 안내가 다시 대조한다',
+]
+
+/**
+ * @param {{records?: object[], kind?: string, patterns?: string[]|null, ignoreProfile?: boolean, repo?: boolean, sub?: string}} options
+ * @returns {{top: string, dir: string}} top은 저장소 뿌리, dir은 프로파일과 증거가 있는 폴더
+ */
+function exemptRepo({ records = E2E_ONLY_NA, kind = 'repository', patterns = EXEMPT_PATTERNS, ignoreProfile = false, repo = true, sub = '' } = {}) {
+  const top = realpathSync(mkdtempSync(join(tmpdir(), 'harness-e2e-exempt-')))
+  const dir = sub ? join(top, sub) : top
+  mkdirSync(join(dir, '.agent-harness'), { recursive: true })
+  mkdirSync(join(dir, '.harness/runs/r1'), { recursive: true })
+  mkdirSync(join(top, 'docs'))
+  mkdirSync(join(top, 'src'))
+  const declared = patterns ? `e2eExemptPaths: [${patterns.map((p) => JSON.stringify(p)).join(', ')}]\n` : ''
+  writeFileSync(profileOf(dir), `id: demo\nkind: ${kind}\npacks: []\n${declared}`)
+  writeFileSync(join(top, '.gitignore'), `.harness/\n${ignoreProfile ? '.agent-harness/\n' : ''}`)
+  writeFileSync(join(top, 'docs/a.md'), 'a\n')
+  writeFileSync(join(top, 'src/a.js'), 'a\n')
+  writeFileSync(evidenceFileOf(dir), evidenceText(records))
+  if (repo) {
+    git(top, 'init', '-q')
+    git(top, 'add', '-A')
+    git(top, 'commit', '-q', '-m', 'init')
+  }
+  return { top, dir }
+}
+
+function changeInside(top) {
+  writeFileSync(join(top, 'docs/a.md'), 'changed\n')
+  mkdirSync(join(top, 'tooling/briefing'), { recursive: true })
+  writeFileSync(join(top, 'tooling/briefing/n.mjs'), 'new\n')
+}
+
+function changeOutside(top) {
+  writeFileSync(join(top, 'src/a.js'), 'changed\n')
+  mkdirSync(join(top, 'newdir'), { recursive: true })
+  writeFileSync(join(top, 'newdir/b.js'), 'new\n')
+}
+
+function briefAt(dir, flow, stepId, ...extra) {
+  const r = stepAt(dir, root, flow, stepId, ...extra)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  return r.stdout
+}
+
+const recordApplicability = (dir, layer, ...extra) =>
+  recordAt(dir, 'r1', 'change', 'specification', `test.${layer}.applicability`, 'not-applicable',
+    '--summary', '판정', '--artifact', 'x.md', ...extra)
+
+/** 표준 출력이 lines로 끝나는지. 아니면 단언 실패다. */
+function assertEndsWith(stdout, lines) {
+  const tail = stdout.split('\n').slice(-(lines.length + 1))
+  assert.deepEqual(tail, [...lines, ''], stdout)
+}
+
+test('I70: 선언 안만 고친 review 안내는 승인 묶음 대신 면제 묶음 다섯 줄을 내고 specification은 넘김 줄 없이 네 줄이다', () => {
+  const { top, dir } = exemptRepo()
+  try {
+    changeInside(top)
+    const review = briefAt(dir, 'change', 'review')
+    assert.equal(review.includes(APPROVAL_TITLE), false, review)
+    assert.deepEqual(blockFrom(review, EXEMPT_TITLE, 5), exemptBlock(2, { judge: true }))
+    assert.equal(lineAt(review, EXEMPT_TITLE, -1), '')
+
+    const spec = briefAt(dir, 'change', 'specification')
+    assert.equal(spec.includes(APPROVAL_TITLE), false, spec)
+    assert.deepEqual(blockFrom(spec, EXEMPT_TITLE, 4), exemptBlock(2, { judge: false }))
+    assert.equal(spec.split('\n').includes(DEVIATION_JUDGE), false, spec)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I71: 선언 안만 고쳤으면 넘어가는 e2e 단계마다 면제 묶음 뒤에 승인 줄 대신 면제 줄을 내고 증거 파일과 종료 코드는 그대로다', () => {
+  const { top, dir } = exemptRepo()
+  try {
+    changeInside(top)
+    const before = readFileSync(evidenceFileOf(dir))
+    const outputs = {}
+    for (const stepId of ['e2e-design', 'e2e-red', 'e2e-implementation', 'e2e-green']) {
+      const plain = stepAt(dir, root, 'change', stepId)
+      const strict = stepAt(dir, root, 'change', stepId, '--strict')
+      assert.equal(strict.status, plain.status, stepId)
+      assert.equal(plain.status, 0, plain.stdout + plain.stderr)
+      outputs[stepId] = plain.stdout
+    }
+    assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+    for (const [stepId, out] of Object.entries(outputs)) {
+      assert.deepEqual(blockFrom(out, PASS_TITLE, 4), [...PASS_E2E, exemptLineOf(2)], stepId)
+      assert.equal(out.includes('사람의 승인 기록'), false, `${stepId}\n${out}`)
+      assert.deepEqual(blockFrom(out, EXEMPT_TITLE, 4), exemptBlock(2, { judge: false }), stepId)
+      assert.equal(out.split('\n').includes(DEVIATION_JUDGE), false, stepId)
+      assert.ok(out.indexOf(EXEMPT_TITLE) < out.indexOf(PASS_TITLE), `${stepId}\n${out}`)
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I72: 선언 밖 파일을 고치면 승인 묶음이 지금의 세 줄에 까닭 한 줄을 더하고 그 줄을 뺀 출력이 선언 없는 출력과 같다', () => {
+  const { top, dir } = exemptRepo()
+  try {
+    changeInside(top)
+    changeOutside(top)
+    const why = refusalOf('선언 밖의 파일이 바뀌었다: newdir/b.js · src/a.js')
+    const steps = ['review', 'specification', 'e2e-design']
+    const declared = Object.fromEntries(steps.map((stepId) => [stepId, briefAt(dir, 'change', stepId)]))
+
+    writeFileSync(profileOf(dir), 'id: demo\nkind: repository\npacks: []\n')
+    git(top, 'commit', '-q', '-m', 'undeclare', '--', '.agent-harness/profile.yaml')
+    for (const stepId of steps) {
+      const plain = briefAt(dir, 'change', stepId)
+      const stripped = declared[stepId].split('\n').filter((l) => l !== why).join('\n')
+      assert.equal(stripped, plain, stepId)
+    }
+
+    for (const stepId of ['review', 'specification']) {
+      const out = declared[stepId]
+      assert.deepEqual(blockFrom(out, E2E_TITLE, 4), [...e2eApproval(dir), why], stepId)
+      assert.equal(out.includes(EXEMPT_TITLE), false, out)
+    }
+    const pass = declared['e2e-design']
+    assert.deepEqual(blockFrom(pass, PASS_TITLE, 6), [...PASS_E2E, PASS_MISSING, howToOf(dir), why])
+    assert.equal(pass.includes(EXEMPT_TITLE), false, pass)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I73: 선언 안만 고쳐도 프로파일에 주석 한 줄을 더하면 까닭이 「프로파일이 바뀌었다」다', () => {
+  for (const patterns of [EXEMPT_PATTERNS, [...EXEMPT_PATTERNS, '.agent-harness/**']]) {
+    const { top, dir } = exemptRepo({ patterns })
+    try {
+      changeInside(top)
+      writeFileSync(profileOf(dir), `${readFileSync(profileOf(dir), 'utf8')}# 주석\n`)
+      const out = briefAt(dir, 'change', 'review')
+      assert.deepEqual(blockFrom(out, E2E_TITLE, 4),
+        [...e2eApproval(dir), refusalOf('프로파일이 바뀌었다: .agent-harness/profile.yaml')], patterns.join(' '))
+      assert.equal(out.includes(EXEMPT_TITLE), false, out)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+})
+
+test('I73: 프로파일이 무시돼 커밋되지 않은 저장소에서는 까닭이 「프로파일이 HEAD에 없다」다', () => {
+  const { top, dir } = exemptRepo({ ignoreProfile: true })
+  try {
+    changeInside(top)
+    const out = briefAt(dir, 'change', 'review')
+    assert.deepEqual(blockFrom(out, E2E_TITLE, 4),
+      [...e2eApproval(dir), refusalOf('프로파일이 HEAD에 없다: .agent-harness/profile.yaml')])
+    assert.equal(out.includes(EXEMPT_TITLE), false, out)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I74: git 저장소가 아니면 까닭이 「작업 트리의 변경을 구하지 못했다: 」와 이유이고 승인 묶음의 세 줄과 종료 코드 0은 그대로다', () => {
+  const { top, dir } = exemptRepo({ repo: false })
+  try {
+    changeInside(top)
+    const out = briefAt(dir, 'change', 'review')
+    const block = blockFrom(out, E2E_TITLE, 4)
+    assert.deepEqual(block.slice(0, 3), e2eApproval(dir))
+    assert.match(block[3], CHANGES_ERROR)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I74: 깨끗한 작업 트리에서는 까닭이 「바뀐 파일이 없다」다', () => {
+  const { dir } = exemptRepo()
+  try {
+    const out = briefAt(dir, 'change', 'review')
+    const block = blockFrom(out, E2E_TITLE, 4)
+    assert.deepEqual(block.slice(0, 3), e2eApproval(dir))
+    assert.equal(block[3], refusalOf('바뀐 파일이 없다 — 이미 커밋된 변경은 대조하지 못한다'))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I74: 저장소의 하위 폴더에 프로파일과 증거를 두면 까닭이 「저장소 최상위가 아니다」다', () => {
+  const { top, dir } = exemptRepo({ sub: 'pkg' })
+  try {
+    changeInside(top)
+    const out = briefAt(dir, 'change', 'review')
+    const block = blockFrom(out, E2E_TITLE, 4)
+    assert.deepEqual(block.slice(0, 3), e2eApproval(dir))
+    assert.equal(block[3], refusalOf('증거를 찾는 폴더가 저장소 최상위가 아니다 — 폴더 밖의 변경을 보지 못한다'))
+  } finally { rmSync(top, { recursive: true, force: true }) }
+})
+
+test('I75: kind가 repository가 아닌 프로파일의 선언으로는 면제 묶음도 까닭 줄도 없고 승인 묶음이 지금의 세 줄이다', () => {
+  const { top, dir } = exemptRepo({ kind: 'domain' })
+  try {
+    changeInside(top)
+    const out = briefAt(dir, 'change', 'review')
+    assert.deepEqual(blockFrom(out, E2E_TITLE, 3), e2eApproval(dir))
+    assert.equal(out.split('\n').some((l) => l.startsWith(REFUSAL_AT)), false, out)
+    assert.equal(out.includes(EXEMPT_TITLE), false, out)
+    assert.equal(out.includes('ADR-0081'), false, out)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I76: 선언이 없는 프로파일의 안내는 깨끗한 저장소 · 고친 저장소 · git이 아닌 폴더에서 표준 출력과 종료 코드가 같다', () => {
+  const evidenceSets = {
+    'E2E만 해당 없음': E2E_ONLY_NA,
+    '둘 다 해당 없음': NOT_APPLICABLE_BOTH,
+    '둘 다 해당 없음 + 승인': [...NOT_APPLICABLE_BOTH, GRANTED],
+  }
+  const steps = ['specification', 'e2e-design', 'review', 'documentation', 'final-verification']
+  for (const [name, records] of Object.entries(evidenceSets)) {
+    const { top, dir } = exemptRepo({ records, patterns: null })
+    try {
+      const run = () => steps.map((stepId) => {
+        const r = stepAt(dir, root, 'change', stepId)
+        return { stepId, status: r.status, stdout: r.stdout }
+      })
+      const clean = run()
+      for (const { stepId, stdout } of clean) {
+        assert.equal(stdout.includes('ADR-0081'), false, `${name} · ${stepId}\n${stdout}`)
+        assert.equal(stdout.includes('면제'), false, `${name} · ${stepId}\n${stdout}`)
+      }
+      writeFileSync(join(top, 'src/a.js'), 'changed\n')
+      writeFileSync(join(top, 'src/new.js'), 'new\n')
+      assert.deepEqual(run(), clean, `${name}: 고친 저장소`)
+      git(top, 'checkout', '-q', '--', '.')
+      git(top, 'clean', '-q', '-fd')
+      rmSync(join(top, '.git'), { recursive: true, force: true })
+      assert.deepEqual(run(), clean, `${name}: git이 아닌 폴더`)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+})
+
+test('I77: 선언이 없는 프로파일로 통합 · E2E의 해당 없음이 아닌 것을 적은 표준 출력은 적었다 줄과 레코드 블록뿐이다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const calls = [
+      ['change', 'unit-red', 'test.unit.result', 'failed'],
+      ['change', 'specification', 'test.ui.applicability', 'not-applicable'],
+      ['change', 'specification', 'test.e2e.applicability', 'applicable'],
+      ['change', 'specification', 'approval-record', 'granted'],
+    ]
+    for (const [n, call] of calls.entries()) {
+      const file = evidenceFileOf(dir)
+      const before = existsSync(file) ? readFileSync(file, 'utf8') : ''
+      const r = recordAt(dir, 'r1', ...call, '--summary', '확인', '--artifact', 'x.md')
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      const added = readFileSync(file, 'utf8').slice(before.length)
+      assert.equal(r.stdout, `적었다 — .harness/runs/r1/evidence.yaml  (${n + 1}번째)\n${added}`, call.join(' '))
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I78: 통합 계층의 해당 없음을 적으면 선언 유무와 무관하게 지금의 줄 뒤에 승인 알림 네 줄이 붙고 종료 코드는 0이다', () => {
+  const declared = exemptRepo({ records: INTEGRATION_ONLY })
+  const plain = evidenceRepo({ records: null })
+  try {
+    for (const dir of [declared.dir, plain]) {
+      const file = evidenceFileOf(dir)
+      const before = existsSync(file) ? readFileSync(file, 'utf8') : ''
+      const count = before === '' ? 1 : parseYaml(before).length + 1
+      const r = recordApplicability(dir, 'integration')
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      const added = readFileSync(file, 'utf8').slice(before.length)
+      assert.equal(r.stdout,
+        `적었다 — .harness/runs/r1/evidence.yaml  (${count}번째)\n${added}${recordNotice('integration', dir).join('\n')}\n`)
+    }
+  } finally {
+    rmSync(declared.dir, { recursive: true, force: true })
+    rmSync(plain, { recursive: true, force: true })
+  }
+})
+
+test('I78: 기록 명령의 적는 법이 같은 실행의 specification 안내가 낸 적는 법과 같고 승인 뒤에는 ✓ 한 줄이다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const first = recordApplicability(dir, 'integration')
+    assert.equal(first.status, 0, first.stdout + first.stderr)
+    const howTo = (out) => out.split('\n').map((l) => l.trimStart()).find((l) => l.startsWith('적는 법  npm run record'))
+    const fromRecord = howTo(first.stdout)
+    assert.ok(fromRecord, first.stdout)
+    assert.equal(fromRecord, howTo(briefAt(dir, 'change', 'specification')))
+
+    const granted = recordAt(dir, 'r1', 'change', 'specification', 'approval-record', 'granted',
+      '--summary', '승인', '--artifact', 'x.md')
+    assert.equal(granted.status, 0, granted.stdout + granted.stderr)
+    const again = recordApplicability(dir, 'integration')
+    assert.equal(again.status, 0, again.stdout + again.stderr)
+    assertEndsWith(again.stdout, [
+      '',
+      '알림: integration 계층의 해당 없음은 사람의 승인 기록(approval-record = granted)이 있어야 판정을 통과한다 (ADR-0066).',
+      RECORD_GRANTED,
+    ])
+    assert.equal(again.stdout.includes('승인 기록이 아직 없다'), false, again.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I78: --dry-run도 같은 알림을 내고 증거 파일을 만들지 않으며 거절되는 호출에는 알림이 없다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const refused = recordAt(dir, 'r1', 'change', 'specification', 'test.integration.applicability', 'not-applicable',
+      '--summary', '판정')
+    assert.equal(refused.status, 1, refused.stdout + refused.stderr)
+    assert.equal(refused.stdout.includes('알림'), false, refused.stdout)
+    assert.equal(existsSync(evidenceFileOf(dir)), false)
+
+    const dry = recordApplicability(dir, 'integration', '--dry-run')
+    assert.equal(dry.status, 0, dry.stdout + dry.stderr)
+    assert.equal(existsSync(evidenceFileOf(dir)), false)
+    assertEndsWith(dry.stdout, recordNotice('integration', dir))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I79: 선언이 없는 프로파일로 E2E의 해당 없음을 적으면 알림의 계층이 e2e이고 까닭 줄이 없다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const r = recordApplicability(dir, 'e2e')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assertEndsWith(r.stdout, recordNotice('e2e', dir))
+    assert.equal(r.stdout.includes('ADR-0081'), false, r.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I80: 선언 안만 고친 저장소에서 E2E의 해당 없음을 적으면 면제 두 줄로 끝나고 증거에는 면제가 적히지 않는다', () => {
+  const { top, dir } = exemptRepo({ records: INTEGRATION_ONLY })
+  try {
+    changeInside(top)
+    const r = recordApplicability(dir, 'e2e')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const last = parseYaml(readFileSync(evidenceFileOf(dir), 'utf8')).at(-1)
+    assert.deepEqual(Object.keys(last), ['kind', 'status', 'step', 'workflow', 'summary', 'artifact', 'producedBy'])
+    assertEndsWith(r.stdout, recordExempt(2))
+    assert.equal(r.stdout.includes('approval-record'), false, r.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I81: 선언 밖 파일을 고친 저장소에서 E2E의 해당 없음을 적으면 승인 알림 뒤에 까닭 줄이 오고 종료 코드는 0이다', () => {
+  const { top, dir } = exemptRepo({ records: INTEGRATION_ONLY })
+  try {
+    changeInside(top)
+    writeFileSync(join(top, 'src/a.js'), 'changed\n')
+    const r = recordApplicability(dir, 'e2e')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assertEndsWith(r.stdout, [...recordNotice('e2e', dir), refusalOf('선언 밖의 파일이 바뀌었다: src/a.js')])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I81: git 저장소가 아닌 폴더에서 E2E의 해당 없음을 적어도 종료 코드 0이고 까닭이 변경을 구하지 못했다는 것이다', () => {
+  const { top, dir } = exemptRepo({ records: INTEGRATION_ONLY, repo: false })
+  try {
+    changeInside(top)
+    const r = recordApplicability(dir, 'e2e')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const lines = r.stdout.split('\n')
+    assert.equal(lines.at(-1), '', r.stdout)
+    assert.deepEqual(lines.slice(-6, -2), recordNotice('e2e', dir), r.stdout)
+    assert.match(lines.at(-2), CHANGES_ERROR)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I82: 기록할 때 면제였던 판정도 뒤에 선언 밖 파일을 고치면 review 안내가 승인 묶음과 까닭 줄을 낸다', () => {
+  const { top, dir } = exemptRepo({ records: INTEGRATION_ONLY })
+  try {
+    changeInside(top)
+    const recorded = recordApplicability(dir, 'e2e')
+    assert.equal(recorded.status, 0, recorded.stdout + recorded.stderr)
+    assertEndsWith(recorded.stdout, recordExempt(2))
+
+    const exempt = briefAt(dir, 'change', 'review')
+    assert.deepEqual(blockFrom(exempt, EXEMPT_TITLE, 5), exemptBlock(2, { judge: true }))
+    assert.equal(exempt.includes(APPROVAL_TITLE), false, exempt)
+
+    writeFileSync(join(top, 'src/a.js'), 'changed\n')
+    const after = briefAt(dir, 'change', 'review')
+    assert.deepEqual(blockFrom(after, E2E_TITLE, 4),
+      [...e2eApproval(dir), refusalOf('선언 밖의 파일이 바뀌었다: src/a.js')])
+    assert.equal(after.includes(EXEMPT_TITLE), false, after)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I83: change-light review는 승인 묶음을 integration 계층으로 좁히고 그 뒤에 면제 묶음을 내며 전이 조건 줄은 그대로다', () => {
+  const { top, dir } = exemptRepo({ records: NOT_APPLICABLE_BOTH.map((r) => ({ ...r, workflow: 'change-light' })) })
+  try {
+    changeInside(top)
+    const out = briefAt(dir, 'change-light', 'review')
+    const lines = out.split('\n')
+    const title = `${APPROVAL_TITLE}  (integration 계층)`
+    assert.deepEqual(blockFrom(out, title, 2), [
+      title,
+      '  ⚠ 사람의 승인 기록이 없다 — integration 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다',
+    ])
+    assert.deepEqual(blockFrom(out, EXEMPT_TITLE, 5), exemptBlock(2, { judge: true }))
+    assert.ok(lines.indexOf(title) < lines.indexOf(EXEMPT_TITLE), out)
+    assert.equal(lineAt(out, '  expect  approval-record = granted  (from: specification)'), '          ⚠ 없다')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I84: bugfix의 넘어가는 e2e-red와 bugfix · review 흐름의 review 안내가 면제를 말한다', () => {
+  const { top, dir } = exemptRepo({ records: E2E_ONLY_NA.map((r) => ({ ...r, workflow: 'bugfix' })) })
+  try {
+    changeInside(top)
+    const red = briefAt(dir, 'bugfix', 'e2e-red')
+    assert.deepEqual(blockFrom(red, PASS_TITLE, 4), [...PASS_E2E, exemptLineOf(2)])
+    assert.equal(red.includes('사람의 승인 기록'), false, red)
+    assert.deepEqual(blockFrom(briefAt(dir, 'bugfix', 'review'), EXEMPT_TITLE, 5), exemptBlock(2, { judge: true }))
+
+    writeFileSync(evidenceFileOf(dir), evidenceText(E2E_ONLY_NA.map((r) => ({ ...r, workflow: 'review', step: 'e2e' }))))
+    const review = briefAt(dir, 'review', 'review')
+    assert.deepEqual(blockFrom(review, EXEMPT_TITLE, 5), exemptBlock(2, { judge: true }))
+    assert.equal(review.includes(APPROVAL_TITLE), false, review)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I85: 소비 저장소가 받는 계약 고정 · 판정 역할 문서에 E2E 계층의 질문과 면제 묶음 문장이 있다', () => {
+  const { dir, r } = generateInto('harness-e2e-exempt-roles-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const spec = readFileSync(join(dir, '.claude/agents/spec.md'), 'utf8')
+    assert.match(spec, sentence('**E2E 계층은 아래 가운데 하나라도 참이면 해당 있음입니다** (ADR-0081).'))
+    assert.match(spec, /e2eExemptPaths/)
+    const review = readFileSync(join(dir, '.claude/agents/review.md'), 'utf8')
+    assert.match(review, sentence('안내가 「해당 없음 승인 면제」 묶음을 넘겼으면 그대로 믿지 않고 둘을 봅니다 (ADR-0081).'))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('headFacts: 링크로 커밋된 경로는 HEAD에 있는 파일로 세지 않는다', async () => {
+  const { headFacts } = await import('../briefing/tree.mjs')
+  const { symlinkSync } = await import('node:fs')
+  const { execFileSync } = await import('node:child_process')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'harness-head-')))
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' })
+    git('init', '-q')
+    assert.deepEqual(headFacts(dir, ['a.yaml']), { topLevel: true, committed: [] })
+    writeFileSync(join(dir, 'a.yaml'), 'x')
+    symlinkSync('a.yaml', join(dir, 'link.yaml'))
+    git('add', '-A')
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'c')
+    assert.deepEqual(headFacts(dir, ['a.yaml', 'link.yaml']), { topLevel: true, committed: ['a.yaml'] })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

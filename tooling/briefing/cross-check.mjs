@@ -12,17 +12,24 @@ function matchesSegment(segment, pattern) {
   return new RegExp(`^${source}$`, 's').test(segment)
 }
 
-function matchesSegments(path, at, pattern, from) {
+function matchesSegments(path, at, pattern, from, seen = new Map()) {
   if (from === pattern.length) return at === path.length
+  const key = at * (pattern.length + 1) + from
+  if (seen.has(key)) return seen.get(key)
+  let matched = false
   if (pattern[from] === '**') {
     // 끝의 `**`는 아래 전부이므로 조각이 하나 이상 남아 있어야 한다.
-    if (from === pattern.length - 1) return at < path.length
-    for (let skip = at; skip <= path.length; skip++) {
-      if (matchesSegments(path, skip, pattern, from + 1)) return true
+    if (from === pattern.length - 1) matched = at < path.length
+    else {
+      for (let skip = at; skip <= path.length && !matched; skip++) {
+        matched = matchesSegments(path, skip, pattern, from + 1, seen)
+      }
     }
-    return false
+  } else {
+    matched = at < path.length && matchesSegment(path[at], pattern[from]) && matchesSegments(path, at + 1, pattern, from + 1, seen)
   }
-  return at < path.length && matchesSegment(path[at], pattern[from]) && matchesSegments(path, at + 1, pattern, from + 1)
+  seen.set(key, matched)
+  return matched
 }
 
 /** @returns {boolean} */

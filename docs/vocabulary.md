@@ -159,6 +159,12 @@ green 단계는 넘어가고, red 단계가 같은 실행의 결과를 `test.<la
 `test.<layer>.applicability`가 `not-applicable`이면 그 계층 단계들이 그것을 전이 근거로
 쓴다 (ADR-0038).
 
+통합 · E2E의 `not-applicable`에는 `approval-record: granted`가 함께 있어야 판정을 통과한다
+(ADR-0066). E2E에는 면제가 하나 있다 — 프로파일이 `e2eExemptPaths`를 선언했고 변경 파일이
+전부 그 경로 안이면 승인을 요구하지 않는다 (ADR-0081). 경로 안이라는 것만으로는 모자란다 —
+프로파일 자체를 고친 변경은 선언이 `**`여도 승인을 요구하고, 나머지 조건은 ADR-0081에 있다. 면제는 증거로 적지 않는다. 단계 안내와
+기록 명령의 줄일 뿐이고, 새 `kind`도 새 `status`도 없다.
+
 `documentation-impact`와 같은 구조다. 자기 일의 유무를 스스로 선언하면 **그 판정을
 검증할 근거가 사라진다.**
 

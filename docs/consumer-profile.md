@@ -45,6 +45,7 @@ namespace: <토큰 접두사>
 | `packs` | 팩 목록에서 고른 것. 적은 팩의 규칙 팩 · 도구 · 테스트 계층만 받는다 (ADR-0051) |
 | `commands` | 실행 명령. Capability variant의 `commandKey`가 여기를 찾는다. `preflight`는 어느 변형도 가리키지 않는 규약 키다 |
 | `testing.layers` | 계층별 라이브러리·파일 패턴. 같은 계층의 domain 기본값을 전체 대체 |
+| `e2eExemptPaths` | 이 경로만 바꾼 변경은 E2E 계층이 볼 것이 없다는 선언. 선택 속성이고, 팩은 선언할 수 없다. 변경 파일이 전부 여기 맞으면 E2E 해당 없음에 사람의 승인을 요구하지 않는다 ([아래](#e2e가-볼-것이-없는-경로) · ADR-0081) |
 | `specification.directory` | 계약과 테스트 계획을 두는 곳. 없으면 `docs/specs`. 커밋되는 경로여야 하고 `.harness/` · `.agent-harness/` 아래면 검증기가 거부한다 (ADR-0046) |
 | `conventions` | 컨벤션 문서 **경로**. 내용을 인라인하지 않는다 |
 | `knowledge` | 저장소 상수 문서 참조 |
@@ -134,6 +135,63 @@ repository가 계층을 선언하면 같은 이름의 `commands.test.<layer>`도
 필요한 의존성이나 명령이 없으면 자동 설치하지 않는다.
 네 계층을 모두 선언한 예시는
 [`examples/consumer-repo/.agent-harness/profile.yaml`](../examples/consumer-repo/.agent-harness/profile.yaml)에 있다.
+
+## E2E가 볼 것이 없는 경로
+
+통합 · E2E 계층을 해당 없음으로 넘어가려면 사람의 승인이 있어야 한다 (ADR-0066). 그런데 어떤
+경로는 바꿔도 E2E 계층이 볼 것이 늘 없다 — 그 계층의 테스트도, 테스트가 읽는 입력도 거기 없다.
+그런 경로를 `e2eExemptPaths`로 선언하면, 변경 파일이 전부 그 안일 때 E2E 해당 없음에 승인을
+요구하지 않는다 (ADR-0081). 선언을 커밋한 것이 그 종류의 변경에 대한 한 번의 승인이다. 해당
+여부의 판정은 그대로 계약 고정 단계가 두 질문으로 한다 — 선언은 판정을 대신하지 않고 승인만
+가른다. 통합 계층에는 이 선언이 없다.
+
+```yaml
+e2eExemptPaths:
+  - docs/**
+  - README.md
+```
+
+**적는 것** — 이 경로만 바꾼 변경은 E2E 계층이 볼 것이 없다는 경로. **적으면 안 되는 것** —
+E2E 테스트 파일(`testing.layers.e2e.filePatterns`에 맞는 것), 그 테스트가 읽는 입력, 앱 소스,
+생성기 · 빌드의 입력. 이것들을 담으면 E2E가 볼 변경이 사람 눈을 거치지 않고 지나간다.
+
+패턴은 저장소 뿌리 기준 상대 경로이고 경로 전체와 맞춘다. 뜻이 있는 글자는 `*` · `?` ·
+`**`뿐이다 (ADR-0073) — `README.md`는 최상위의 그 파일에만 맞고 `tooling/README.md`에는
+맞지 않는다. `docs/**`는 `docs` 아래 전부에 맞는다.
+
+**면제되지 않는 경우.** 아래 가운데 하나라도 해당하면 지금처럼 승인이 있어야 한다. 단계
+안내와 기록 명령이 그 까닭을 한 줄로 말한다.
+
+- 선언 밖의 파일을 하나라도 바꿨다(새 경로 포함).
+- 이 프로파일 파일을 바꿨다 — 선언을 더하거나 넓히는 변경도 그렇다.
+- 프로파일이 증거를 찾는 저장소 밖에 있거나 HEAD에 커밋돼 있지 않다(무시되는 프로파일은
+  면제를 세우지 못한다). 프로파일은 저장소 최상위의 `.agent-harness/`에 두고 커밋한다.
+- 증거를 찾는 폴더가 저장소 최상위가 아니다.
+- git이 없거나 실패해 변경을 구하지 못했다, 또는 바뀐 파일이 0개다 — 이미 커밋된 변경은 보지
+  못한다.
+
+대조는 작업 트리와 HEAD를 견준다. 이미 커밋된 변경은 판정 역할이 base 대비 변경으로 본다
+(`workflows/gates/require-test-evidence.md`의 「e2e의 승인 면제」 행). 선언을 넓히는 변경은
+면제되지 않으므로 그 저장소의 리뷰가 본다. 선택 속성이라 `schemaVersion`은 그대로다 (ADR-0027).
+`npm run init`의 뼈대와 예시 프로파일에는 넣지 않는다 — E2E가 무엇을 읽는지 확인한 뒤에 적는다.
+팩 목록의 팩과 `base`에는 적을 수 없다(검증기가 거부하고, 도구도 `kind: repository` 문서의
+선언만 읽는다).
+
+하네스 자신의 선언(`.agent-harness/profile.yaml`)은 다섯이다. 경로마다 E2E 파일
+(`tooling/validators/mirror.e2e.test.mjs`)과 생성기(`tooling/generators/`와 그것이 불러오는
+것)가 읽지 않는다는 것을 확인했다 — 확인한 내용은 [ADR-0081](adr/0081-e2e-exempt-paths.md)에
+있다.
+
+```yaml
+e2eExemptPaths:
+  - tooling/briefing/**
+  - docs/**
+  - README.md
+  - tooling/validators/contracts.test.mjs
+  - tooling/validators/generation-failure.test.mjs
+```
+
+`capabilities/` · `workflows/` · `packs/` · `packages/`는 생성기의 입력이라 넣지 않았다.
 
 ## 권한은 좁힐 수만 있다
 

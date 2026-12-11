@@ -24,6 +24,12 @@
    - `test.ui.result` 또는 해당 없음 판정(`test.ui.applicability: not-applicable`)
    - `test.integration.result` 또는 해당 없음 판정(`test.integration.applicability: not-applicable`)
    - `test.e2e.result` 또는 해당 없음 판정(`test.e2e.applicability: not-applicable`)
+   - 안내가 「해당 없음 승인 면제」 묶음을 넘겼으면 그대로 믿지 않고 둘을 봅니다 (ADR-0081).
+     base 대비 `git diff`의 변경 파일이 전부 프로파일의 `e2eExemptPaths` 안이고 프로파일
+     파일이 그 변경에 없는가 — 안내는 작업 트리와 HEAD만 견주므로 이미 커밋된 변경은 여기서만
+     보입니다. 선언한 경로가 E2E 계층이 읽는 것(그 계층의 테스트 파일과 그 테스트가 읽는
+     입력)을 담고 있지 않은가. 하나라도 아니면 면제가 아닙니다 — 승인 기록이 없으면
+     **판정하지 않고 되돌립니다.**
    - 각 증거의 `status`와 **원본 아티팩트**를 확인합니다. 요약 문자열만 믿지 않습니다.
    - 증거가 없거나 해당 없음 판정이 비어 있으면 **판정하지 않고 되돌립니다.** 어디로
      보낼지는 하네스의 routing이 정합니다.

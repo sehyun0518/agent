@@ -137,7 +137,7 @@ Capability는 프레임워크나 테스트 라이브러리를 직접 선택하�
 | Unit | DOM에 의존하지 않는 순수 함수의 입출력을 검증합니다. | Vitest를 사용합니다. | 동작 변경에서는 생략하지 않습니다. |
 | UI | 실제 컴포넌트의 렌더링과 상호작용을 검증합니다. | Vitest, React Testing Library, user-event를 사용합니다. | UI가 없다는 구체적인 테스트 계획이 있어야 합니다. |
 | Integration | 여러 모듈과 네트워크 경계의 연결을 검증합니다. | Vitest, React Testing Library, MSW를 사용합니다. | 구체적인 사유와 승인이 있어야 합니다. |
-| E2E | 브라우저에서 사용자의 핵심 여정을 검증합니다. | Playwright를 사용합니다. | 구체적인 사유와 승인이 있어야 합니다. |
+| E2E | 브라우저에서 사용자의 핵심 여정을 검증합니다. | Playwright를 사용합니다. | 구체적인 사유와 승인이 있어야 합니다. 프로파일이 선언한 경로 안의 변경이면 승인을 면제합니다(ADR-0081). |
 
 새 UI는 Unit Green 이후에 import 가능한 무동작 scaffold를 먼저 만듭니다. UI 테스트는
 scaffold를 정상적으로 불러온 뒤 렌더링이나 상호작용 단언으로 실패해야 합니다. import,
@@ -299,6 +299,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0078](docs/adr/0078-contract-deviation-surfaced.md) | 계약 이탈 기록이 적힌 단계와 그 뒤 단계의 안내가 기록 · 규칙 · 승인 유무를 묶음으로 말하고, 기록 명령은 kind · status로 거절할 때 그 단계가 남기는 증거를 보입니다. 막지 않습니다. |
 | [ADR-0079](docs/adr/0079-record-multiple-artifacts.md) | 증거 한 건이 원본 여럿을 가리킵니다. 기록 명령이 `--artifact`를 여러 번 받아 첫째는 `artifact`에, 전부는 `artifacts` 목록에 적고, 최종 검증의 안내가 계층마다 `--artifact`를 찍습니다. 색인 파일을 만들지 않습니다. |
 | [ADR-0080](docs/adr/0080-stale-after-redo.md) | 앞 단계가 자기 증거를 다시 적은 뒤로 새로 적히지 않은 뒤 단계의 증거로 조건이 성립하면, 단계 안내가 그 조건 아래에 무효일 수 있다는 줄을 내고 다시 돌려야 할 수 있는 단계를 묶음으로 보입니다. 의존하는지는 가리지 않습니다. 막지 않습니다. |
+| [ADR-0081](docs/adr/0081-e2e-exempt-paths.md) | E2E 계층의 해당 여부를 두 질문으로 가르고, 프로파일이 선언한 경로 안의 변경에는 E2E 해당 없음의 승인을 면제합니다. 기록 명령이 통합 · E2E의 해당 없음을 적는 순간 승인 요구를 알립니다 — 선언하지 않은 저장소에서도 그 호출에는 알림이 붙고, 단계 안내와 다른 기록은 그대로입니다. |
 | [ADR-0069](docs/adr/0069-unattended-run-gaps.md) | 사람 없는 실행이 헛도는 안내 넷을 고칩니다. 프로파일이 선언한 사실은 추론이 아닙니다. |
 | [ADR-0068](docs/adr/0068-briefing-counts-without-git.md) | 단계 안내의 번호는 Git 단계를 빼고 팩이 끼운 단계를 넣어 셉니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |

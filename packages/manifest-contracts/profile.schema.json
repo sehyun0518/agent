@@ -594,6 +594,16 @@
         }
       }
     },
+    "e2eExemptPaths": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "이 경로만 바꾼 변경은 이 저장소의 E2E 계층이 볼 것이 없다는 선언. 변경 파일이 전부 여기에 맞으면 test.e2e.applicability의 not-applicable에 사람의 승인을 요구하지 않는다 (ADR-0081). 저장소 뿌리 기준 상대 경로 패턴이고 뜻이 있는 글자는 * · ? · **뿐이다 (ADR-0073). 이 파일을 고친 변경은 면제되지 않는다. 팩은 선언할 수 없다."
+    },
     "conventions": {
       "type": "array",
       "default": [],

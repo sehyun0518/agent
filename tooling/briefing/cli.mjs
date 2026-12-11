@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // `npm run step <workflow> <step>` — 단계 브리핑을 인쇄한다.
 
-import { TREE_KINDS, workingTreeSha, workingTreeChanges } from './tree.mjs'
+import { TREE_KINDS, workingTreeSha, workingTreeChanges, headFacts } from './tree.mjs'
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
-import { join, basename, relative } from 'node:path'
+import { join, basename, relative, resolve, sep } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { buildStepBriefing, renderStepBriefing, stepIds, knownStepIds, missingEvidenceLine } from './step.mjs'
 import { readEvidenceRecords, lintEvidenceRecords, describeEvidenceProblem } from './evidence.mjs'
@@ -121,6 +121,13 @@ if (treeRecords.length > 0) {
 }
 
 if (briefing.crossCheck) briefing.crossCheck.changes = workingTreeChanges(evidenceBase)
+
+if (briefing.exemption) {
+  const profileFiles = profilePaths.map((path) => relative(evidenceBase, resolve(path)).split(sep).join('/'))
+  briefing.exemption.profileFiles = profileFiles
+  briefing.exemption.changes = briefing.crossCheck?.changes ?? workingTreeChanges(evidenceBase)
+  briefing.exemption.head = headFacts(evidenceBase, profileFiles)
+}
 
 console.log(renderStepBriefing(briefing))
 
