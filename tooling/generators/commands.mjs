@@ -121,7 +121,7 @@ export const TOOL_COMMANDS = [
     name: 'record',
     kind: 'tool',
     script:
-      'npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>] [--profile <경로>] [--run <runId>]',
+      'npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]... [--profile <경로>] [--run <runId>]',
     description:
       '증거 레코드 한 건을 모양을 확인한 뒤 그 흐름의 증거 파일 끝에 덧붙인다. 맞지 않으면 적지 않는다.',
     note:

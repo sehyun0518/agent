@@ -114,12 +114,18 @@ producedBy: test-execution#unit
 - 돌릴 명령은 단계 안내의 「다시 돌릴 명령」에 계층별로 나옵니다. 그 계층마다 「돌리는 법」
   줄로 돌립니다.
 
+원본은 계층마다 따로 나옵니다. 증거 한 건에 계층별 원본을 모두 적습니다 — 기록 명령의 `--artifact`를 계층마다 한 번씩 줍니다.
+원본들을 가리키는 색인 파일을 따로 만들지 않습니다.
+
 ```yaml
 kind: test.final.result
 status: passed | failed | errored
 summary: "unit 142 · ui 61 · integration 23 passed"
 tree: <기록 명령이 적는다>
-artifact: <계층별 실행 출력 원본 경로>
+artifact: <첫째 계층의 원본 경로>   # 기록 명령이 적는다
+artifacts:                          # 둘 이상일 때, 기록 명령이 적는다
+  - <첫째 계층의 원본 경로>
+  - <둘째 계층의 원본 경로>
 producedBy: test-execution#final
 ```
 
@@ -168,6 +174,8 @@ step: specification
 
 **이 역할은 반환이 곧 산출입니다.** 읽기 전용이라 실행 출력은 도구가 남긴 파일이 원본입니다. 그래서 반환을 비울 수는 없지만, 형식은
 지킵니다. 출력을 옮기지 않고 그 경로를 `artifact`에 적습니다. 실패한 테스트는 이름만 적습니다.
+증거 레코드의 `summary`에는 통과 · 실패 건수를 반드시 담습니다.
+건수는 원본 파일에 남은 러너의 요약에서 읽고, 읽지 못했으면 읽지 못했다고 적습니다.
 
 반환에 넣는 것은 넷입니다.
 

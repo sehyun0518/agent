@@ -1,9 +1,9 @@
 // 워크플로 단계 하나를 실행하려면 무엇을 알아야 하는지 모아 준다. 실행하지 않고 선언을 읽어 인쇄할 뿐이다 (ADR-0002 · ADR-0032).
 
 import { extensionApplies, anchoredAt } from '../generators/commands.mjs'
-import { matchExpectations } from './evidence.mjs'
+import { matchExpectations, artifactsOf } from './evidence.mjs'
 import { compareTree } from './tree.mjs'
-import { execInvocation } from './exec.mjs'
+import { execInvocation, artifactStem, artifactFileName } from './exec.mjs'
 import { crossCheckTarget, findCrossCheck, renderCrossCheck } from './cross-check.mjs'
 import { layerOfStep } from '../validators/layer-applicability.mjs'
 import { DEFAULT_SPECIFICATION_DIRECTORY, findSpecificationDirectoryProblem } from '../validators/profile-specification.mjs'
@@ -171,11 +171,12 @@ export function deviationNoticeOf(input) {
     const at = typeof record.step === 'string' ? order.indexOf(record.step) : -1
     if (at > here) continue
     const summary = typeof record.summary === 'string' ? record.summary.split('\n')[0].trim() : ''
-    const artifact = typeof record.artifact === 'string' ? record.artifact.trim() : ''
+    const artifacts = artifactsOf(record)
     records.push({
       step: typeof record.step === 'string' && record.step !== '' ? record.step : null,
       summary: summary || null,
-      artifact: artifact || null,
+      artifact: artifacts[0] ?? null,
+      ...(artifacts.length > 1 ? { others: artifacts.length - 1 } : {}),
     })
   }
   if (records.length === 0) return null
@@ -192,7 +193,8 @@ export function renderDeviationNotice(notice, workflowId, selectors = '') {
   const records = notice.records ?? []
   const out = ['', `계약 이탈 기록  (${records.length}건)`]
   for (const r of records) {
-    out.push(`  ${r.step ?? '?'} — ${r.summary ?? '요약 없음'}  (${r.artifact ? `원본 ${r.artifact}` : '원본 경로 없음'})`)
+    const more = r.others >= 1 ? ` 외 ${r.others}개` : ''
+    out.push(`  ${r.step ?? '?'} — ${r.summary ?? '요약 없음'}  (${r.artifact ? `원본 ${r.artifact}${more}` : '원본 경로 없음'})`)
   }
   out.push('  기록만으로는 진행할 수 없다 — 사람의 승인(approval-record = granted)을 받거나 계약 고정 단계로 되돌린다 (ADR-0014)')
   if (notice.approval === 'granted') {
@@ -203,6 +205,15 @@ export function renderDeviationNotice(notice, workflowId, selectors = '') {
   }
   if (notice.judge) out.push('  판정 단계다 — 이 묶음을 판정 역할에게 그대로 넘긴다')
   return out
+}
+
+/** 고른 프로파일과 실행을 붙이고, 고르지 않은 쪽은 자리표로 남긴다. @returns {string} */
+export function recordSelectorsOrSlots(b) {
+  const hasProfile = Array.isArray(b?.profilePaths) && b.profilePaths.some((v) => typeof v === 'string' && v !== '')
+  const hasRun = typeof b?.runId === 'string' && b.runId !== ''
+  const profile = hasProfile ? recordSelectors({ profilePaths: b.profilePaths }) : ' [--profile <경로>]'
+  const run = hasRun ? recordSelectors({ runId: b.runId }) : ' [--run <runId>]'
+  return `${profile}${run}`
 }
 
 /** 안내 마지막의 증거 위치 줄. @returns {string} */
@@ -324,6 +335,26 @@ export function execInvocations(command, b, layer) {
     }
   }
   return lines
+}
+
+/**
+ * 다시 돌릴 계층이 둘 이상일 때 계층마다 적을 원본. 경로를 미리 알 수 없으면 path가 null이다.
+ * @param {{step?: string, runId?: string, rerun?: Array<object>|null}} b
+ * @returns {null | Array<{layer: string, path: string|null}>}
+ */
+export function rerunArtifacts(b) {
+  if (!Array.isArray(b?.rerun)) return null
+  const runs = b.rerun
+    .filter((layer) => !layer?.notApplicable)
+    .map((layer) => ({ layer: layer.layer, lines: execInvocations(layer, b, layer.layer) }))
+    .filter((run) => run.lines.length > 0)
+  if (runs.length < 2) return null
+  const knownRun = typeof b.runId === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(b.runId)
+  return runs.map(({ layer, lines }) => {
+    const name = lines.length === 1 && !lines[0].includes(' --target ') ? lines[0].match(/ --name (\S+)/)?.[1] : undefined
+    const stem = name ? artifactStem({ name }).stem : undefined
+    return { layer, path: knownRun && stem ? `.harness/runs/${b.runId}/${artifactFileName(stem, 1)}` : null }
+  })
 }
 
 export function commandFor(variant, profiles) {
@@ -973,8 +1004,13 @@ export function renderStepBriefing(b) {
     }
     // 적는 명령을 그대로 낸다. 원본이 전부 필수면 --artifact를 선택처럼 적지 않는다.
     const kinds = b.evidence.filter((e) => e?.kind)
-    const artifact = kinds.length > 0 && kinds.every((e) => e.artifactRequired) ? '--artifact <경로>' : '[--artifact <경로>]'
-    out.push(bullet([`적는 법    npm run record -- ${b.workflow} ${b.step} <kind> <status> --summary "<한 줄>" ${artifact} [--profile <경로>] [--run <runId>]`]))
+    const perLayer = rerunArtifacts(b)
+    const flags = perLayer ? perLayer.map((r) => `--artifact ${r.path ?? `<${r.layer} 원본 경로>`}`).join(' ') : '--artifact <경로>'
+    const artifact = kinds.length > 0 && kinds.every((e) => e.artifactRequired) ? flags : `[${flags}]`
+    out.push(bullet([`적는 법    npm run record -- ${b.workflow} ${b.step} <kind> <status> --summary "<한 줄>" ${artifact}${recordSelectorsOrSlots(b)}`]))
+    if (perLayer) {
+      out.push(bullet([`${' '.repeat(9)}  --artifact는 돌린 계층마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`]))
+    }
   }
 
   if (b.produces.length) {

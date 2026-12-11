@@ -1,6 +1,6 @@
 // 증거 레코드 하나를 모양을 확인한 뒤 파일 끝에 덧붙인다. 판정하지 않는다 (ADR-0052).
 
-import { lintEvidenceRecords } from './evidence.mjs'
+import { lintEvidenceRecords, normalizeArtifacts } from './evidence.mjs'
 
 /** 따옴표 없이 적어도 YAML이 문자열로 읽는 값. 콜론으로 끝나면 키로 읽힌다. */
 const PLAIN = /^\.{0,2}\/?[A-Za-z][A-Za-z0-9_.:#/-]*(?<!:)$/
@@ -10,26 +10,36 @@ const scalar = (value) =>
   PLAIN.test(value) && !RESERVED.has(value.toLowerCase()) ? value : JSON.stringify(value)
 
 // `tree`는 트리를 적어야 하는 증거에만 붙는다 (ADR-0064). `workflow`는 어느 흐름의 레코드인지 가린다 (ADR-0071).
-const FIELDS = ['kind', 'status', 'step', 'workflow', 'summary', 'tree', 'artifact', 'producedBy']
+const FIELDS = ['kind', 'status', 'step', 'workflow', 'summary', 'tree', 'artifact', 'artifacts', 'producedBy']
 
 /**
  * 빈 값은 필드를 두지 않는다 — `summary: ""`는 적은 것처럼 보인다.
- * @param {{kind?: string, status?: string, step?: string, workflow?: string, summary?: string, tree?: string, artifact?: string, producedBy?: string}} input
+ * @param {{kind?: string, status?: string, step?: string, workflow?: string, summary?: string, tree?: string, artifact?: string|string[], producedBy?: string}} input
+ * @returns {Record<string, string|string[]>} 원본이 둘 이상이면 `artifacts`가 더해진다
  */
 export function buildRecord(input) {
   const record = {}
   for (const field of FIELDS) {
+    if (field === 'artifacts') continue
     const value = input?.[field]
-    if (typeof value === 'string' && value.trim() !== '') record[field] = value.trim()
+    if (field === 'artifact' && Array.isArray(value)) {
+      const list = normalizeArtifacts(value)
+      if (list.length > 0) record.artifact = list[0]
+      if (list.length > 1) record.artifacts = list
+    } else if (typeof value === 'string' && value.trim() !== '') record[field] = value.trim()
   }
   return record
 }
 
 /** 레코드 한 건의 YAML. 블록 모양으로 적는다. */
 export function renderRecord(record, indent = '') {
-  const lines = FIELDS.filter((field) => record?.[field] !== undefined).map(
-    (field, i) => `${indent}${i === 0 ? '- ' : '  '}${field}: ${scalar(String(record[field]))}`,
-  )
+  const lines = []
+  for (const field of FIELDS.filter((f) => record?.[f] !== undefined)) {
+    const lead = `${indent}${lines.length === 0 ? '- ' : '  '}`
+    if (Array.isArray(record[field])) {
+      lines.push(`${lead}${field}:`, ...record[field].map((item) => `${indent}    - ${scalar(String(item))}`))
+    } else lines.push(`${lead}${field}: ${scalar(String(record[field]))}`)
+  }
   return `${lines.join('\n')}\n`
 }
 
@@ -48,6 +58,12 @@ export function checkRecord(record, { evidenceVocabulary, stepIds, declared } = 
     problems.push({ problem: 'artifact-required', detail: String(record.kind) })
   }
   return problems
+}
+
+/** `--artifact`를 여럿 주면서 빈 값을 섞었는가. 빈 배열이면 된다. @returns {Array<{problem: 'artifact-empty'}>} */
+export function checkArtifactValues(values) {
+  if (!Array.isArray(values) || values.length < 2) return []
+  return values.some((v) => typeof v !== 'string' || v.trim() === '') ? [{ problem: 'artifact-empty' }] : []
 }
 
 /** 이 단계가 남긴다고 선언하지 않은 kind인가. 거절하지 않고 알리기만 한다. */
@@ -108,7 +124,11 @@ export function appendRecord(text, record, parse) {
     last &&
     typeof last === 'object' &&
     Object.keys(last).length === Object.keys(record).length &&
-    Object.keys(record).every((key) => last[key] === record[key])
+    Object.keys(record).every((key) =>
+      Array.isArray(record[key])
+        ? Array.isArray(last[key]) && last[key].length === record[key].length && record[key].every((v, i) => last[key][i] === v)
+        : last[key] === record[key],
+    )
   return same ? { text: next, count: after.length } : { error: 'cannot-append' }
 }
 
@@ -120,6 +140,7 @@ const REFUSAL = {
   'unknown-kind': (d) => `kind: ${d} 는 어휘에 없다`,
   'status-not-allowed': (d) => `허용되지 않는 status — ${d}`,
   'artifact-required': (d) => `${d} 는 원본 경로가 필수다 — --artifact <경로>`,
+  'artifact-empty': () => '--artifact 값이 비어 있다 — 여럿을 줄 때 빈 값을 섞지 않는다',
   unreadable: (d) => `증거 파일을 읽지 못했다${d ? ` — ${d}` : ''}. 고친 뒤에 다시 적는다`,
   'not-a-record-list': () => '증거 파일이 레코드 목록이 아니다',
   'cannot-append':

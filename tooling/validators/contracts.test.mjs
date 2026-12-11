@@ -8605,3 +8605,396 @@ test('commandDescription: 200자를 넘으면 문장 끝에서 끊고, 문장 �
     assert.match(d, /[.다)…]$/, `${file}: ${d.slice(-20)}`)
   }
 })
+
+// ---------------------------------------------------------------- 증거 한 건이 원본 여럿을 가리킨다
+{
+  const evidenceMod = await import('../briefing/evidence.mjs')
+  const recordMod = await import('../briefing/record.mjs')
+  const stepMod = await import('../briefing/step.mjs')
+  const treeMod = await import('../briefing/tree.mjs')
+  const crossMod = await import('../briefing/cross-check.mjs')
+  const { readFileSync } = await import('node:fs')
+  const { normalizeArtifacts, artifactsOf } = evidenceMod
+  const { buildRecord, renderRecord, appendRecord, checkArtifactValues, checkRecord, describeRefusal } = recordMod
+
+  const doc = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
+  const withoutArtifacts = ({ artifacts, ...rest }) => rest
+
+  test('multi-artifact U1 normalizeArtifacts: 다듬고 거르고 먼저 나온 것만 순서대로 남긴다', () => {
+    for (const bad of [undefined, null, 'a', 1, {}]) assert.deepEqual(normalizeArtifacts(bad), [], String(bad))
+    assert.deepEqual(normalizeArtifacts([' a ', 'b']), ['a', 'b'])
+    assert.deepEqual(normalizeArtifacts(['a', '', '  ', 1, null, undefined, ['x'], {}, 'b']), ['a', 'b'])
+    assert.deepEqual(normalizeArtifacts(['b', 'a', ' b', 'a ', 'c']), ['b', 'a', 'c'])
+    assert.deepEqual(normalizeArtifacts(['./a', 'a', './a']), ['./a', 'a'])
+    assert.deepEqual(normalizeArtifacts([]), [])
+  })
+
+  test('multi-artifact U2 artifactsOf: 레코드가 가리키는 원본 전부를 첫째가 artifact인 배열로 읽는다', () => {
+    for (const bad of [null, undefined, 'a', 7]) assert.deepEqual(artifactsOf(bad), [], String(bad))
+    assert.deepEqual(artifactsOf({ artifact: 'a' }), ['a'])
+    assert.deepEqual(artifactsOf({}), [])
+    assert.deepEqual(artifactsOf({ artifact: 3 }), [])
+    assert.deepEqual(artifactsOf({ artifact: ['a', 'b'] }), [])
+    assert.deepEqual(artifactsOf({ artifact: 'a', artifacts: ['a', 'b'] }), ['a', 'b'])
+    assert.deepEqual(artifactsOf({ artifact: 'a', artifacts: ['b'] }), ['a', 'b'])
+    assert.deepEqual(artifactsOf({ artifacts: ['b', 'c'] }), ['b', 'c'])
+    assert.deepEqual(artifactsOf({ artifact: 'a', artifacts: 'b' }), ['a'])
+    assert.deepEqual(artifactsOf({ artifact: ' a ', artifacts: ['a', 7, 'b'] }), ['a', 'b'])
+  })
+
+  const FULL = {
+    kind: 'test.final.result',
+    status: 'passed',
+    step: 'final-verification',
+    workflow: 'change',
+    summary: 'unit 142 · integration 23 · e2e 11 passed',
+    tree: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
+    producedBy: 'test-execution#final',
+  }
+
+  test('multi-artifact U3 buildRecord: 문자열 artifact는 지금과 같고 artifacts 키가 없다', () => {
+    const record = buildRecord({ ...FULL, artifact: ' a ' })
+    assert.deepEqual(record, { ...FULL, artifact: 'a' })
+    assert.deepEqual(Object.keys(record), ['kind', 'status', 'step', 'workflow', 'summary', 'tree', 'artifact', 'producedBy'])
+  })
+
+  test('multi-artifact U4 buildRecord: 배열 artifact는 다듬어 0 · 1 · 2개 이상으로 가른다', () => {
+    assert.deepEqual(buildRecord({ kind: 'k', artifact: [] }), { kind: 'k' })
+    assert.deepEqual(buildRecord({ kind: 'k', artifact: ['', '  '] }), { kind: 'k' })
+    assert.deepEqual(buildRecord({ kind: 'k', artifact: ['a'] }), { kind: 'k', artifact: 'a' })
+    assert.deepEqual(buildRecord({ kind: 'k', artifact: ['a', 'a'] }), { kind: 'k', artifact: 'a' })
+    assert.deepEqual(buildRecord({ kind: 'k', artifact: ['a', 'b'] }), { kind: 'k', artifact: 'a', artifacts: ['a', 'b'] })
+    assert.deepEqual(buildRecord({ kind: 'k', artifact: [' a ', 'b', 'a'] }), { kind: 'k', artifact: 'a', artifacts: ['a', 'b'] })
+    const full = buildRecord({ ...FULL, artifact: ['x.txt', 'y.txt'] })
+    assert.deepEqual(full, { ...FULL, artifact: 'x.txt', artifacts: ['x.txt', 'y.txt'] })
+    assert.deepEqual(Object.keys(full), ['kind', 'status', 'step', 'workflow', 'summary', 'tree', 'artifact', 'artifacts', 'producedBy'])
+  })
+
+  const BLOCK = [
+    '- kind: test.final.result',
+    '  status: passed',
+    '  step: final-verification',
+    '  workflow: change',
+    '  summary: "unit 142 · integration 23 · e2e 11 passed"',
+    '  tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904"',
+    '  artifact: .harness/runs/r1/final-verification-unit.txt',
+    '  artifacts:',
+    '    - .harness/runs/r1/final-verification-unit.txt',
+    '    - .harness/runs/r1/final-verification-integration.txt',
+    '    - .harness/runs/r1/final-verification-e2e.txt',
+    '  producedBy: test-execution#final',
+    '',
+  ].join('\n')
+  const MULTI = buildRecord({
+    ...FULL,
+    artifact: [
+      '.harness/runs/r1/final-verification-unit.txt',
+      '.harness/runs/r1/final-verification-integration.txt',
+      '.harness/runs/r1/final-verification-e2e.txt',
+    ],
+  })
+
+  test('multi-artifact U5 renderRecord: artifacts 없는 레코드는 그대로, 있으면 블록 목록으로 적는다', () => {
+    assert.equal(
+      renderRecord({ kind: 'k', status: 's', artifact: 'a.txt', producedBy: 'p' }),
+      '- kind: k\n  status: s\n  artifact: a.txt\n  producedBy: p\n',
+    )
+    assert.equal(renderRecord(MULTI), BLOCK)
+    assert.equal(
+      renderRecord({ kind: 'k', artifact: 'a', artifacts: ['a', 'b'] }, '  '),
+      '  - kind: k\n    artifact: a\n    artifacts:\n      - a\n      - b\n',
+    )
+    assert.equal(
+      renderRecord({ kind: 'k', artifact: 'a b.txt', artifacts: ['a b.txt', 'c.txt'] }),
+      '- kind: k\n  artifact: "a b.txt"\n  artifacts:\n    - "a b.txt"\n    - c.txt\n',
+    )
+  })
+
+  test('multi-artifact U6 renderRecord: 낸 글자를 YAML로 다시 읽으면 레코드와 같다', () => {
+    assert.deepEqual(parseYaml(renderRecord(MULTI)), [MULTI])
+    const odd = { kind: 'k', artifact: 'a b.txt', artifacts: ['a b.txt', 'true', 'x: y', 'c.txt'] }
+    assert.deepEqual(parseYaml(renderRecord(odd)), [odd])
+    assert.deepEqual(parseYaml(`evidence:\n${renderRecord(odd, '  ')}`), { evidence: [odd] })
+  })
+
+  test('multi-artifact U7 appendRecord: 여럿인 레코드를 어느 본문에도 덧붙이고 하나인 레코드의 글자는 그대로다', () => {
+    const two = { kind: 'k', status: 's', artifact: 'a', artifacts: ['a', 'b'] }
+    const block = '- kind: k\n  status: s\n  artifact: a\n  artifacts:\n    - a\n    - b\n'
+    assert.deepEqual(appendRecord(null, two, parseYaml), { text: block, count: 1 })
+    assert.deepEqual(appendRecord('', two, parseYaml), { text: block, count: 1 })
+    const list = '- kind: x\n  status: y\n  step: z\n'
+    assert.deepEqual(appendRecord(list, two, parseYaml), { text: `${list}${block}`, count: 2 })
+    const wrapped = 'evidence:\n  - kind: x\n    status: y\n    step: z\n'
+    const indented = '  - kind: k\n    status: s\n    artifact: a\n    artifacts:\n      - a\n      - b\n'
+    assert.deepEqual(appendRecord(wrapped, two, parseYaml), { text: `${wrapped}${indented}`, count: 2 })
+    const one = { kind: 'k', status: 's', artifact: 'a' }
+    assert.deepEqual(appendRecord(list, one, parseYaml), { text: `${list}- kind: k\n  status: s\n  artifact: a\n`, count: 2 })
+  })
+
+  test('multi-artifact U8 checkArtifactValues: 둘 이상 주면서 빈 값을 섞은 것만 한 건으로 거절한다', () => {
+    const empty = [{ problem: 'artifact-empty' }]
+    for (const ok of [[], ['a'], [''], ['  '], ['a', 'b'], 'a', undefined, null]) {
+      assert.deepEqual(checkArtifactValues(ok), [], JSON.stringify(ok))
+    }
+    assert.deepEqual(checkArtifactValues(['a', '']), empty)
+    assert.deepEqual(checkArtifactValues(['  ', 'b']), empty)
+    assert.deepEqual(checkArtifactValues(['', '']), empty)
+    assert.deepEqual(checkArtifactValues(['a', '', ' ', 'b']), empty)
+    assert.deepEqual(checkArtifactValues(['a', 3]), empty)
+  })
+
+  test('multi-artifact U9 describeRefusal: artifact-empty 문장이 있고 artifact-required 문장은 그대로다', () => {
+    assert.equal(describeRefusal({ problem: 'artifact-empty' }), '--artifact 값이 비어 있다 — 여럿을 줄 때 빈 값을 섞지 않는다')
+    assert.equal(describeRefusal({ problem: 'artifact-required', detail: 'k' }), 'k 는 원본 경로가 필수다 — --artifact <경로>')
+  })
+
+  test('multi-artifact U10 checkRecord: 첫째 artifact가 있으면 필수 원본을 채운 것이다', () => {
+    const declared = [{ kind: 'test.final.result', artifactRequired: true }]
+    const base = { kind: 'test.final.result', status: 'passed', step: 'final-verification' }
+    assert.deepEqual(checkRecord({ ...base, artifact: 'a', artifacts: ['a', 'b'] }, { declared }), [])
+    assert.deepEqual(checkRecord(base, { declared }), [{ problem: 'artifact-required', detail: 'test.final.result' }])
+  })
+
+  const dev = (artifact, extra = {}) => ({ kind: 'contract-deviation', status: 'recorded', step: 'build', summary: '요약', artifact, ...extra })
+  const noticeOf = (evidence) => stepMod.deviationNoticeOf({ order: ['contract', 'build', 'tests'], stepId: 'tests', capability: 'plain', evidence })
+  const noticeFor = (records) => ({ records, approval: 'missing', judge: false })
+
+  test('multi-artifact U11 deviationNoticeOf: 원본이 하나이거나 없으면 others 키가 없고 여럿이면 첫째와 개수다', () => {
+    assert.deepEqual(noticeOf([dev('a.md')]), noticeFor([{ step: 'build', summary: '요약', artifact: 'a.md' }]))
+    assert.deepEqual(noticeOf([dev(undefined)]), noticeFor([{ step: 'build', summary: '요약', artifact: null }]))
+    assert.deepEqual(
+      noticeOf([dev('a.md', { artifacts: ['a.md', 'b.md', 'c.md'] })]),
+      noticeFor([{ step: 'build', summary: '요약', artifact: 'a.md', others: 2 }]),
+    )
+    assert.deepEqual(
+      noticeOf([dev(undefined, { artifacts: ['x.md', 'y.md'] })]),
+      noticeFor([{ step: 'build', summary: '요약', artifact: 'x.md', others: 1 }]),
+    )
+  })
+
+  test('multi-artifact U12 renderDeviationNotice: others가 1 이상이면 첫째 외 N개, 아니면 기존 줄이다', () => {
+    const lineOf = (record) => stepMod.renderDeviationNotice({ ...noticeFor([record]), recordStep: 'contract' }, 'change').slice(0, 3)
+    const head = ['', '계약 이탈 기록  (1건)']
+    assert.deepEqual(lineOf({ step: 'build', summary: '요약', artifact: 'a.md', others: 2 }), [...head, '  build — 요약  (원본 a.md 외 2개)'])
+    assert.deepEqual(lineOf({ step: 'build', summary: '요약', artifact: 'a.md', others: 1 }), [...head, '  build — 요약  (원본 a.md 외 1개)'])
+    assert.deepEqual(lineOf({ step: 'build', summary: '요약', artifact: 'a.md' }), [...head, '  build — 요약  (원본 a.md)'])
+    assert.deepEqual(lineOf({ step: 'build', summary: '요약', artifact: 'a.md', others: 0 }), [...head, '  build — 요약  (원본 a.md)'])
+    assert.deepEqual(lineOf({ step: 'build', summary: '요약', artifact: null }), [...head, '  build — 요약  (원본 경로 없음)'])
+  })
+
+  const rl = (id, extra = {}) => ({ layer: id, notApplicable: false, key: `test.${id}`, command: `run ${id}`, from: 'p', ...extra })
+  const RUN = (name) => `.harness/runs/r1/final-verification-${name}.txt`
+  const FINAL = { step: 'final-verification', runId: 'r1' }
+
+  test('multi-artifact U13 rerunArtifacts: 돌릴 계층이 둘 이상일 때만 계층별 경로를 낸다', () => {
+    assert.equal(stepMod.rerunArtifacts({ ...FINAL }), null)
+    assert.equal(stepMod.rerunArtifacts({ ...FINAL, rerun: null }), null)
+    assert.equal(stepMod.rerunArtifacts({ ...FINAL, rerun: {} }), null)
+    assert.equal(stepMod.rerunArtifacts({ ...FINAL, rerun: [rl('unit')] }), null)
+    assert.equal(
+      stepMod.rerunArtifacts({ ...FINAL, rerun: [rl('unit'), rl('ui', { notApplicable: true }), rl('integration', { command: null })] }),
+      null,
+    )
+    assert.deepEqual(stepMod.rerunArtifacts({ ...FINAL, rerun: [rl('unit'), rl('integration')] }), [
+      { layer: 'unit', path: RUN('unit') },
+      { layer: 'integration', path: RUN('integration') },
+    ])
+    assert.deepEqual(
+      stepMod.rerunArtifacts({
+        ...FINAL,
+        rerun: [rl('e2e'), rl('ui', { notApplicable: true }), rl('integration', { command: null }), rl('unit')],
+      }),
+      [
+        { layer: 'e2e', path: RUN('e2e') },
+        { layer: 'unit', path: RUN('unit') },
+      ],
+    )
+  })
+
+  test('multi-artifact U13 rerunArtifacts: runId가 없거나 경로 글자를 담거나 대상별이면 그 계층의 path가 null이다', () => {
+    const two = [rl('unit'), rl('e2e')]
+    const nulls = [
+      { layer: 'unit', path: null },
+      { layer: 'e2e', path: null },
+    ]
+    for (const runId of [undefined, '', 'a b', '../x', 'r/1', '-r', 7]) {
+      assert.deepEqual(stepMod.rerunArtifacts({ step: 'final-verification', runId, rerun: two }), nulls, String(runId))
+    }
+    assert.deepEqual(stepMod.rerunArtifacts({ runId: 'r1', rerun: two }), nulls)
+    const targeted = { layer: 'e2e', notApplicable: false, key: 'test.e2e', command: null, targets: [{ name: 'ios', command: 'a' }] }
+    assert.deepEqual(stepMod.rerunArtifacts({ ...FINAL, rerun: [rl('unit'), targeted] }), [
+      { layer: 'unit', path: RUN('unit') },
+      { layer: 'e2e', path: null },
+    ])
+    const both = rl('e2e', { targets: [{ name: 'ios', command: 'a' }, { name: 'android', command: 'b' }] })
+    assert.deepEqual(stepMod.rerunArtifacts({ ...FINAL, rerun: [rl('unit'), both] }), [
+      { layer: 'unit', path: RUN('unit') },
+      { layer: 'e2e', path: null },
+    ])
+  })
+
+  const RECORD_LINE = (artifacts, run = '--run r1') =>
+    `  적는 법    npm run record -- change final-verification <kind> <status> --summary "<한 줄>" ${artifacts} [--profile <경로>] ${run}`
+  const ARTIFACT_NOTE =
+    `${' '.repeat(13)}--artifact는 돌린 계층마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`
+  const REQUIRED = { kind: 'test.final.result', required: true, artifactRequired: true }
+  const OPTIONAL = { kind: 'test.final.note', required: false }
+
+  function finalBrief({ commands, evidence = [], declared = [REQUIRED], select = { runId: 'r1' }, stepId = 'final-verification' }) {
+    const caps = new Map([
+      [
+        'test-execution',
+        {
+          variants: {
+            unit: { commandKey: 'test.unit' },
+            ui: { commandKey: 'test.ui' },
+            integration: { commandKey: 'test.integration' },
+            e2e: { commandKey: 'test.e2e' },
+            final: { rerunsLayerCommands: true, evidence: declared },
+            plain: { evidence: declared },
+          },
+        },
+      ],
+    ])
+    const wf = {
+      id: 'change',
+      steps: [
+        { id: 'final-verification', capability: 'test-execution', variant: 'final' },
+        { id: 'plain-step', capability: 'test-execution', variant: 'plain' },
+      ],
+    }
+    const profiles = [{ id: 'agent-harness', kind: 'repository', commands }]
+    const b = buildStepBriefing({ workflow: wf, stepId, capabilities: caps, profiles, evidence })
+    return stepMod.renderStepBriefing(Object.assign(b, select)).split('\n')
+  }
+  const THREE = { 'test.unit': { command: 'u' }, 'test.integration': { command: 'i' }, 'test.e2e': { command: 'e' } }
+  const recordLineAt = (lines) => lines.findIndex((l) => l.startsWith('  적는 법    npm run record'))
+
+  test('multi-artifact U14 renderStepBriefing: 계층이 하나이거나 rerun이 없으면 적는 법 줄이 그대로이고 더한 줄이 없다', () => {
+    const one = finalBrief({ commands: { 'test.unit': { command: 'u' } } })
+    assert.equal(one[recordLineAt(one)], RECORD_LINE('--artifact <경로>'))
+    assert.equal(one.some((l) => l.includes('돌린 계층마다')), false)
+
+    const oneLeft = finalBrief({
+      commands: THREE,
+      evidence: [
+        { kind: 'test.integration.applicability', status: 'not-applicable', step: 'specification' },
+        { kind: 'test.e2e.applicability', status: 'not-applicable', step: 'specification' },
+      ],
+    })
+    assert.equal(oneLeft[recordLineAt(oneLeft)], RECORD_LINE('--artifact <경로>'))
+    assert.equal(oneLeft.some((l) => l.includes('돌린 계층마다')), false)
+
+    const plain = finalBrief({ commands: THREE, stepId: 'plain-step' })
+    assert.equal(plain[recordLineAt(plain)], RECORD_LINE('--artifact <경로>').replace('final-verification', 'plain-step'))
+    assert.equal(plain.some((l) => l.includes('돌린 계층마다')), false)
+  })
+
+  test('multi-artifact U14 renderStepBriefing: 둘 이상이면 계층마다 --artifact를 찍고 한 줄을 더한다', () => {
+    const lines = finalBrief({ commands: THREE })
+    const at = recordLineAt(lines)
+    assert.notEqual(at, -1)
+    assert.equal(lines[at], RECORD_LINE(`--artifact ${RUN('unit')} --artifact ${RUN('integration')} --artifact ${RUN('e2e')}`))
+    assert.equal(lines[at + 1], ARTIFACT_NOTE)
+
+    const skipped = finalBrief({
+      commands: THREE,
+      evidence: [{ kind: 'test.integration.applicability', status: 'not-applicable', step: 'specification' }],
+    })
+    const s = recordLineAt(skipped)
+    assert.equal(skipped[s], RECORD_LINE(`--artifact ${RUN('unit')} --artifact ${RUN('e2e')}`))
+    assert.equal(skipped[s + 1], ARTIFACT_NOTE)
+  })
+
+  test('multi-artifact U14 renderStepBriefing: runId가 없으면 자리표를 계층 수만큼 찍고, 원본이 필수가 아닌 증거가 섞이면 전체를 대괄호로 감싼다', () => {
+    const placeholder = finalBrief({ commands: THREE, select: {} })
+    const at = recordLineAt(placeholder)
+    assert.equal(
+      placeholder[at],
+      RECORD_LINE('--artifact <unit 원본 경로> --artifact <integration 원본 경로> --artifact <e2e 원본 경로>', '[--run <runId>]'),
+    )
+    assert.equal(placeholder[at + 1], ARTIFACT_NOTE)
+
+    const mixed = finalBrief({ commands: THREE, declared: [REQUIRED, OPTIONAL] })
+    const m = recordLineAt(mixed)
+    assert.equal(mixed[m], RECORD_LINE(`[--artifact ${RUN('unit')} --artifact ${RUN('integration')} --artifact ${RUN('e2e')}]`))
+    assert.equal(mixed[m + 1], ARTIFACT_NOTE)
+
+    const mixedOne = finalBrief({ commands: { 'test.unit': { command: 'u' } }, declared: [REQUIRED, OPTIONAL] })
+    assert.equal(mixedOne[recordLineAt(mixedOne)], RECORD_LINE('[--artifact <경로>]'))
+  })
+
+  test('multi-artifact U15 읽지 않는 자리: 여럿인 기록은 artifacts를 뺀 기록과 같은 결과를 낸다', () => {
+    const multi = {
+      kind: 'test.final.result',
+      status: 'passed',
+      step: 'final-verification',
+      summary: '통과',
+      tree: 'abc',
+      artifact: 'a.txt',
+      artifacts: ['a.txt', 'b.txt'],
+    }
+    const plainRecord = withoutArtifacts(multi)
+    const expectations = [{ evidence: 'test.final.result', status: 'passed', from: 'final-verification' }]
+    const shape = (matches) =>
+      matches.map((m) => ({ ...m, found: m.found && withoutArtifacts(m.found), superseded: m.superseded && withoutArtifacts(m.superseded) }))
+    assert.deepEqual(shape(evidenceMod.matchExpectations([multi], expectations)), shape(evidenceMod.matchExpectations([plainRecord], expectations)))
+    assert.equal(evidenceMod.matchExpectations([multi], expectations)[0].found, multi)
+
+    const read = evidenceMod.readEvidenceRecords([multi, { kind: 'x' }])
+    assert.deepEqual(read.records.map(withoutArtifacts), evidenceMod.readEvidenceRecords([plainRecord, { kind: 'x' }]).records)
+    assert.equal(read.malformed, 1)
+
+    const known = { stepIds: ['final-verification'], evidenceVocabulary: { 'test.final.result': { statuses: ['passed'] } } }
+    assert.deepEqual(evidenceMod.lintEvidenceRecords([multi], known), evidenceMod.lintEvidenceRecords([plainRecord], known))
+    assert.deepEqual(evidenceMod.lintEvidenceRecords([multi], known), [])
+
+    for (const current of ['abc', 'zzz', undefined]) {
+      assert.equal(treeMod.compareTree(multi, current), treeMod.compareTree(plainRecord, current), String(current))
+    }
+    const review = { kind: 'review-verdict', status: 'pass', tree: 'abc', artifact: 'a', artifacts: ['a', 'b'] }
+    assert.equal(treeMod.compareTree(review, 'abc'), 'same')
+
+    const cross = (records) => crossMod.crossCheckTarget({ capability: 'review', evidence: records, filePatterns: ['*.test.mjs'] })
+    const na = { kind: 'test.integration.applicability', status: 'not-applicable', step: 'specification', artifact: 'a', artifacts: ['a', 'b'] }
+    assert.deepEqual(cross([na]), cross([withoutArtifacts(na)]))
+    assert.deepEqual(cross([na]), { patterns: ['*.test.mjs'] })
+
+    const brief = (records) => {
+      const wf = {
+        id: 'change',
+        steps: [
+          { id: 'final-verification', capability: 'plain' },
+          { id: 'ship', capability: 'plain', expect: [{ evidence: 'test.final.result', status: 'passed', from: 'final-verification' }] },
+        ],
+      }
+      const b = buildStepBriefing({ workflow: wf, stepId: 'ship', capabilities: new Map([['plain', {}]]), profiles: [], evidence: records })
+      return stepMod.renderStepBriefing({ ...b, currentTree: 'abc' })
+    }
+    const shown = brief([multi])
+    assert.equal(shown, brief([plainRecord]))
+    assert.match(shown, /✓ 있다 — 통과/)
+  })
+
+  test('multi-artifact U16 역할 문서 원본: 테스트 실행 역할에 R1 – R4, 구현 역할에 R5 · R6이 있다', () => {
+    const runner = doc('../../capabilities/test-execution/agents/test-runner.md')
+    const impl = doc('../../capabilities/implementation/agents/implementation.md')
+    for (const sentence of [
+      '원본은 계층마다 따로 나옵니다. 증거 한 건에 계층별 원본을 모두 적습니다 — 기록 명령의 `--artifact`를 계층마다 한 번씩 줍니다.',
+      '원본들을 가리키는 색인 파일을 따로 만들지 않습니다.',
+      '증거 레코드의 `summary`에는 통과 · 실패 건수를 반드시 담습니다.',
+      '건수는 원본 파일에 남은 러너의 요약에서 읽고, 읽지 못했으면 읽지 못했다고 적습니다.',
+    ]) {
+      assert.match(runner, execPhrase(sentence), sentence)
+    }
+    for (const sentence of ['증거 원본 파일의 이름은 호출된 단계의 id로 시작합니다.', '다른 단계가 쓰는 이름으로 짓지 않습니다.']) {
+      assert.match(impl, execPhrase(sentence), sentence)
+    }
+    assert.doesNotMatch(impl, /\b(unit|ui|integration|e2e)-(red|green)\b/)
+  })
+
+  test('multi-artifact U17 TOOL_COMMANDS: record 명령의 사용법이 --artifact를 여럿 받는다고 적는다', () => {
+    const record = TOOL_COMMANDS.find((c) => c.name === 'record')
+    assert.match(String(record?.script), /\[--artifact <경로>\]\.\.\./)
+  })
+}

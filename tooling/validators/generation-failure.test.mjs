@@ -6,6 +6,7 @@ import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { parse as parseYaml } from 'yaml'
+import { workingTreeSha } from '../briefing/tree.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 function snapshot(dir, prefix = '') {
@@ -1385,5 +1386,301 @@ test('I54: 팩이 끼운 단계의 계약 이탈 기록은 그 단계와 뒤 단
     assert.equal(shows('review'), true)
     assert.equal(shows('logic'), false)
     assert.equal(shows('specification'), false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const UNIT_RED = ['change', 'unit-red', 'test.unit.result', 'failed', '--summary', '확인']
+const ONE_BLOCK = [
+  '- kind: test.unit.result',
+  '  status: failed',
+  '  step: unit-red',
+  '  workflow: change',
+  '  summary: "확인"',
+  '  artifact: x.log',
+  '  producedBy: test-execution#unit',
+  '',
+].join('\n')
+const MULTI_BLOCK = (...paths) => [
+  '- kind: test.unit.result',
+  '  status: failed',
+  '  step: unit-red',
+  '  workflow: change',
+  '  summary: "확인"',
+  `  artifact: ${paths[0]}`,
+  ...(paths.length > 1 ? ['  artifacts:', ...paths.map((p) => `    - ${p}`)] : []),
+  '  producedBy: test-execution#unit',
+  '',
+].join('\n')
+const withArtifacts = (...paths) => paths.flatMap((p) => ['--artifact', p])
+
+test('I55: --artifact를 한 번 준 호출은 증거 파일과 표준 출력이 지금과 바이트로 같다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const r = recordAt(dir, 'r1', ...UNIT_RED, '--artifact', 'x.log')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(readFileSync(evidenceFileOf(dir), 'utf8'), ONE_BLOCK)
+    assert.equal(r.stdout, `적었다 — .harness/runs/r1/evidence.yaml  (1번째)\n${ONE_BLOCK}`)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I56: --artifact를 여럿 주면 한 건에 준 순서대로 남고 표준 출력이 같은 블록을 보인다', () => {
+  const dir = evidenceRepo({ records: [DEVIATION] })
+  try {
+    const block = MULTI_BLOCK('a.txt', 'b.txt')
+    const r = recordAt(dir, 'r1', ...UNIT_RED, ...withArtifacts('a.txt', 'b.txt'))
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const text = readFileSync(evidenceFileOf(dir), 'utf8')
+    const records = parseYaml(text)
+    assert.equal(records.length, 2)
+    assert.equal(records.at(-1).artifact, 'a.txt')
+    assert.deepEqual(records.at(-1).artifacts, ['a.txt', 'b.txt'])
+    assert.ok(text.endsWith(block), text)
+    assert.equal(r.stdout, `적었다 — .harness/runs/r1/evidence.yaml  (2번째)\n${block}`)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I56: --dry-run은 증거 파일을 만들지 않고 같은 블록을 보인다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const dry = recordAt(dir, 'r1', ...UNIT_RED, ...withArtifacts('a.txt', 'b.txt'), '--dry-run')
+    assert.equal(dry.status, 0, dry.stdout + dry.stderr)
+    assert.ok(dry.stdout.includes(MULTI_BLOCK('a.txt', 'b.txt').trimEnd()), dry.stdout)
+    assert.equal(existsSync(evidenceFileOf(dir)), false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I57: 같은 경로를 두 번 주면 한 번 준 것과 파일이 같고 a b a는 a와 b 둘이 남는다', () => {
+  const written = (paths) => {
+    const dir = evidenceRepo({ records: null })
+    try {
+      const r = recordAt(dir, 'r1', ...UNIT_RED, ...withArtifacts(...paths))
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      return readFileSync(evidenceFileOf(dir), 'utf8')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+  const once = written(['a'])
+  assert.equal(once, MULTI_BLOCK('a'))
+  assert.equal(written(['a', 'a']), once)
+  const records = parseYaml(written(['a', 'b', 'a']))
+  assert.equal(records[0].artifact, 'a')
+  assert.deepEqual(records[0].artifacts, ['a', 'b'])
+})
+
+const EMPTY_LINE = '  --artifact 값이 비어 있다 — 여럿을 줄 때 빈 값을 섞지 않는다'
+const REQUIRED_LINE = '  test.unit.result 는 원본 경로가 필수다 — --artifact <경로>'
+
+test('I58: 한 번 준 빈 값은 지금처럼 거절되거나 원본 없이 적히고 값이 없으면 2로 끝난다', () => {
+  const required = evidenceRepo({ records: null })
+  try {
+    const r = recordAt(required, 'r1', ...UNIT_RED, '--artifact', '')
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.equal(r.stderr, `적지 않았다.\n${REQUIRED_LINE}\n`)
+    assert.equal(existsSync(evidenceFileOf(required)), false)
+  } finally { rmSync(required, { recursive: true, force: true }) }
+
+  const optional = evidenceRepo({ records: null })
+  try {
+    const r = recordAt(optional, 'r1', 'change', 'unit-red', 'approval-record', 'granted', '--artifact', '')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const last = parseYaml(readFileSync(evidenceFileOf(optional), 'utf8')).at(-1)
+    assert.equal(last.kind, 'approval-record')
+    assert.equal('artifact' in last, false)
+    assert.equal('artifacts' in last, false)
+  } finally { rmSync(optional, { recursive: true, force: true }) }
+
+  const missing = evidenceRepo({ records: null })
+  try {
+    const r = recordAt(missing, 'r1', ...UNIT_RED, '--artifact', 'a', '--artifact')
+    assert.equal(r.status, 2, r.stdout + r.stderr)
+    assert.equal(r.stderr, '--artifact 뒤에 값이 없다.\n')
+    assert.equal(existsSync(evidenceFileOf(missing)), false)
+  } finally { rmSync(missing, { recursive: true, force: true }) }
+})
+
+test('I58: 여럿을 주면서 빈 값을 섞으면 새 문장으로 1로 끝나고 파일을 만들지도 고치지도 않는다', () => {
+  const fresh = evidenceRepo({ records: null })
+  try {
+    for (const paths of [['a', ''], ['', 'b'], ['a', '  ', 'b']]) {
+      const r = recordAt(fresh, 'r1', ...UNIT_RED, ...withArtifacts(...paths))
+      assert.equal(r.status, 1, `${JSON.stringify(paths)}\n${r.stdout}${r.stderr}`)
+      assert.deepEqual(r.stderr.split('\n').slice(0, 2), ['적지 않았다.', EMPTY_LINE])
+      assert.equal(existsSync(evidenceFileOf(fresh)), false)
+    }
+    const all = recordAt(fresh, 'r1', ...UNIT_RED, ...withArtifacts('', ''))
+    assert.equal(all.status, 1, all.stdout + all.stderr)
+    assert.deepEqual(all.stderr.split('\n').slice(0, 3), ['적지 않았다.', EMPTY_LINE, REQUIRED_LINE])
+    assert.equal(existsSync(evidenceFileOf(fresh)), false)
+  } finally { rmSync(fresh, { recursive: true, force: true }) }
+
+  const seeded = evidenceRepo({ records: [DEVIATION] })
+  try {
+    const before = readFileSync(evidenceFileOf(seeded))
+    const r = recordAt(seeded, 'r1', ...UNIT_RED, ...withArtifacts('a', ''))
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.deepEqual(readFileSync(evidenceFileOf(seeded)), before)
+  } finally { rmSync(seeded, { recursive: true, force: true }) }
+})
+
+const MULTI_DEVIATION_TITLE = '계약 이탈 기록  (1건)'
+const MULTI_DEVIATION_LINE = '  logic — 반환 모양을 배열로 택함  (원본 .harness/runs/r1/d1.md 외 1개)'
+const MULTI_STEP_IDS = ['logic', 'unit-green', 'review']
+
+function treeRepo() {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'harness-multi-artifact-')))
+  mkdirSync(join(dir, '.agent-harness'))
+  mkdirSync(join(dir, '.harness/runs/r1'), { recursive: true })
+  writeFileSync(profileOf(dir), 'id: demo\nkind: repository\npacks: []\n')
+  writeFileSync(join(dir, '.gitignore'), '.harness/\n')
+  git(dir, 'init', '-q')
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-q', '-m', 'init')
+  return dir
+}
+
+function multiEvidenceText(tree, { artifacts = true } = {}) {
+  const record = (kind, status, step, summary, stem, extra = []) => [
+    `- kind: ${kind}`,
+    `  status: ${status}`,
+    `  step: ${step}`,
+    '  workflow: change',
+    `  summary: "${summary}"`,
+    ...extra,
+    `  artifact: .harness/runs/r1/${stem}1.md`,
+    ...(artifacts ? ['  artifacts:', `    - .harness/runs/r1/${stem}1.md`, `    - .harness/runs/r1/${stem}2.md`] : []),
+    '',
+  ].join('\n')
+  return [
+    record('test.unit.result', 'passed', 'unit-green', '단위 통과', 'u'),
+    record('test.final.result', 'passed', 'final-verification', '최종 통과', 'f', [`  tree: "${tree}"`]),
+    record('contract-deviation', 'recorded', 'logic', '반환 모양을 배열로 택함', 'd'),
+    record('changed-files', 'recorded', 'integration-design', '바뀐 파일', 'c'),
+  ].join('')
+}
+
+/** 여럿인 기록이 든 실행의 안내를 단계마다 모으며 죽지 않았는지(종료 코드 0 · 빈 표준 오류 · --strict도 0) 단언한다. */
+function multiBriefings(dir) {
+  const out = {}
+  for (const stepId of [...MULTI_STEP_IDS, 'integration-red', 'final-verification', 'documentation']) {
+    for (const extra of [[], ['--strict']]) {
+      const r = stepAt(dir, root, 'change', stepId, ...extra)
+      assert.equal(r.status, 0, `${stepId} ${extra}\n${r.stdout}${r.stderr}`)
+      assert.equal(r.stderr, '', stepId)
+      assert.ok(r.stdout.length > 0, stepId)
+      if (extra.length === 0) out[stepId] = r.stdout
+    }
+  }
+  return out
+}
+
+function assertMultiBriefings(dir) {
+  const shown = multiBriefings(dir)
+  for (const stepId of MULTI_STEP_IDS) {
+    const lines = shown[stepId].split('\n')
+    assert.ok(lines.includes(MULTI_DEVIATION_TITLE), stepId)
+    assert.ok(lines.includes(MULTI_DEVIATION_LINE), `${stepId}\n${shown[stepId]}`)
+  }
+  const review = shown.review.split('\n')
+  assert.ok(review.some((l) => l.endsWith('✓ 있다 — 단위 통과')), shown.review)
+  assert.ok(review.some((l) => l.endsWith('✓ 있다 — 최종 통과')), shown.review)
+  assert.ok(review.some((l) => l.endsWith('✓ 지금 작업 트리에서 나온 것이다')), shown.review)
+  assert.ok(shown['integration-red'].split('\n').some((l) => l.includes('changed-files = recorded') && l.includes('✓')), shown['integration-red'])
+}
+
+test('I59: 원본이 여럿인 기록이 든 실행의 단계 안내는 죽지 않고 계약 이탈 줄이 첫째와 개수를 보인다', () => {
+  const dir = treeRepo()
+  try {
+    const { tree } = workingTreeSha(dir)
+    assert.equal(typeof tree, 'string')
+    writeFileSync(evidenceFileOf(dir), multiEvidenceText(tree))
+    assertMultiBriefings(dir)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I59: 여럿인 기록의 안내는 같은 기록에서 artifacts만 뺀 것의 안내와 계약 이탈 줄 말고는 같다', () => {
+  const dir = treeRepo()
+  try {
+    const { tree } = workingTreeSha(dir)
+    writeFileSync(evidenceFileOf(dir), multiEvidenceText(tree))
+    const multi = multiBriefings(dir)
+    writeFileSync(evidenceFileOf(dir), multiEvidenceText(tree, { artifacts: false }))
+    const single = multiBriefings(dir)
+    const body = (text) => text.split('\n').filter((l) => !l.startsWith('  logic — ')).join('\n')
+    for (const stepId of Object.keys(multi)) assert.equal(body(multi[stepId]), body(single[stepId]), stepId)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I60: 기록 명령이 여러 원본으로 적은 파일을 손대지 않고 안내에 넣어도 같은 줄이 나온다', () => {
+  const dir = treeRepo()
+  try {
+    const calls = [
+      ['unit-green', 'test.unit.result', 'passed', '단위 통과', 'u'],
+      ['final-verification', 'test.final.result', 'passed', '최종 통과', 'f'],
+      ['logic', 'contract-deviation', 'recorded', '반환 모양을 배열로 택함', 'd'],
+      ['integration-design', 'changed-files', 'recorded', '바뀐 파일', 'c'],
+    ]
+    for (const [step, kind, status, summary, stem] of calls) {
+      const paths = [1, 2].map((n) => `.harness/runs/r1/${stem}${n}.md`)
+      const r = recordAt(dir, 'r1', 'change', step, kind, status, '--summary', summary, ...withArtifacts(...paths))
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+    }
+    const records = parseYaml(readFileSync(evidenceFileOf(dir), 'utf8'))
+    assert.equal(records.length, 4)
+    for (const record of records) assert.deepEqual(record.artifacts?.length, 2, JSON.stringify(record))
+    assertMultiBriefings(dir)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const RERUN_NOTE = `${' '.repeat(13)}--artifact는 돌린 계층마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`
+const RECORD_HOW = '적는 법    npm run record -- change final-verification <kind> <status> --summary "<한 줄>" '
+
+function finalVerification(dir) {
+  const r = spawnSync(process.execPath,
+    [join(root, 'tooling/briefing/cli.mjs'), 'change', 'final-verification', '--profile', execProfile(dir), '--run', 'r1'],
+    { cwd: root, encoding: 'utf8', env: CLI_ENV })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  return r.stdout.split('\n')
+}
+
+test('I61: 계층 명령이 둘 이상이면 안내의 적는 법이 계층마다 도구가 알린 원본 경로를 찍고 그대로 치면 한 건에 모두 적힌다', () => {
+  const dir = execFixture((d) => ({ ...execUnit(d), 'test.integration': { command: probeCommand(d, { label: 'i' }) } }))
+  try {
+    const lines = finalVerification(dir)
+    const how = lines.filter((l) => l.includes('돌리는 법  '))
+    assert.equal(how.length, 2, lines.join('\n'))
+    const paths = how.map((l) => {
+      const args = l.slice(l.indexOf('npm run exec -- ') + 'npm run exec -- '.length).split(' ')
+      const ran = spawnSync(process.execPath, [EXEC_CLI, ...args], { cwd: root, encoding: 'utf8', env: CLI_ENV })
+      assert.equal(ran.status, 0, ran.stdout + ran.stderr)
+      return execArtifact(ran.stdout)
+    })
+    assert.deepEqual(paths, ['.harness/runs/r1/final-verification-unit.txt', '.harness/runs/r1/final-verification-integration.txt'])
+
+    const at = lines.findIndex((l) => l.includes('적는 법    npm run record'))
+    assert.notEqual(at, -1, lines.join('\n'))
+    assert.equal(lines[at].trim(), `${RECORD_HOW}${withArtifacts(...paths).join(' ')} --profile ${execProfile(dir)} --run r1`)
+    assert.equal(lines[at + 1], RERUN_NOTE)
+
+    const argv = lines[at].split('npm run record -- ')[1].split(' [--profile')[0]
+      .replace('"<한 줄>"', '<SUMMARY>').split(' ')
+      .map((a) => (a === '<SUMMARY>' ? '둘 통과' : a === '<kind>' ? 'test.final.result' : a === '<status>' ? 'passed' : a))
+    const rec = spawnSync(process.execPath, [join(root, 'tooling/briefing/record-cli.mjs'), ...argv, '--profile', execProfile(dir), '--run', 'r1'],
+      { cwd: root, encoding: 'utf8', env: CLI_ENV })
+    assert.equal(rec.status, 0, rec.stdout + rec.stderr)
+    const records = parseYaml(readFileSync(evidenceFileOf(dir), 'utf8'))
+    assert.equal(records.length, 1)
+    assert.equal(records[0].artifact, paths[0])
+    assert.deepEqual(records[0].artifacts, paths)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I61: 계층 명령이 하나뿐이면 적는 법은 --artifact <경로> 하나이고 더한 줄이 없다', () => {
+  const dir = execFixture((d) => execUnit(d))
+  try {
+    const lines = finalVerification(dir)
+    const how = lines.filter((l) => l.includes('적는 법    npm run record'))
+    assert.equal(how.length, 1, lines.join('\n'))
+    assert.equal(how[0].trim(), `${RECORD_HOW}--artifact <경로> --profile ${execProfile(dir)} --run r1`)
+    assert.equal(lines.includes(RERUN_NOTE), false)
+    assert.equal(lines.some((l) => l.includes('돌린 계층마다')), false)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })

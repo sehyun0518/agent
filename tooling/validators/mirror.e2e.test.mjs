@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
 
@@ -199,4 +199,36 @@ test('E11: 범위 밖은 그대로다 — Codex 래퍼는 소스 경로를 담�
     assert.ok(read(`.codex/agents/${name}.toml`).includes(source), `${name}.toml`)
     assert.doesNotMatch(read(`.claude/agents/${name}.md`), /`specification`/, name)
   }
+})
+
+const RECORD_SENTENCES = [
+  '원본은 계층마다 따로 나옵니다. 증거 한 건에 계층별 원본을 모두 적습니다 — 기록 명령의 `--artifact`를 계층마다 한 번씩 줍니다.',
+  '원본들을 가리키는 색인 파일을 따로 만들지 않습니다.',
+  '증거 레코드의 `summary`에는 통과 · 실패 건수를 반드시 담습니다.',
+  '건수는 원본 파일에 남은 러너의 요약에서 읽고, 읽지 못했으면 읽지 못했다고 적습니다.',
+]
+
+test('E12: 커밋된 test-runner 본문이 계층별 원본 · 색인 파일 금지 · 요약의 건수 문장 넷을 담는다', () => {
+  const text = read('.claude/agents/test-runner.md')
+  for (const sentence of RECORD_SENTENCES) assert.match(text, phrase(sentence))
+})
+
+const NAME_SENTENCES = [
+  '증거 원본 파일의 이름은 호출된 단계의 id로 시작합니다.',
+  '다른 단계가 쓰는 이름으로 짓지 않습니다.',
+]
+
+test('E13: 커밋된 구현 역할 본문이 원본 이름 규칙 둘을 담고 단계 id 낱말과 이웃 capability id가 없다', () => {
+  const text = read('.claude/agents/implementation.md')
+  for (const sentence of NAME_SENTENCES) assert.match(text, phrase(sentence))
+  assert.doesNotMatch(text, /\b(unit|ui|integration|e2e)-(red|green)\b/)
+  const ids = readdirSync(new URL('../../capabilities/', import.meta.url), { withFileTypes: true })
+    .filter((d) => d.isDirectory() && d.name !== 'implementation')
+    .map((d) => d.name)
+  assert.ok(ids.length > 0, 'capability 폴더가 있다')
+  for (const id of ids) assert.ok(!text.includes(`\`${id}\``), `백틱 친 ${id}가 없다`)
+})
+
+test('E14: 커밋된 /record 명령의 사용법 줄이 --artifact를 여러 번 받는다고 적는다', () => {
+  assert.ok(read('.claude/commands/record.md').includes('[--artifact <경로>]...'))
 })

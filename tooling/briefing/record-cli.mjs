@@ -9,6 +9,7 @@ import { TREE_KINDS, workingTreeSha } from './tree.mjs'
 import {
   buildRecord,
   checkRecord,
+  checkArtifactValues,
   undeclaredKind,
   insertedStepNotice,
   appendRecord,
@@ -30,7 +31,7 @@ import {
 } from './load.mjs'
 
 const USAGE =
-  '사용법: npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]\n' +
+  '사용법: npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]...\n' +
   '        [--produced-by <capability[#variant]>] [--profile <경로>] [--run <runId>] [--dry-run]'
 
 const args = process.argv.slice(2)
@@ -38,6 +39,7 @@ const { paths: profilePaths, used } = profileArgs(args)
 
 const VALUE_FLAGS = ['--summary', '--artifact', '--produced-by', '--run']
 const flags = {}
+const artifactValues = []
 for (let i = 0; i < args.length; i += 1) {
   if (used.has(i) || !VALUE_FLAGS.includes(args[i])) continue
   const value = args[i + 1]
@@ -45,7 +47,8 @@ for (let i = 0; i < args.length; i += 1) {
     console.error(`${args[i]} 뒤에 값이 없다.`)
     process.exit(2)
   }
-  flags[args[i]] = value
+  if (args[i] === '--artifact') artifactValues.push(value)
+  else flags[args[i]] = value
   used.add(i).add(i + 1)
   i += 1
 }
@@ -108,16 +111,19 @@ const record = buildRecord({
   workflow: workflowId,
   summary: flags['--summary'],
   tree: treeResult?.tree,
-  artifact: flags['--artifact'],
+  artifact: artifactValues.length > 1 ? artifactValues : artifactValues[0],
   producedBy: flags['--produced-by'] ?? producer,
 })
 
 const evidenceVocabulary = loadEvidenceVocabulary()
-const problems = checkRecord(record, {
-  evidenceVocabulary,
-  stepIds: known,
-  declared,
-})
+const problems = [
+  ...checkArtifactValues(artifactValues),
+  ...checkRecord(record, {
+    evidenceVocabulary,
+    stepIds: known,
+    declared,
+  }),
+]
 if (problems.length > 0) {
   console.error('적지 않았다.')
   for (const problem of problems) console.error(`  ${describeRefusal(problem)}`)
