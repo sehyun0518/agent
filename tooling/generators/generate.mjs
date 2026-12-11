@@ -37,6 +37,7 @@ import {
   findDuplicateCommands,
   stepCountLine,
   transitionParagraph,
+  commandDescription,
 } from './commands.mjs'
 import { collectExecutors, withForkFrontmatter } from './executors.mjs'
 import { commandsFromFlowEntry, flowChoices, renderFlowEntry, renderCodexFlowSection } from './flow-entry.mjs'
@@ -335,7 +336,7 @@ function ownerLabel(agent) {
 const HARNESS_PATH = harnessPathFrom(INTO, ROOT, relative)
 
 function renderCommand(command) {
-  const front = { description: command.description.replace(/\s+/g, ' ').slice(0, 200) }
+  const front = { description: commandDescription(command.description) }
   // 워크플로 본문에도 순서를 옮겨 적지 않는다 (ADR-0006).
   if (command.kind === 'workflow') {
     const source = `workflows/${command.workflow}.yaml`
