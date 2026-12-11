@@ -35,6 +35,9 @@ test suite → Test Execution#<layer> → red-proof 또는 green result → Impl
 | red 증거 | `test.<layer>.red-proof` | 실패 테스트명과 실패 메시지를 기록합니다. |
 | 해당 여부 | `test.<layer>.applicability` | 계약 고정 단계가 판정합니다. 이 레이어가 만들지 않습니다. |
 
+최종 검증은 계층마다 나온 원본 로그를 결과 증거 한 건에 모두 적습니다
+([ADR-0079](../../docs/adr/0079-record-multiple-artifacts.md)).
+
 ## 실행 단위
 
 | Variant | 명령 키 | 판정 대상 |

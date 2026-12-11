@@ -107,6 +107,8 @@ if (!briefing) {
 briefing.evidenceAt = shownEvidenceRoot(evidenceBase, process.env.INIT_CWD || process.cwd())
 briefing.profilePaths = profilePaths
 if (run.runId) briefing.runId = run.runId
+const runFolder = run.runId ? join(evidenceBase, '.harness', 'runs', run.runId) : null
+if (runFolder && existsSync(runFolder)) briefing.existingArtifacts = readdirSync(runFolder)
 
 // 트리를 적은 증거에 기대는 단계에서만 git을 불러 지금 트리와 견준다 (ADR-0064).
 const treeRecords = [...(briefing.matches ?? []), ...(briefing.anyOfMatches ?? []).flat()]

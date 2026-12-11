@@ -56,6 +56,19 @@ export function matchExpectations(records, expectations) {
   }))
 }
 
+/** 원본 경로 값들을 다듬는다 — 앞뒤 공백을 떼고, 빈 것과 문자열이 아닌 것을 빼고, 먼저 나온 것만 남긴다. @returns {string[]} */
+export function normalizeArtifacts(values) {
+  if (!Array.isArray(values)) return []
+  const trimmed = values.filter((v) => typeof v === 'string').map((v) => v.trim()).filter((v) => v !== '')
+  return [...new Set(trimmed)]
+}
+
+/** 레코드가 가리키는 원본 전부. 첫째가 `artifact`다. @returns {string[]} */
+export function artifactsOf(record) {
+  if (record === null || typeof record !== 'object') return []
+  return normalizeArtifacts([record.artifact, ...(Array.isArray(record.artifacts) ? record.artifacts : [])])
+}
+
 /**
  * `evidence.yaml`의 본문에서 레코드 목록을 꺼낸다. 최상위가 `evidence:` 키인 것도, 그냥 목록인 것도 받는다.
  * @returns {{records: object[], malformed: number}}
