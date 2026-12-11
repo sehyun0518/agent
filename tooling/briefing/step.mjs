@@ -221,13 +221,18 @@ export function staleMarkOf(input) {
   const p = order.indexOf(found.step)
   if (p === -1) return null
   const redone = new Set()
-  for (let j = i + 1; j < evidence.length; j++) {
+  const seen = new Set()
+  const keyOf = (e) => (typeof e?.step === 'string' && typeof e.kind === 'string' ? JSON.stringify([e.step, e.kind]) : null)
+  for (let j = 0; j < evidence.length; j++) {
     const r = evidence[j]
-    if (typeof r?.step !== 'string' || typeof r.kind !== 'string' || r.kind === 'approval-record') continue
+    const key = keyOf(r)
+    if (key === null) continue
+    const again = seen.has(key)
+    seen.add(key)
+    if (j <= i || !again || r.kind === 'approval-record') continue
     const q = order.indexOf(r.step)
     if (q < 0 || q >= p) continue
     if (!Array.isArray(declared[r.step]) || !declared[r.step].includes(r.kind)) continue
-    if (!evidence.slice(0, j).some((e) => e?.step === r.step && e?.kind === r.kind)) continue
     redone.add(r.step)
   }
   if (redone.size === 0) return null
@@ -1059,7 +1064,7 @@ export function renderStepBriefing(b) {
               ? ''
               : '  ⚠'
         out.push(bullet([`      · ${conditions}${mark}`]))
-        for (const [c, m] of (b.anyOfMatches?.[gi] ?? []).entries()) {
+        for (const [c, m] of (groupMatches ?? []).entries()) {
           const staleMark = b.staleNotice?.anyOf?.[gi]?.[c]
           if (staleMark) out.push(bullet([`          ${m.expectation.evidence} — ${renderStaleMark(staleMark)}`]))
         }
