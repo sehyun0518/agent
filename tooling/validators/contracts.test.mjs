@@ -9012,3 +9012,437 @@ test('rerunArtifacts: 대상별 명령은 대상마다 한 건이고, 한 계층
     [null, '.harness/runs/r1/final-verification-e2e-ios.txt', '.harness/runs/r1/final-verification-e2e-android.txt'],
   )
 })
+
+// ---------------------------------------------------------------- 앞 단계를 다시 한 뒤의 낡은 증거 알림
+{
+  const { staleMarkOf, declaredKindsByStep, staleNoticeOf, renderStaleMark, renderStaleNotice, renderDeviationNotice } = await import('../briefing/step.mjs')
+  const { loadCapabilities } = await import('../briefing/load.mjs')
+  const { readFileSync } = await import('node:fs')
+
+  const rec = (kind, status, step) => ({ kind, status, step })
+  const ORDER = ['contract', 'build', 'tests', 'review', 'ship']
+  const DECLARED = {
+    contract: ['contract-diff', 'test.e2e.applicability', 'approval-record'],
+    build: ['changed-files', 'contract-deviation'],
+    tests: ['test.unit.result'],
+    review: ['review-verdict'],
+    ship: [],
+  }
+  const contractDiff = () => rec('contract-diff', 'recorded', 'contract')
+  const changed = () => rec('changed-files', 'recorded', 'build')
+  const unit = () => rec('test.unit.result', 'passed', 'tests')
+  const verdict = () => rec('review-verdict', 'passed', 'review')
+  const approval = () => rec('approval-record', 'granted', 'contract')
+  const mark = (evidence, found, extra = {}) => staleMarkOf({ order: ORDER, declared: DECLARED, evidence, found, ...extra })
+  const BUILD_MARK = { step: 'tests', redone: ['build'] }
+
+  const MARK_LINE = (redone, step) =>
+    `⚠ 이 증거 뒤에 앞 단계가 다시 기록됐다 (${redone}) — 그 다시 하기 전의 것이라 무효일 수 있다. ${step} 단계를 다시 돌려 새로 적으면 이 줄이 사라진다 (ADR-0080)`
+  const RULE_LINE = '  다시 실행한 단계의 산출에 의존하는 하류 증거는 무효다 — 의존하지 않는 계층까지 다시 돌리지 않는다 (operations.md §1.4.1)'
+  const JUDGE_LINE = '  판정 단계다 — 이 묶음을 판정 역할에게 그대로 넘긴다'
+  const STALE_TITLE = '다시 돌려야 할 수 있는 단계'
+  const occurrences = (text, part) => text.split(part).length - 1
+
+  test('staleMarkOf: 조건을 채운 기록 뒤에 앞 단계가 자기 증거를 다시 적었으면 그 단계를 낸다 (U1)', () => {
+    const found = unit()
+    assert.deepEqual(mark([changed(), found, changed()], found), BUILD_MARK)
+  })
+
+  test('staleMarkOf: 다시 기록된 단계는 파일 순서가 아니라 흐름 순서로 한 번씩만 든다 (U2)', () => {
+    const found = unit()
+    assert.deepEqual(mark([contractDiff(), changed(), found, changed(), contractDiff()], found), { step: 'tests', redone: ['contract', 'build'] })
+    assert.deepEqual(mark([changed(), found, changed(), changed(), changed()], found), BUILD_MARK)
+  })
+
+  test('staleMarkOf: 같은 단계가 다시 적은 것은 낡음이 아니다 (U3)', () => {
+    const first = unit()
+    const second = unit()
+    assert.equal(mark([first, second], second), null)
+    assert.equal(mark([first, second], first), null)
+  })
+
+  test('staleMarkOf: 조건을 채운 기록이 다시 하기보다 뒤면 낡음이 아니고 넘긴 기록을 본다 (U4)', () => {
+    const found = unit()
+    assert.equal(mark([changed(), changed(), found], found), null)
+    const old = unit()
+    const fresh = unit()
+    const evidence = [changed(), old, changed(), fresh]
+    assert.equal(mark(evidence, fresh), null)
+    assert.deepEqual(mark(evidence, old), BUILD_MARK)
+  })
+
+  test('staleMarkOf: 다시 적은 것이 approval-record뿐이면 낡음이 아니다 (U5)', () => {
+    const found = unit()
+    assert.equal(mark([approval(), found, approval()], found), null)
+    assert.deepEqual(mark([contractDiff(), approval(), found, approval(), contractDiff()], found), { step: 'tests', redone: ['contract'] })
+  })
+
+  test('staleMarkOf: 그 단계가 선언한 증거만 센다 (U6)', () => {
+    const found = unit()
+    const findings = () => rec('review-findings', 'recorded', 'build')
+    assert.equal(mark([findings(), found, findings()], found), null)
+    const evidence = [changed(), found, changed()]
+    assert.equal(mark(evidence, found, { declared: { ...DECLARED, build: undefined } }), null)
+    assert.equal(mark(evidence, found, { declared: { ...DECLARED, build: 'changed-files' } }), null)
+    assert.equal(mark(evidence, found, { declared: {} }), null)
+  })
+
+  test('staleMarkOf: 처음 적은 기록은 다시 한 것이 아니고 앞 기록이 조건을 채운 기록 뒤에 있어도 된다 (U7)', () => {
+    const found = unit()
+    assert.equal(mark([found, changed()], found), null)
+    assert.deepEqual(mark([found, changed(), changed()], found), BUILD_MARK)
+    const deviation = rec('contract-deviation', 'recorded', 'build')
+    assert.equal(mark([deviation, found, changed()], found), null)
+  })
+
+  test('staleMarkOf: 같은 값으로 다시 적은 정정도 다른 값으로 다시 적은 정정도 낡음이다 (U8)', () => {
+    const found = unit()
+    const na = () => rec('test.e2e.applicability', 'not-applicable', 'contract')
+    const expected = { step: 'tests', redone: ['contract'] }
+    assert.deepEqual(mark([na(), found, na()], found), expected)
+    assert.deepEqual(mark([na(), found, rec('test.e2e.applicability', 'applicable', 'contract')], found), expected)
+  })
+
+  test('staleMarkOf: 뒤 단계가 적은 것은 낡음이 아니다 (U9)', () => {
+    const found = unit()
+    assert.equal(mark([found, verdict(), verdict()], found), null)
+  })
+
+  test('staleMarkOf: 자리를 모르는 기록은 세지 않고 사본은 찾지 못하며 같은 객체가 둘이면 뒤 자리다 (U10)', () => {
+    const found = unit()
+    const noStep = { kind: 'test.unit.result', status: 'passed' }
+    assert.equal(mark([changed(), noStep, changed()], noStep), null)
+    const ghost = rec('test.unit.result', 'passed', 'ghost')
+    assert.equal(mark([changed(), ghost, changed()], ghost, { declared: { ...DECLARED, ghost: ['test.unit.result'] } }), null)
+    const unknownRedo = () => rec('changed-files', 'recorded', 'ghost')
+    assert.equal(mark([unknownRedo(), found, unknownRedo()], found, { declared: { ...DECLARED, ghost: ['changed-files'] } }), null)
+    assert.equal(mark([changed(), found, changed()], { ...found }), null)
+    assert.equal(mark([changed(), found, changed(), found], found), null)
+  })
+
+  test('staleMarkOf: 입력이 모자라거나 모양이 틀리면 null이고 던지지 않는다 (U11)', () => {
+    const found = unit()
+    const evidence = [changed(), found, changed()]
+    assert.equal(staleMarkOf({ order: 'build', declared: DECLARED, evidence, found }), null)
+    assert.equal(staleMarkOf({ order: ORDER, declared: null, evidence, found }), null)
+    assert.equal(staleMarkOf({ order: ORDER, declared: DECLARED, evidence: 'x', found }), null)
+    assert.equal(staleMarkOf({ order: ORDER, declared: DECLARED, evidence, found: null }), null)
+    assert.equal(staleMarkOf({}), null)
+    assert.equal(staleMarkOf(), null)
+  })
+
+  const caps = new Map([
+    ['cap1', { evidence: [{ kind: 'k-cap' }], variants: { v1: { evidence: [{ kind: 'k-variant' }] } } }],
+    ['cap2', { evidence: [null, { required: true }, { kind: '' }, { kind: 'approval-record' }, { kind: 'x' }] }],
+  ])
+  const declaredFlow = {
+    id: 'flow-d',
+    steps: [
+      { id: 'a', capability: 'cap1', variant: 'v1' },
+      { id: 'b', capability: 'cap1', variant: 'other' },
+      { id: 'c', capability: 'none' },
+      { id: 'd', capability: 'cap2' },
+    ],
+  }
+  const declaredProfiles = [
+    {
+      id: 'p',
+      workflowExtensions: [
+        {
+          workflow: '*',
+          insert: [
+            { id: 'ins', anchorCapability: 'cap1', mode: 'before', evidence: [{ kind: 'review-findings' }, null, { kind: 'y' }] },
+            { id: 'a', anchorCapability: 'cap1', mode: 'after', evidence: [{ kind: 'shadow' }] },
+          ],
+        },
+      ],
+    },
+  ]
+
+  test('declaredKindsByStep: 변형의 증거가 먼저고 없으면 capability의 것이며 kind 없는 항목은 건너뛰고 approval-record는 든다 (U12)', () => {
+    assert.deepEqual(declaredKindsByStep(declaredFlow, caps, declaredProfiles), {
+      a: ['k-variant'],
+      b: ['k-cap'],
+      c: [],
+      d: ['approval-record', 'x'],
+      ins: ['review-findings', 'y'],
+    })
+  })
+
+  test('declaredKindsByStep: 프로파일이 없으면 끼운 단계가 없고 같은 id면 워크플로의 것이다 (U12)', () => {
+    assert.deepEqual(declaredKindsByStep(declaredFlow, caps, undefined), { a: ['k-variant'], b: ['k-cap'], c: [], d: ['approval-record', 'x'] })
+    assert.deepEqual(declaredKindsByStep(declaredFlow, caps, declaredProfiles).a, ['k-variant'])
+  })
+
+  test('declaredKindsByStep: 워크플로가 없거나 steps가 배열이 아니면 빈 객체다 (U12)', () => {
+    assert.deepEqual(declaredKindsByStep(undefined, caps, undefined), {})
+    assert.deepEqual(declaredKindsByStep({ id: 'f', steps: 'x' }, caps, declaredProfiles), {})
+  })
+
+  test('declaredKindsByStep: 실제 change 흐름과 capability가 단계마다 선언한 증거를 담는다 (U13)', () => {
+    const change = parseYaml(readFileSync(new URL('../../workflows/change.yaml', import.meta.url), 'utf8'))
+    const declared = declaredKindsByStep(change, loadCapabilities(), [])
+    const has = (step, kinds) => {
+      assert.ok(Array.isArray(declared[step]), `${step}의 선언이 없다`)
+      for (const kind of kinds) assert.ok(declared[step].includes(kind), `${step}: ${kind}`)
+    }
+    has('specification', [
+      'changed-files',
+      'contract-diff',
+      'documentation-impact',
+      'test.ui.applicability',
+      'test.integration.applicability',
+      'test.e2e.applicability',
+      'approval-record',
+    ])
+    has('logic', ['changed-files', 'contract-deviation'])
+    has('unit-green', ['test.unit.result'])
+  })
+
+  const noticeInput = (extra) => ({ order: ORDER, declared: DECLARED, capability: 'plain', ...extra })
+
+  test('staleNoticeOf: 성립한 조건마다 표시를 담고 성립하지 않은 묶음은 전부 null이며 rerun은 흐름 순서로 한 번씩이다 (U14)', () => {
+    const t = unit()
+    const v = verdict()
+    const c2 = contractDiff()
+    const evidence = [contractDiff(), changed(), t, v, changed(), c2]
+    const markT = { step: 'tests', redone: ['contract', 'build'] }
+    const markV = { step: 'review', redone: ['contract', 'build'] }
+    assert.deepEqual(
+      staleNoticeOf(
+        noticeInput({
+          evidence,
+          matches: [{ found: v }, { found: c2 }, { found: null }],
+          anyOfMatches: [[{ found: t }, { found: v }], [{ found: t }, {}], []],
+          capability: 'review',
+        }),
+      ),
+      { expects: [markV, null, null], anyOf: [[markT, markV], [null, null], []], rerun: ['tests', 'review'], judge: true },
+    )
+  })
+
+  test('staleNoticeOf: 같은 단계의 증거가 두 조건에 걸려도 rerun에는 한 번이고 review가 아니면 judge가 거짓이다 (U14)', () => {
+    const t = unit()
+    const evidence = [changed(), t, changed()]
+    const input = { evidence, matches: [{ found: t }], anyOfMatches: [[{ found: t }]] }
+    const expected = { expects: [BUILD_MARK], anyOf: [[BUILD_MARK]], rerun: ['tests'], judge: false }
+    assert.deepEqual(staleNoticeOf(noticeInput(input)), expected)
+    assert.deepEqual(staleNoticeOf(noticeInput({ ...input, capability: undefined })), expected)
+    assert.deepEqual(staleNoticeOf(noticeInput({ ...input, capability: 'review' })), { ...expected, judge: true })
+  })
+
+  test('staleNoticeOf: 성립하지 않은 묶음의 채워진 조건이 낡았어도 표시는 없고 matches가 배열이 아니면 expects는 빈 배열이다 (U14)', () => {
+    const t = unit()
+    const evidence = [changed(), t, changed()]
+    assert.equal(staleNoticeOf(noticeInput({ evidence, matches: [], anyOfMatches: [[{ found: t }, {}]] })), null)
+    assert.deepEqual(staleNoticeOf(noticeInput({ evidence, matches: null, anyOfMatches: [[{ found: t }]] })), {
+      expects: [],
+      anyOf: [[BUILD_MARK]],
+      rerun: ['tests'],
+      judge: false,
+    })
+  })
+
+  test('staleNoticeOf: 낡은 것이 없거나 증거를 대조하지 않았으면 null이고 던지지 않는다 (U15)', () => {
+    const t = unit()
+    assert.equal(staleNoticeOf(noticeInput({ evidence: [changed(), changed(), t], matches: [{ found: t }], anyOfMatches: [[{ found: t }]] })), null)
+    const stale = [changed(), t, changed()]
+    assert.equal(staleNoticeOf(noticeInput({ evidence: null, matches: [{ found: t }], anyOfMatches: [] })), null)
+    assert.equal(staleNoticeOf(noticeInput({ evidence: stale, matches: null, anyOfMatches: null })), null)
+    assert.equal(staleNoticeOf({}), null)
+    assert.equal(staleNoticeOf(), null)
+  })
+
+  test('renderStaleMark: 한 줄의 글자가 계약과 같고 단계가 여럿이면 가운뎃점으로 잇고 없으면 빈 문자열이다 (U16)', () => {
+    assert.equal(renderStaleMark(BUILD_MARK), MARK_LINE('build', 'tests'))
+    assert.equal(renderStaleMark({ step: 'review', redone: ['contract', 'build'] }), MARK_LINE('contract · build', 'review'))
+    assert.equal(renderStaleMark(null), '')
+    assert.equal(renderStaleMark(undefined), '')
+    assert.equal(renderStaleMark(), '')
+  })
+
+  test('renderStaleNotice: 판정이 아니면 줄 넷이고 판정이면 판정 줄이 맨 끝에 하나 더 있다 (U17)', () => {
+    const base = ['', `${STALE_TITLE}  (2개)`, '  tests · review', RULE_LINE]
+    assert.deepEqual(renderStaleNotice({ rerun: ['tests', 'review'], judge: false }), base)
+    assert.deepEqual(renderStaleNotice({ rerun: ['tests', 'review'], judge: true }), [...base, JUDGE_LINE])
+  })
+
+  test('renderStaleNotice: 판정 줄이 계약 이탈 묶음의 판정 줄과 글자가 같다 (U17)', () => {
+    const deviation = renderDeviationNotice(
+      { records: [{ step: 'build', summary: 's', artifact: 'a.md' }], approval: 'granted', judge: true, recordStep: 'contract' },
+      'flow-x',
+    )
+    const stale = renderStaleNotice({ rerun: ['tests'], judge: true })
+    assert.equal(stale.at(-1), JUDGE_LINE)
+    assert.equal(stale.at(-1), deviation.at(-1))
+  })
+
+  test('renderStaleNotice: 묶음이 없으면 빈 배열이다 (U17)', () => {
+    assert.deepEqual(renderStaleNotice(null), [])
+    assert.deepEqual(renderStaleNotice(undefined), [])
+    assert.deepEqual(renderStaleNotice(), [])
+  })
+
+  const flow = {
+    id: 'flow-s',
+    steps: [
+      { id: 'contract', capability: 'spec' },
+      { id: 'build', capability: 'builder' },
+      { id: 'tests', capability: 'tester', expect: [{ evidence: 'changed-files', status: 'recorded', from: 'build' }] },
+      {
+        id: 'gate',
+        capability: 'plain',
+        expectAnyOf: [
+          { conditions: [{ evidence: 'test.unit.result', status: 'passed', from: 'tests' }] },
+          { conditions: [{ evidence: 'test.e2e.applicability', status: 'not-applicable', from: 'contract' }] },
+        ],
+      },
+      { id: 'review', capability: 'review', expect: [{ evidence: 'test.unit.result', status: 'passed', from: 'tests' }] },
+      { id: 'ship', capability: 'plain' },
+    ],
+  }
+  const flowCaps = new Map([
+    ['spec', { evidence: [{ kind: 'contract-diff' }, { kind: 'test.e2e.applicability' }, { kind: 'approval-record' }] }],
+    ['builder', { evidence: [{ kind: 'changed-files' }, { kind: 'contract-deviation' }] }],
+    ['tester', { evidence: [{ kind: 'test.unit.result' }, { kind: 'review-findings' }] }],
+    ['review', { evidence: [{ kind: 'review-verdict' }] }],
+    ['plain', { evidence: [] }],
+  ])
+  const briefOf = (stepId, evidence, profiles, workflow = flow) =>
+    buildStepBriefing({ workflow, stepId, capabilities: flowCaps, profiles, evidence })
+  const ADDED = '          '
+
+  test('buildStepBriefing: 앞 단계를 다시 한 뒤의 증거로 성립한 조건이 있으면 staleNotice를 싣고 판정 단계만 judge가 참이다 (U18)', () => {
+    const evidence = [changed(), unit(), changed()]
+    assert.deepEqual(briefOf('review', evidence).staleNotice, { expects: [BUILD_MARK], anyOf: [], rerun: ['tests'], judge: true })
+    assert.deepEqual(briefOf('gate', evidence).staleNotice, { expects: [], anyOf: [[BUILD_MARK], [null]], rerun: ['tests'], judge: false })
+  })
+
+  test('buildStepBriefing: 증거를 넘기지 않았거나 낡은 것이 없으면 staleNotice 키가 없다 (U19)', () => {
+    assert.equal('staleNotice' in briefOf('review', undefined), false)
+    assert.equal('staleNotice' in briefOf('review', [changed(), unit()]), false)
+    assert.equal('staleNotice' in briefOf('review', [changed(), changed(), unit()]), false)
+    assert.equal('staleNotice' in briefOf('review', [changed(), unit(), changed(), unit()]), false)
+    assert.equal('staleNotice' in briefOf('tests', [changed(), unit(), changed()]), false)
+  })
+
+  test('renderStepBriefing: staleNotice의 묶음과 조건 아래의 한 줄을 빼면 키를 뺀 브리핑의 출력과 바이트로 같다 (U20)', () => {
+    const b = briefOf('review', [changed(), unit(), changed()])
+    assert.ok(b.staleNotice)
+    const { staleNotice, ...rest } = b
+    const withKey = renderStepBriefing(b)
+    const block = `\n${renderStaleNotice(staleNotice).join('\n')}`
+    const line = `\n${ADDED}${renderStaleMark(staleNotice.expects[0])}`
+    assert.equal(occurrences(withKey, block), 1)
+    assert.equal(occurrences(withKey, line), 1)
+    assert.equal(withKey.replace(block, '').replace(line, ''), renderStepBriefing(rest))
+  })
+
+  test('renderStepBriefing: 낡은 것이 없는 증거의 출력에는 새 글자가 없다 (U20)', () => {
+    const shown = renderStepBriefing(briefOf('review', [changed(), changed(), unit()]))
+    assert.equal(typeof shown, 'string')
+    assert.notEqual(shown, '')
+    assert.doesNotMatch(shown, /다시 기록됐다/)
+    assert.doesNotMatch(shown, /다시 돌려야 할 수 있는 단계/)
+  })
+
+  test('renderStepBriefing: 조건 아래의 한 줄이 「✓ 있다」 바로 다음 줄이고 묶음은 먼저 있어야 하는 것 앞에 빈 줄과 함께 있다 (U21)', () => {
+    const lines = renderStepBriefing(briefOf('review', [changed(), unit(), changed()])).split('\n')
+    const found = lines.findIndex((l) => l.startsWith(`${ADDED}✓ 있다`))
+    assert.ok(found >= 0)
+    assert.equal(lines[found + 1], `${ADDED}${renderStaleMark(BUILD_MARK)}`)
+    const title = lines.findIndex((l) => l.startsWith(`${STALE_TITLE}  (`))
+    assert.ok(title > 0)
+    assert.equal(lines[title - 1], '')
+    assert.ok(lines.indexOf('먼저 있어야 하는 것') > title)
+  })
+
+  test('renderStepBriefing: expectAnyOf의 성립한 묶음 줄 바로 다음 줄에 kind와 함께 한 줄이 있다 (U21)', () => {
+    const lines = renderStepBriefing(briefOf('gate', [changed(), unit(), changed()])).split('\n')
+    const group = lines.findIndex((l) => l.endsWith('✓'))
+    assert.ok(group >= 0)
+    assert.equal(lines[group + 1], `            test.unit.result — ${renderStaleMark(BUILD_MARK)}`)
+  })
+
+  const change = parseYaml(readFileSync(new URL('../../workflows/change.yaml', import.meta.url), 'utf8'))
+  const realCapabilities = loadCapabilities()
+  const logicDone = () => rec('changed-files', 'recorded', 'logic')
+  const unitGreen = () => rec('test.unit.result', 'passed', 'unit-green')
+  const finalResult = (tree) => ({ ...rec('test.final.result', 'passed', 'final-verification'), ...(tree ? { tree } : {}), summary: '최종 통과' })
+  const realBrief = (stepId, evidence) => buildStepBriefing({ workflow: change, stepId, capabilities: realCapabilities, evidence })
+  const LOGIC_MARK = (step) => ({ step, redone: ['logic'] })
+
+  test('renderStepBriefing: 트리 대조 줄과 낡음 줄이 둘 다 해당하면 트리 줄이 먼저 연달아 나온다 (U22)', () => {
+    const lineAfter = (tree, currentTree) => {
+      const b = realBrief('review', [logicDone(), unitGreen(), finalResult(tree), logicDone()])
+      assert.ok(b.staleNotice)
+      const lines = renderStepBriefing({ ...b, currentTree }).split('\n')
+      const at = lines.indexOf(`${ADDED}✓ 있다 — 최종 통과`)
+      assert.ok(at >= 0)
+      return [lines[at + 1], lines[at + 2]]
+    }
+    const stale = `${ADDED}${renderStaleMark(LOGIC_MARK('final-verification'))}`
+    const [different, afterDifferent] = lineAfter('aaaa', 'bbbb')
+    assert.ok(different?.startsWith(`${ADDED}⚠ 지금 작업 트리와 다른 트리에서 나왔다`))
+    assert.equal(afterDifferent, stale)
+    assert.deepEqual(lineAfter('aaaa', 'aaaa'), [`${ADDED}✓ 지금 작업 트리에서 나온 것이다`, stale])
+    assert.deepEqual(lineAfter(undefined, 'aaaa'), [`${ADDED}⚠ tree가 없다 — 어느 트리의 것인지 대조할 수 없다`, stale])
+  })
+
+  const pack = (mode) => [
+    {
+      id: 'p',
+      workflowExtensions: [{ workflow: '*', insert: [{ id: 'audit', runner: 'auditor', mode, anchorCapability: 'tester', evidence: [{ kind: 'review-findings', required: true }] }] }],
+    },
+  ]
+  const findings = () => rec('review-findings', 'recorded', 'audit')
+
+  test('buildStepBriefing: 팩이 끼운 단계의 앞뒤는 끼운 자리를 따른다 (U23)', () => {
+    const evidence = [findings(), unit(), findings()]
+    assert.deepEqual(briefOf('review', evidence, pack('before')).staleNotice, {
+      expects: [{ step: 'tests', redone: ['audit'] }],
+      anyOf: [],
+      rerun: ['tests'],
+      judge: true,
+    })
+    assert.equal('staleNotice' in briefOf('review', evidence, pack('after')), false)
+    assert.equal('staleNotice' in briefOf('review', evidence), false)
+  })
+
+  test('buildStepBriefing: 끼운 단계의 안내도 앵커의 조건이 낡았으면 staleNotice를 싣고 judge가 거짓이다 (U23)', () => {
+    const b = briefOf('audit', [contractDiff(), changed(), contractDiff()], pack('before'))
+    assert.ok(b)
+    assert.deepEqual(b.staleNotice, { expects: [{ step: 'build', redone: ['contract'] }], anyOf: [], rerun: ['build'], judge: false })
+  })
+
+  test('buildStepBriefing: 실제 change 흐름에서 판정 단계와 anyOf 단계가 낡은 증거를 말하고 다른 단계에는 키가 없다 (U24)', () => {
+    const evidence = [logicDone(), unitGreen(), finalResult(), logicDone()]
+    assert.deepEqual(realBrief('review', evidence).staleNotice, {
+      expects: [LOGIC_MARK('unit-green'), LOGIC_MARK('final-verification')],
+      anyOf: [],
+      rerun: ['unit-green', 'final-verification'],
+      judge: true,
+    })
+    assert.deepEqual(realBrief('ui-scaffold', evidence).staleNotice?.anyOf?.[0]?.[0], LOGIC_MARK('unit-green'))
+    for (const id of ['unit-green', 'logic', 'specification']) {
+      assert.equal('staleNotice' in realBrief(id, evidence), false, id)
+    }
+  })
+
+  test('renderStepBriefing: 승인 · 계약 이탈 · 낡음 묶음의 제목이 각각 한 번씩 이 순서로 나온다 (U24)', () => {
+    const evidence = [
+      rec('test.integration.applicability', 'not-applicable', 'specification'),
+      rec('test.e2e.applicability', 'not-applicable', 'specification'),
+      logicDone(),
+      unitGreen(),
+      finalResult(),
+      { kind: 'contract-deviation', status: 'recorded', step: 'logic', summary: '모양을 바꿈', artifact: 'dev.md' },
+      logicDone(),
+    ]
+    const shown = renderStepBriefing(realBrief('review', evidence))
+    const titles = ['해당 없음 판정의 승인  (', '계약 이탈 기록  (', `${STALE_TITLE}  (`]
+    for (const title of titles) assert.equal(occurrences(shown, title), 1, title)
+    const at = titles.map((title) => shown.indexOf(title))
+    assert.deepEqual(at, [...at].sort((a, b) => a - b))
+  })
+}
