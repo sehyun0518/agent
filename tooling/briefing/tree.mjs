@@ -59,7 +59,7 @@ export function workingTreeChanges(root) {
   return inTempIndex(root, (git, hasHead) => {
     // 첫 커밋 전에는 HEAD가 없어 인덱스에 든 것이 전부 변경이다.
     const raw = hasHead
-      ? git('diff', '--cached', '--name-only', '--no-renames', '--relative', '-z')
+      ? git('diff', '--cached', '--name-only', '--no-renames', '--relative', '--ignore-submodules=none', '-z')
       : git('ls-files', '--cached', '-z')
     return { files: [...new Set(raw.split('\0').filter(Boolean))].sort() }
   })
@@ -86,7 +86,7 @@ export function headFacts(root, paths) {
   try {
     const git = (...args) =>
       execFileSync('git', ['--literal-pathspecs', ...args], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-    const top = git('rev-parse', '--show-toplevel').trim()
+    const top = git('rev-parse', '--show-toplevel').replace(/\r?\n$/, '')
     const topLevel = realpathSync(top) === realpathSync(root)
     // 저장소 밖 경로를 주면 git이 실패하므로 미리 뺀다.
     const inside = (Array.isArray(paths) ? paths : []).filter(
@@ -96,11 +96,19 @@ export function headFacts(root, paths) {
     let hasHead = true
     try {
       git('rev-parse', '--verify', '-q', 'HEAD^{commit}')
-    } catch {
+    } catch (error) {
+      // 종료 코드 1은 첫 커밋 전이다. 그 밖은 확인 실패다.
+      if (error?.status !== 1) throw error
       hasHead = false
     }
     if (!hasHead || inside.length === 0) return { topLevel, committed: [] }
-    const listed = new Set(git('ls-tree', '-r', '-z', '--name-only', 'HEAD', '--', ...inside).split('\0').filter(Boolean))
+    // 링크는 가리키는 곳이 바뀌어도 변경으로 잡히지 않으므로 보통 파일만 센다.
+    const listed = new Set(
+      git('ls-tree', '-r', '-z', 'HEAD', '--', ...inside).split('\0').filter(Boolean)
+        .map((entry) => entry.match(/^(\d+) \S+ \S+\t([\s\S]*)$/))
+        .filter((m) => m && (m[1] === '100644' || m[1] === '100755'))
+        .map((m) => m[2]),
+    )
     return { topLevel, committed: inside.filter((path) => listed.has(path)) }
   } catch (error) {
     const message = String(error?.stderr || error?.message || error).trim().split('\n')[0]

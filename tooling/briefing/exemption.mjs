@@ -1,12 +1,14 @@
 // E2E 해당 없음 판정의 승인 면제. 순수 함수만 둔다.
 
 import { matchesFilePattern } from './cross-check.mjs'
+import { MEMORY_PATHS } from './tree.mjs'
 
 const APPLICABILITY_KIND = 'test.e2e.applicability'
 
 const isText = (value) => typeof value === 'string' && value !== ''
 const texts = (value) => (Array.isArray(value) ? value.filter(isText) : [])
 const firstLine = (value) => String(value).split('\n')[0]
+const isUnwatched = (path) => MEMORY_PATHS.some((dir) => `/${path}`.includes(`/${dir}/`))
 const isOutside = (path) => path === '..' || path.startsWith('../') || path.startsWith('/') || /^[A-Za-z]:/.test(path)
 
 /** @returns {string[]} */
@@ -49,6 +51,8 @@ export function findExemption(exemption) {
   if (profileFiles.length === 0) return refuse('no-profile-file')
   const outside = profileFiles.find(isOutside)
   if (outside !== undefined) return refuse('profile-outside', { detail: outside })
+  const unwatched = profileFiles.find(isUnwatched)
+  if (unwatched !== undefined) return refuse('profile-unwatched', { detail: unwatched })
   const committed = texts(head.committed)
   const uncommitted = profileFiles.find((file) => !committed.includes(file))
   if (uncommitted !== undefined) return refuse('profile-uncommitted', { detail: uncommitted })
@@ -82,6 +86,7 @@ const REASONS = {
   'not-top-level': () => '증거를 찾는 폴더가 저장소 최상위가 아니다 — 폴더 밖의 변경을 보지 못한다',
   'no-profile-file': () => '선언을 담은 프로파일의 경로를 알 수 없다',
   'profile-outside': (f) => `프로파일이 증거를 찾는 저장소 밖에 있다: ${f.detail}`,
+  'profile-unwatched': (f) => `프로파일이 변경을 대조하지 않는 자리에 있다: ${f.detail}`,
   'profile-uncommitted': (f) => `프로파일이 HEAD에 없다: ${f.detail}`,
   'profile-changed': (f) => `프로파일이 바뀌었다: ${f.detail}`,
   'no-changes': () => '바뀐 파일이 없다 — 이미 커밋된 변경은 대조하지 못한다',

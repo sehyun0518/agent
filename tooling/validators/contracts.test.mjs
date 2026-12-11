@@ -10348,3 +10348,23 @@ test('rerunArtifacts: 대상별 명령은 대상마다 한 건이고, 한 계층
     assert.deepEqual(found.sort(), ['change-light/review', 'rollout/apply'])
   })
 }
+
+test('matchesFilePattern: 가운데 `**`가 여럿인 패턴도 맞지 않는 경로를 금방 거절한다', async () => {
+  const { matchesFilePattern } = await import('../briefing/cross-check.mjs')
+  const pattern = `${'**/a/'.repeat(10)}**/z`
+  const dirs = 'a/'.repeat(40)
+  assert.equal(matchesFilePattern(`${dirs}leaf`, pattern), false)
+  assert.equal(matchesFilePattern(`${dirs}z`, pattern), true)
+  assert.equal(matchesFilePattern('docs', 'docs/**'), false)
+  assert.equal(matchesFilePattern('docs/a/b.md', 'docs/**'), true)
+})
+
+test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면제하지 않는다', async () => {
+  const { findExemption, refusalLine } = await import('../briefing/exemption.mjs')
+  const file = '.claude/agent-memory/spec/profile.yaml'
+  const finding = findExemption({
+    patterns: ['**'], profileFiles: [file], changes: { files: ['docs/a.md'] }, head: { topLevel: true, committed: [file] },
+  })
+  assert.deepEqual(finding, { exempt: false, reason: 'profile-unwatched', detail: file })
+  assert.ok(refusalLine(finding).includes('대조하지 않는 자리'))
+})

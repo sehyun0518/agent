@@ -2296,3 +2296,20 @@ test('I85: 소비 저장소가 받는 계약 고정 · 판정 역할 문서에 E
     assert.match(review, sentence('안내가 「해당 없음 승인 면제」 묶음을 넘겼으면 그대로 믿지 않고 둘을 봅니다 (ADR-0081).'))
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('headFacts: 링크로 커밋된 경로는 HEAD에 있는 파일로 세지 않는다', async () => {
+  const { headFacts } = await import('../briefing/tree.mjs')
+  const { symlinkSync } = await import('node:fs')
+  const { execFileSync } = await import('node:child_process')
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'harness-head-')))
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' })
+    git('init', '-q')
+    assert.deepEqual(headFacts(dir, ['a.yaml']), { topLevel: true, committed: [] })
+    writeFileSync(join(dir, 'a.yaml'), 'x')
+    symlinkSync('a.yaml', join(dir, 'link.yaml'))
+    git('add', '-A')
+    git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'c')
+    assert.deepEqual(headFacts(dir, ['a.yaml', 'link.yaml']), { topLevel: true, committed: ['a.yaml'] })
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

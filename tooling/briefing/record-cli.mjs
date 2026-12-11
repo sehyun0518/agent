@@ -98,7 +98,8 @@ if (!known.includes(stepId)) {
 
 // 이 단계가 남긴다고 선언한 증거 — 워크플로의 단계면 capability에서, 팩이 끼운 단계면 팩 목록에서 온다.
 const step = (workflow?.steps ?? []).find((s) => s?.id === stepId)
-const capability = step ? loadCapabilities().get(step.capability) : null
+const capabilities = loadCapabilities()
+const capability = step ? capabilities.get(step.capability) : null
 const variant = capability?.variants?.[step?.variant]
 const inserted = step ? null : insertedStep(workflow, stepId, profiles)
 const declared = step ? (variant?.evidence ?? capability?.evidence ?? []) : (inserted?.evidence ?? [])
@@ -210,10 +211,12 @@ if (notice !== null) {
   console.log(`\n${notice}`)
 }
 
-if (NOTICE_KINDS.includes(kind) && status === 'not-applicable') {
+const judgeStep = applicabilityJudgeStep(workflow?.steps, capabilities)
+// 판정을 남기는 단계가 따로 있는 흐름에서 다른 단계가 적은 판정은 전이 조건이 보지 않는다.
+if (NOTICE_KINDS.includes(kind) && status === 'not-applicable' && (judgeStep == null || judgeStep === stepId)) {
   const evidence = readEvidenceRecords(parseYaml(result.text)).records
   const approval = approvalNoticeOf({ declaredKinds: [kind], evidence })?.approval ?? 'missing'
-  const judge = applicabilityJudgeStep(workflow?.steps, loadCapabilities()) ?? stepId
+  const judge = judgeStep ?? stepId
   const howTo =
     `npm run record -- ${workflowId} ${judge} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>` +
     recordSelectors({ profilePaths, runId: run.runId })
