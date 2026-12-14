@@ -2623,3 +2623,117 @@ test('I99: 기록 명령은 옮겨 적은 원본 파일이 없어도 그 경로�
     assert.equal(records[0].artifact, artifact)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+const FILL_HOW_PREFIX = '  적는 법    npm run record -- '
+
+/** 「남겨야 하는 증거」 절의 적는 법 줄. 정확히 하나인지 먼저 단언한다. */
+function fillHowLine(stdout) {
+  const found = stdout.split('\n').filter((l) => l.startsWith(FILL_HOW_PREFIX))
+  assert.equal(found.length, 1, stdout)
+  return found[0]
+}
+
+const fillHowExpected = (dir, flow, step, kindStatus) =>
+  `${FILL_HOW_PREFIX}${flow} ${step} ${kindStatus} --summary "<한 줄>" --artifact <경로>${selectorsOf(dir)}`
+
+const FILLED_STEPS = [
+  ['decide', 'options', 'decision-options recorded'],
+  ['decide', 'record', 'decision-record recorded'],
+  ['change', 'documentation', 'changed-files recorded'],
+  ['change', 'commit', 'changed-files recorded'],
+]
+
+test('I100: 남길 증거가 kind 하나 · status 하나인 단계의 안내는 적는 법 줄에 그 값을 채워 찍고 종료 코드 0이다', () => {
+  const dir = evidenceRepo({ records: [] })
+  try {
+    for (const [flow, step, kindStatus] of FILLED_STEPS) {
+      const r = stepAt(dir, root, flow, step)
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      assert.equal(r.stderr, '')
+      assert.equal(fillHowLine(r.stdout), fillHowExpected(dir, flow, step, kindStatus))
+      const strict = stepAt(dir, root, flow, step, '--strict')
+      assert.equal(strict.status, 0, strict.stdout + strict.stderr)
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I101: kind나 status가 여럿인 단계의 적는 법은 자리표 그대로이고 흐름 밖에서 오는 증거의 적는 법도 전과 같다', () => {
+  const dir = evidenceRepo({ records: [] })
+  try {
+    for (const [flow, step] of [['change', 'requirements'], ['change', 'unit-red'], ['change', 'final-verification'], ['incident', 'mitigation']]) {
+      const r = stepAt(dir, root, flow, step)
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      assert.equal(fillHowLine(r.stdout), fillHowExpected(dir, flow, step, '<kind> <status>'))
+    }
+    const decide = stepAt(dir, root, 'decide', 'record')
+    assert.equal(decide.status, 0, decide.stdout + decide.stderr)
+    const outside = decide.stdout.split('\n').filter((l) => l.includes('--produced-by <남긴 쪽>'))
+    assert.equal(outside.length, 1, decide.stdout)
+    assert.equal(outside[0].trim(),
+      `적는 법  npm run record -- decide record decision-choice chosen --summary "<한 줄>" --artifact <경로> --produced-by <남긴 쪽>${selectorsOf(dir)}`)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const FILL_HEAD = '옮겨 적음 — review의 반환 · 단계 review · <YYYY-MM-DD>'
+
+function reviewHowAt(dir, ...extra) {
+  const r = stepAt(dir, root, 'change', 'review', ...extra)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  const below = belowAgent(r.stdout, 'review', 2)
+  assert.deepEqual(below[0], READ_ONLY_LINE)
+  return { stdout: r.stdout, how: below[1] }
+}
+
+test('I102: 실행 폴더에 return-review.md가 있으면 옮겨 적을 때 줄이 -2부터 비어 있는 첫 이름을 찍고 그 한 줄만 달라진다', () => {
+  const dir = evidenceRepo({ records: [] })
+  try {
+    const runDir = join(dir, '.harness/runs/r1')
+    const none = reviewHowAt(dir)
+    assert.equal(none.how, T_HOW('review', 'review'))
+    assert.ok(none.how.includes(`「${FILL_HEAD}」`), none.how)
+
+    writeFileSync(join(runDir, 'return-review.md'), 'x')
+    const one = reviewHowAt(dir)
+    assert.equal(one.how, T_HOW('review', 'review').replace('return-review.md', 'return-review-2.md'))
+    assert.ok(one.how.includes(`「${FILL_HEAD}」`), one.how)
+    const noneLines = none.stdout.split('\n')
+    const oneLines = one.stdout.split('\n')
+    assert.equal(oneLines.length, noneLines.length)
+    assert.equal(oneLines.filter((l, i) => l !== noneLines[i]).length, 1)
+
+    writeFileSync(join(runDir, 'return-review-2.md'), 'x')
+    const two = reviewHowAt(dir)
+    assert.equal(two.how, T_HOW('review', 'review').replace('return-review.md', 'return-review-3.md'))
+    assert.ok(two.how.includes(`「${FILL_HEAD}」`), two.how)
+    assert.equal(reviewHowAt(dir, '--strict').how, two.how)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I103: 증거를 대조하지 않은 안내는 return-review.md가 실행 폴더에 있어도 번호를 붙이지 않는다', () => {
+  const many = evidenceRepo({ records: [] })
+  const missing = evidenceRepo({ records: [] })
+  try {
+    mkdirSync(join(many, '.harness/runs/r2'), { recursive: true })
+    writeFileSync(join(many, '.harness/runs/r1/return-review.md'), 'x')
+    writeFileSync(join(many, '.harness/runs/r2/return-review.md'), 'x')
+    const a = spawnSync(process.execPath,
+      [join(root, 'tooling/briefing/cli.mjs'), 'change', 'review', '--profile', profileOf(many)],
+      { cwd: root, encoding: 'utf8', env: CLI_ENV })
+    assert.equal(a.status, 0, a.stdout + a.stderr)
+    assert.ok(a.stdout.includes('흐름이 여럿이라 증거를 대조하지 않았다'), a.stdout)
+    assert.deepEqual(belowAgent(a.stdout, 'review', 2), [READ_ONLY_LINE, T_HOW('review', 'review')])
+    const how = a.stdout.split('\n').filter((l) => l.startsWith(FILL_HOW_PREFIX))
+    assert.equal(how.length, 1, a.stdout)
+    assert.ok(how[0].includes(' change review <kind> <status> --summary '), how[0])
+
+    writeFileSync(join(missing, '.harness/runs/r1/return-review.md'), 'x')
+    const b = spawnSync(process.execPath,
+      [join(root, 'tooling/briefing/cli.mjs'), 'change', 'review', '--profile', profileOf(missing), '--run', 'r9'],
+      { cwd: root, encoding: 'utf8', env: CLI_ENV })
+    assert.equal(b.status, 0, b.stdout + b.stderr)
+    assert.deepEqual(belowAgent(b.stdout, 'review', 2), [READ_ONLY_LINE, T_HOW('review', 'review')])
+  } finally {
+    rmSync(many, { recursive: true, force: true })
+    rmSync(missing, { recursive: true, force: true })
+  }
+})

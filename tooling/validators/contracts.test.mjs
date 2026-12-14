@@ -4476,7 +4476,7 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
     assert.match(text, /지적만 낸다\./)
     assert.doesNotMatch(text, /둘째 줄/)
     assert.match(text, /먼저 있어야 하는 것 {2}\(documentation 단계와 같다\)/)
-    assert.match(text, /npm run record -- change accessibility <kind> <status>/)
+    assert.match(text, /npm run record -- change accessibility review-findings recorded --summary/)
     assert.match(renderStepBriefing(안내('after')), /documentation 뒤\)/)
     // 공백뿐인 메모는 줄을 만들지 않는다.
     const blank = 안내('before')
@@ -10970,6 +10970,176 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
       const text = readRepo(path)
       for (const id of ids.filter((x) => x !== self)) assert.equal(text.includes(`\`${id}\``), false, `${path}: \`${id}\``)
       assert.equal(/\b(unit|ui|integration|e2e)-(red|green)\b/.test(text), false, `${path}: 단계 id`)
+    }
+  })
+}
+
+// ---------------------------------------------------------------- 적는 법 · 옮겨 적을 때 줄을 정해진 값으로 채운다
+{
+  const { fixedKindStatus, transcriptionFileName, transcriptionLines } = await import('../briefing/step.mjs')
+  const { loadCapabilities, loadProfiles, loadEvidenceVocabulary, ROOT: root } = await import('../briefing/load.mjs')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+
+  const INDENT = ' '.repeat(13)
+  const READ_ONLY = `${INDENT}Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
+  const HOW_AT = (a, s, name) =>
+    `${INDENT}옮겨 적을 때  실행 폴더의 ${name} — 첫 줄 「옮겨 적음 — ${a}의 반환 · 단계 ${s} · <YYYY-MM-DD>」, 반환 본문은 고치지 않는다, 부른 쪽이 더한 것은 본문 뒤 「## 덧붙인 것」 절에만 (docs/operations.md §1.4.2)`
+  const ctx = (over = {}) => ({ step: 'review', leavesArtifact: true, execOriginal: false, ...over })
+  const FILL = '<kind> <status>'
+
+  const caps = (evidence) =>
+    new Map([['role', { entrypoints: { agents: [{ id: 'role', tools: ['Read'] }] }, variants: { unit: { evidence } } }]])
+  const wf = { id: 'change', steps: [{ id: 'unit-red', capability: 'role', variant: 'unit' }] }
+  const briefOf = (evidence, extra = {}) =>
+    buildStepBriefing({ workflow: wf, stepId: 'unit-red', capabilities: caps(evidence), profiles: [], ...extra })
+  const recordLine = (lines) => lines.find((l) => l.startsWith('  적는 법    npm run record -- ')) ?? null
+  const recordHead = (kind, status) => `npm run record -- change unit-red ${kind} ${status} --summary "<한 줄>" --artifact <경로>`
+
+  test('template-fill U1 fixedKindStatus: kind 하나에 status 하나일 때만 값을 낸다', () => {
+    const rows = [
+      [[{ kind: 'decision-options', statuses: ['recorded'] }], { kind: 'decision-options', status: 'recorded' }],
+      [[{ kind: 'changed-files', statuses: ['recorded'] }, { kind: 'contract-deviation', required: false, statuses: ['recorded'] }], null],
+      [[{ kind: 'test.final.result', statuses: ['passed', 'failed', 'errored'] }], null],
+      [[{ kind: 'x' }], null],
+      [[{ kind: 'x', statuses: [] }], null],
+      [[{ kind: 'x', statuses: [''] }], null],
+      [[null, 3, { kind: '' }, { kind: 'x', statuses: ['recorded'] }], { kind: 'x', status: 'recorded' }],
+      [[{ kind: 'x', statuses: ['recorded'] }, { kind: 'x', statuses: ['recorded'] }], { kind: 'x', status: 'recorded' }],
+      [[{ kind: 'x', required: false, statuses: ['recorded'] }], { kind: 'x', status: 'recorded' }],
+      [[{ kind: 'x' }, { kind: 'x', statuses: ['recorded'] }], { kind: 'x', status: 'recorded' }],
+      [[{ kind: 'x', statuses: ['a', 'b'] }, { kind: 'x', statuses: ['recorded'] }], null],
+      [null, null],
+      [undefined, null],
+      [{}, null],
+      [[], null],
+    ]
+    for (const [input, want] of rows) assert.deepEqual(fixedKindStatus(input), want, JSON.stringify(input))
+  })
+
+  test('template-fill U2 transcriptionFileName: 이미 있는 이름이면 -2부터 비어 있는 첫 이름이다', () => {
+    const rows = [
+      [undefined, 'return-review.md'],
+      [[], 'return-review.md'],
+      [['evidence.yaml', '_session', 'return-unit-red.md'], 'return-review.md'],
+      [['return-review.md'], 'return-review-2.md'],
+      [['return-review.md', 'return-review-2.md'], 'return-review-3.md'],
+      [['return-review.md', 'return-review-3.md'], 'return-review-2.md'],
+      [['return-review-2.md'], 'return-review.md'],
+      [[null, 3, 'return-review.md'], 'return-review-2.md'],
+      ['return-review.md', 'return-review.md'],
+      [null, 'return-review.md'],
+    ]
+    for (const [existing, want] of rows) assert.equal(transcriptionFileName('review', existing), want, JSON.stringify(existing))
+    for (const bad of ['', undefined, null, 3]) assert.equal(transcriptionFileName(bad, ['return-review.md']), null)
+  })
+
+  test('template-fill U3 transcriptionLines: 이름 자리만 번호가 붙고 머리 줄의 단계는 그대로다', () => {
+    const existing = ['return-review.md']
+    assert.deepEqual(
+      transcriptionLines({ id: 'review', readOnly: true }, ctx({ existing })),
+      [READ_ONLY, HOW_AT('review', 'review', 'return-review-2.md')],
+    )
+    const toolless = transcriptionLines({ id: 'discussion', toolless: true }, ctx({ step: 'requirements', existing: ['return-requirements.md'] }))
+    assert.deepEqual(toolless.slice(2), [HOW_AT('discussion', 'requirements', 'return-requirements-2.md')])
+    const memory = transcriptionLines({ id: 'git-operator', memoryWrites: true }, ctx({ step: 'commit', existing: ['return-commit.md'] }))
+    assert.deepEqual(memory.slice(1), [HOW_AT('git-operator', 'commit', 'return-commit-2.md')])
+    const exec = transcriptionLines({ id: 'test-runner', readOnly: true }, ctx({ step: 'unit-red', execOriginal: true, existing: ['return-unit-red.md'] }))
+    assert.deepEqual(exec.slice(2), [HOW_AT('test-runner', 'unit-red', 'return-unit-red-2.md')])
+    assert.equal(exec.length, 3)
+  })
+
+  test('template-fill U4 transcriptionLines: step이 없거나 existing이 배열이 아니면 번호를 붙이지 않는다', () => {
+    assert.deepEqual(
+      transcriptionLines({ readOnly: true }, { leavesArtifact: true, execOriginal: false, existing: ['return-<단계 id>.md'] }),
+      [READ_ONLY, HOW_AT('<역할 agent id>', '<단계 id>', 'return-<단계 id>.md')],
+    )
+    for (const existing of [null, 'return-review.md', undefined]) {
+      assert.deepEqual(
+        transcriptionLines({ id: 'review', readOnly: true }, ctx({ existing })),
+        [READ_ONLY, HOW_AT('review', 'review', 'return-review.md')],
+      )
+    }
+  })
+
+  test('template-fill U5 renderStepBriefing: existingArtifacts를 더하면 옮겨 적을 때 줄 한 줄만 달라진다', () => {
+    const base = {
+      workflow: wf,
+      stepId: 'unit-red',
+      capabilities: new Map([
+        ['role', { entrypoints: { agents: [{ id: 'role', tools: ['Read'] }] }, variants: { unit: { evidence: [{ kind: 'k', required: true, artifactRequired: true }] } } }],
+      ]),
+      profiles: [],
+    }
+    const plain = renderStepBriefing(buildStepBriefing(base)).split('\n')
+    const withTaken = renderStepBriefing({
+      ...buildStepBriefing(base),
+      existingArtifacts: ['return-unit-red.md', 'return-unit-red-2.md'],
+    }).split('\n')
+    const expected = plain.map((l) => (l === HOW_AT('role', 'unit-red', 'return-unit-red.md') ? HOW_AT('role', 'unit-red', 'return-unit-red-3.md') : l))
+    assert.ok(plain.includes(HOW_AT('role', 'unit-red', 'return-unit-red.md')), '옮겨 적을 때 줄이 있다')
+    assert.deepEqual(withTaken, expected)
+  })
+
+  test('template-fill U6 renderStepBriefing: 증거 선언과 어휘로 적는 법의 kind status를 채운다', () => {
+    const decl = [{ kind: 'k', required: true, artifactRequired: true }]
+    const filled = recordLine(renderStepBriefing(briefOf(decl, { evidenceVocabulary: { k: { statuses: ['recorded'] } } })).split('\n'))
+    assert.ok(filled?.includes(recordHead('k', 'recorded')), `채워진 줄: ${filled}`)
+    const many = recordLine(renderStepBriefing(briefOf(decl, { evidenceVocabulary: { k: { statuses: ['a', 'b'] } } })).split('\n'))
+    assert.ok(many?.includes(recordHead('<kind>', '<status>')), `여럿: ${many}`)
+    const noVocab = recordLine(renderStepBriefing(briefOf(decl)).split('\n'))
+    assert.ok(noVocab?.includes(recordHead('<kind>', '<status>')), `어휘 없음: ${noVocab}`)
+    const two = recordLine(
+      renderStepBriefing(briefOf([...decl, { kind: 'j', required: false }], { evidenceVocabulary: { k: { statuses: ['recorded'] }, j: { statuses: ['recorded'] } } })).split('\n'),
+    )
+    assert.ok(two?.includes('npm run record -- change unit-red <kind> <status> --summary'), `kind 둘: ${two}`)
+    const vocabulary = { k: { statuses: ['recorded'] } }
+    const matched = recordLine(renderStepBriefing(briefOf(decl, { evidenceVocabulary: vocabulary, evidence: [] })).split('\n'))
+    assert.equal(matched, filled)
+  })
+
+  test('template-fill U7 실제 선언 · 흐름 · 어휘: 정해진 단계만 값을 찍고 나머지는 자리표다', () => {
+    const capabilities = loadCapabilities()
+    const evidenceVocabulary = loadEvidenceVocabulary()
+    const profiles = loadProfiles([join(root, '.agent-harness', 'profile.yaml')])
+    const flow = (id) => parseYaml(readFileSync(join(root, 'workflows', `${id}.yaml`), 'utf8'))
+    const lineOf = (workflow, stepId) => {
+      const b = buildStepBriefing({ workflow: flow(workflow), stepId, capabilities, profiles, evidenceVocabulary })
+      assert.ok(b, `${workflow} ${stepId}`)
+      return recordLine(renderStepBriefing(b).split('\n'))
+    }
+    const filled = [
+      ['decide', 'options', 'decision-options', 'recorded'],
+      ['decide', 'record', 'decision-record', 'recorded'],
+      ['change', 'documentation', 'changed-files', 'recorded'],
+      ['change', 'inspect', 'changed-files', 'recorded'],
+      ['change', 'commit', 'changed-files', 'recorded'],
+      ['change', 'pr-preview', 'changed-files', 'recorded'],
+      ['incident', 'impact', 'incident-impact', 'recorded'],
+      ['incident', 'prevention', 'incident-prevention', 'recorded'],
+      ['investigate', 'question', 'investigation-question', 'recorded'],
+      ['performance', 'baseline', 'performance-baseline', 'recorded'],
+      ['performance', 'hypothesis', 'performance-hypothesis', 'recorded'],
+      ['performance', 'remeasure', 'performance-remeasurement', 'recorded'],
+      ['rollout', 'inspect', 'rollout-target', 'recorded'],
+      ['rollout', 'plan', 'rollout-plan', 'recorded'],
+    ]
+    for (const [w, s, kind, status] of filled) {
+      const line = lineOf(w, s)
+      assert.ok(line?.includes(`npm run record -- ${w} ${s} ${kind} ${status} --summary "<한 줄>"`), `${w} ${s}: ${line}`)
+    }
+    const blank = [
+      ['change', 'requirements'],
+      ['change', 'specification'],
+      ['change', 'unit-red'],
+      ['change', 'final-verification'],
+      ['change', 'review'],
+      ['incident', 'mitigation'],
+      ['rollout', 'verify'],
+    ]
+    for (const [w, s] of blank) {
+      const line = lineOf(w, s)
+      assert.ok(line?.includes(`npm run record -- ${w} ${s} ${FILL} --summary`), `${w} ${s}: ${line}`)
     }
   })
 }
