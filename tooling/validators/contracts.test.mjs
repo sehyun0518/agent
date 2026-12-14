@@ -10743,7 +10743,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
   const TOOLLESS_2 = `${INDENT}읽을 것도 파일 경로가 아니라 글로 넘긴다`
   const READ_ONLY = `${INDENT}Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
   const MEMORY_WRITES = `${INDENT}Write · Edit를 선언하지 않았지만 메모리 설정 때문에 Claude Code 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
-  const EXEC_1 = `${INDENT}Write · Edit 도구가 없다 — 증거 원본은 npm run exec이 쓴 실행 출력 파일로 충분하다. 해석은 기록의 summary에 적는다`
+  const EXEC_1 = `${INDENT}Write · Edit 도구가 없다 — test.<layer>.result · test.<layer>.red-proof · test.final.result의 원본은 npm run exec이 쓴 실행 출력 파일로 충분하다. 해석은 기록의 summary에 적는다`
   const EXEC_2 = `${INDENT}해석이 summary 한 줄에 다 들어가지 않거나 npm run exec이 원본을 쓰지 못했으면 부른 쪽이 반환을 그대로 옮겨 적는다`
   const HOW = (a, s) =>
     `${INDENT}옮겨 적을 때  실행 폴더의 return-${s}.md — 첫 줄 「옮겨 적음 — ${a}의 반환 · 단계 ${s} · <YYYY-MM-DD>」, 반환 본문은 고치지 않는다, 부른 쪽이 더한 것은 본문 뒤 「## 덧붙인 것」 절에만 (docs/operations.md §1.4.2)`

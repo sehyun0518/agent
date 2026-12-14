@@ -2514,7 +2514,7 @@ test('headFacts: 링크로 커밋된 경로는 HEAD에 있는 파일로 세지 �
 })
 
 const T_INDENT = ' '.repeat(13)
-const T_EXEC_1 = `${T_INDENT}Write · Edit 도구가 없다 — 증거 원본은 npm run exec이 쓴 실행 출력 파일로 충분하다. 해석은 기록의 summary에 적는다`
+const T_EXEC_1 = `${T_INDENT}Write · Edit 도구가 없다 — test.<layer>.result · test.<layer>.red-proof · test.final.result의 원본은 npm run exec이 쓴 실행 출력 파일로 충분하다. 해석은 기록의 summary에 적는다`
 const T_EXEC_2 = `${T_INDENT}해석이 summary 한 줄에 다 들어가지 않거나 npm run exec이 원본을 쓰지 못했으면 부른 쪽이 반환을 그대로 옮겨 적는다`
 const T_HOW = (agent, step) =>
   `${T_INDENT}옮겨 적을 때  실행 폴더의 return-${step}.md — 첫 줄 「옮겨 적음 — ${agent}의 반환 · 단계 ${step} · <YYYY-MM-DD>」, 반환 본문은 고치지 않는다, 부른 쪽이 더한 것은 본문 뒤 「## 덧붙인 것」 절에만 (docs/operations.md §1.4.2)`

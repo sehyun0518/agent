@@ -182,7 +182,7 @@ TOOLLESS_1     도구가 없다 — 글로 반환한다. 증거 원본 파일은
 TOOLLESS_2     읽을 것도 파일 경로가 아니라 글로 넘긴다
 READ_ONLY      Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다
 MEMORY_WRITES  Write · Edit를 선언하지 않았지만 메모리 설정 때문에 Claude Code 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다
-EXEC_1         Write · Edit 도구가 없다 — 증거 원본은 npm run exec이 쓴 실행 출력 파일로 충분하다. 해석은 기록의 summary에 적는다
+EXEC_1         Write · Edit 도구가 없다 — test.<layer>.result · test.<layer>.red-proof · test.final.result의 원본은 npm run exec이 쓴 실행 출력 파일로 충분하다. 해석은 기록의 summary에 적는다
 EXEC_2         해석이 summary 한 줄에 다 들어가지 않거나 npm run exec이 원본을 쓰지 못했으면 부른 쪽이 반환을 그대로 옮겨 적는다
 ```
 

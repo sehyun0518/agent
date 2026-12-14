@@ -961,7 +961,7 @@ export function transcriptionLines(agent, { step, leavesArtifact, execOriginal }
   }
   if (agent.readOnly && execOriginal) {
     return [
-      `${INDENT}Write · Edit 도구가 없다 — 증거 원본은 npm run exec이 쓴 실행 출력 파일로 충분하다. 해석은 기록의 summary에 적는다`,
+      `${INDENT}Write · Edit 도구가 없다 — test.<layer>.result · test.<layer>.red-proof · test.final.result의 원본은 npm run exec이 쓴 실행 출력 파일로 충분하다. 해석은 기록의 summary에 적는다`,
       `${INDENT}해석이 summary 한 줄에 다 들어가지 않거나 npm run exec이 원본을 쓰지 못했으면 부른 쪽이 반환을 그대로 옮겨 적는다`,
       how,
     ]
