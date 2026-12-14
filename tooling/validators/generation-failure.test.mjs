@@ -1596,7 +1596,7 @@ test('I59: 원본이 여럿인 기록이 든 실행의 단계 안내는 죽지 �
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('I59: 여럿인 기록의 안내는 같은 기록에서 artifacts만 뺀 것의 안내와 계약 이탈 줄 말고는 같다', () => {
+test('I59: 여럿인 기록의 안내는 같은 기록에서 artifacts만 뺀 것의 안내와 계약 이탈 줄과 moot 후보 줄 말고는 같다', () => {
   const dir = treeRepo()
   try {
     const { tree } = workingTreeSha(dir)
@@ -1604,7 +1604,7 @@ test('I59: 여럿인 기록의 안내는 같은 기록에서 artifacts만 뺀 �
     const multi = multiBriefings(dir)
     writeFileSync(evidenceFileOf(dir), multiEvidenceText(tree, { artifacts: false }))
     const single = multiBriefings(dir)
-    const body = (text) => text.split('\n').filter((l) => !l.startsWith('  logic — ')).join('\n')
+    const body = (text) => text.split('\n').filter((l) => !l.startsWith('  logic — ') && !l.startsWith('  integration-design — ')).join('\n')
     for (const stepId of Object.keys(multi)) assert.equal(body(multi[stepId]), body(single[stepId]), stepId)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
@@ -2310,6 +2310,189 @@ test('I86: 소비 저장소가 받는 계약 고정 역할 문서에 다시 고�
     assert.match(tester, sentence('**자기가 쓴 테스트가 읽히고 도는지, 계약과 맞는지 보려고 돌려 볼 수 있습니다.**'))
     assert.match(tester, sentence('돌려 본 결과가 계약에 적힌 실패 · 통과 예상과 다르면, 계약의 고정 내용(규칙 · 입출력)과 어긋날 때만 되돌릴 까닭입니다.'))
     assert.doesNotMatch(tester, /테스트를\s+실행하지\s+않습니다/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const MOOT_TITLE_TEXT = 'moot의 근거로 지목할 수 있는 앞 단계'
+const MOOT_TITLE = (n) => `${MOOT_TITLE_TEXT}  (${n}개)`
+const MOOT_DESC = '  모든 테스트가 첫 실행부터 통과하면 moot의 근거로 이 가운데 통과를 만든 것을 지목한다 — 고르는 것은 역할이고, 이 목록은 판정이 아니다 (ADR-0012)'
+const MOOT_NONE_TEXT = '지목할 앞 단계가 없다'
+const MOOT_NONE = '지목할 앞 단계가 없다 — 첫 실행부터 통과하면 moot가 성립하지 않는다 (ADR-0012)'
+const MOOT_LINE = (step, summary, position, artifact) => `  ${step} — ${summary}  (증거 파일 #${position} · 원본 ${artifact})`
+const mootCf = (step, summary, artifact, workflow) => ({ kind: 'changed-files', status: 'recorded', step, summary, artifact, ...(workflow ? { workflow } : {}) })
+const MOOT_EVIDENCE = [
+  mootCf('logic', '첫 로직', '.harness/runs/r1/logic-1.md'),
+  mootCf('ui-implementation', '화면 배선', '.harness/runs/r1/ui-impl.md'),
+  mootCf('integration-design', '통합 테스트', '.harness/runs/r1/int-design.md'),
+  mootCf('integration-implementation', '통합 구현', '.harness/runs/r1/int-impl.md'),
+  mootCf('logic', '로직 다시', '.harness/runs/r1/logic-2.md'),
+  mootCf('e2e-design', 'E2E 테스트', '.harness/runs/r1/e2e-design.md'),
+]
+const MOOT_LOGIC = MOOT_LINE('logic', '로직 다시', 5, '.harness/runs/r1/logic-2.md')
+const MOOT_UI = MOOT_LINE('ui-implementation', '화면 배선', 2, '.harness/runs/r1/ui-impl.md')
+const MOOT_INT_DESIGN = MOOT_LINE('integration-design', '통합 테스트', 3, '.harness/runs/r1/int-design.md')
+const MOOT_INT_IMPL = MOOT_LINE('integration-implementation', '통합 구현', 4, '.harness/runs/r1/int-impl.md')
+const MOOT_E2E_DESIGN = MOOT_LINE('e2e-design', 'E2E 테스트', 6, '.harness/runs/r1/e2e-design.md')
+
+test('I87: 증거를 대조한 change integration-red 안내가 moot 후보 묶음을 「적는 법」 뒤 · 「내는 토큰」 앞에 내고 종료 코드와 증거 파일은 그대로다', () => {
+  const dir = evidenceRepo({ records: MOOT_EVIDENCE })
+  try {
+    const before = readFileSync(evidenceFileOf(dir), 'utf8')
+    for (const extra of [[], ['--strict']]) {
+      const r = stepAt(dir, root, 'change', 'integration-red', ...extra)
+      assert.equal(r.status, 0, `${extra}\n${r.stdout}${r.stderr}`)
+      assert.equal(r.stderr, '')
+      assert.deepEqual(blockFrom(r.stdout, MOOT_TITLE(3), 5), [MOOT_TITLE(3), MOOT_DESC, MOOT_LOGIC, MOOT_UI, MOOT_INT_DESIGN])
+      const lines = r.stdout.split('\n')
+      const at = lines.indexOf(MOOT_TITLE(3))
+      assert.equal(lines[at - 1], '')
+      assert.equal(lines[at - 2], `  적는 법    npm run record -- change integration-red <kind> <status> --summary "<한 줄>" --artifact <경로>${selectorsOf(dir)}`)
+      assert.equal(lines[at + 5], '')
+      assert.equal(lines[at + 6], '내는 토큰')
+      assert.equal(readFileSync(evidenceFileOf(dir), 'utf8'), before)
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I88: change e2e-red 안내는 앞 단계 다섯을 흐름 순서로 낸다', () => {
+  const dir = evidenceRepo({ records: MOOT_EVIDENCE })
+  try {
+    const r = stepAt(dir, root, 'change', 'e2e-red')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.deepEqual(blockFrom(r.stdout, MOOT_TITLE(5), 7),
+      [MOOT_TITLE(5), MOOT_DESC, MOOT_LOGIC, MOOT_UI, MOOT_INT_DESIGN, MOOT_INT_IMPL, MOOT_E2E_DESIGN])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I89: bugfix integration-red 안내는 그 흐름의 앞 단계 기록을 순서대로 낸다', () => {
+  const dir = evidenceRepo({
+    records: [
+      mootCf('logic-fix', '고침', '.harness/runs/r1/fix.md', 'bugfix'),
+      mootCf('integration-reproduction', '재현 테스트', '.harness/runs/r1/repro.md', 'bugfix'),
+    ],
+  })
+  try {
+    const r = stepAt(dir, root, 'bugfix', 'integration-red')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.deepEqual(blockFrom(r.stdout, MOOT_TITLE(2), 4), [
+      MOOT_TITLE(2),
+      MOOT_DESC,
+      MOOT_LINE('logic-fix', '고침', 1, '.harness/runs/r1/fix.md'),
+      MOOT_LINE('integration-reproduction', '재현 테스트', 2, '.harness/runs/r1/repro.md'),
+    ])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I90: 증거 파일 안의 순번은 모양이 틀린 항목도 센다', () => {
+  const dir = evidenceRepo({ records: [] })
+  try {
+    const broken = ['- kind: changed-files', '  step: logic', '  workflow: change', '  summary: "상태 없음"', ''].join('\n')
+    writeFileSync(evidenceFileOf(dir), broken + evidenceText([mootCf('logic', '로직', '.harness/runs/r1/logic.md')]))
+    const r = stepAt(dir, root, 'change', 'integration-red')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.ok(r.stdout.split('\n').includes(MOOT_LINE('logic', '로직', 2, '.harness/runs/r1/logic.md')), r.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I91: 지목할 앞 단계가 없으면 묶음 없이 한 줄만 나오고 종료 코드는 0이다', () => {
+  const applicable = (kind) => ({ kind, status: 'applicable', step: 'specification' })
+  const cases = [
+    ['integration-red', [applicable('test.integration.applicability')]],
+    ['e2e-red', [applicable('test.e2e.applicability')]],
+    ['integration-red', [
+      mootCf('integration-red', '자기', '.harness/runs/r1/a.md'),
+      mootCf('integration-implementation', '뒤', '.harness/runs/r1/b.md'),
+      mootCf('e2e-design', '더 뒤', '.harness/runs/r1/c.md'),
+    ]],
+  ]
+  for (const [stepId, records] of cases) {
+    const dir = evidenceRepo({ records })
+    try {
+      for (const extra of [[], ['--strict']]) {
+        const r = stepAt(dir, root, 'change', stepId, ...extra)
+        assert.equal(r.status, 0, `${stepId} ${extra}\n${r.stdout}${r.stderr}`)
+        assert.equal(r.stdout.includes(MOOT_TITLE_TEXT), false, r.stdout)
+        const lines = r.stdout.split('\n')
+        const at = lines.indexOf(MOOT_NONE)
+        assert.notEqual(at, -1, r.stdout)
+        assert.equal(lines[at - 1], '')
+      }
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+})
+
+test('I92: 대조하지 않은 안내에는 묶음도 없음 줄도 없고 종료 코드는 그대로다', () => {
+  const none = evidenceRepo({ records: null })
+  try {
+    for (const stepId of ['integration-red', 'e2e-red']) {
+      const plain = stepAt(none, root, 'change', stepId)
+      assert.equal(plain.status, 0, plain.stdout + plain.stderr)
+      const strict = stepAt(none, root, 'change', stepId, '--strict')
+      assert.equal(strict.status, 1, strict.stdout + strict.stderr)
+      for (const r of [plain, strict]) {
+        assert.equal(r.stdout.includes(MOOT_TITLE_TEXT), false, r.stdout)
+        assert.equal(r.stdout.includes(MOOT_NONE_TEXT), false, r.stdout)
+      }
+    }
+  } finally { rmSync(none, { recursive: true, force: true }) }
+
+  const many = evidenceRepo({ records: MOOT_EVIDENCE })
+  try {
+    mkdirSync(join(many, '.harness/runs/r2'), { recursive: true })
+    const r = spawnSync(process.execPath, [join(root, 'tooling/briefing/cli.mjs'), 'change', 'integration-red', '--profile', profileOf(many)],
+      { cwd: root, encoding: 'utf8', env: CLI_ENV })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.ok(r.stdout.includes('흐름이 여럿이라'), r.stdout)
+    assert.equal(r.stdout.includes(MOOT_TITLE_TEXT), false, r.stdout)
+    assert.equal(r.stdout.includes(MOOT_NONE_TEXT), false, r.stdout)
+  } finally { rmSync(many, { recursive: true, force: true }) }
+})
+
+test('I93: moot를 받지 않는 단계의 안내에는 두 글자 어느 쪽도 없다', () => {
+  const dir = evidenceRepo({ records: MOOT_EVIDENCE })
+  try {
+    const steps = ['unit-red', 'ui-red', 'unit-green', 'integration-design', 'integration-implementation', 'integration-green',
+      'e2e-implementation', 'e2e-green', 'specification', 'review']
+    for (const stepId of steps) {
+      for (const extra of [[], ['--strict']]) {
+        const r = stepAt(dir, root, 'change', stepId, ...extra)
+        assert.equal(r.status, 0, `${stepId} ${extra}\n${r.stdout}${r.stderr}`)
+        assert.equal(r.stderr, '', stepId)
+        assert.equal(r.stdout.includes(MOOT_TITLE_TEXT), false, stepId)
+        assert.equal(r.stdout.includes(MOOT_NONE_TEXT), false, stepId)
+      }
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+
+  const fix = evidenceRepo({
+    records: [
+      mootCf('logic-fix', '고침', '.harness/runs/r1/fix.md', 'bugfix'),
+      mootCf('integration-reproduction', '재현 테스트', '.harness/runs/r1/repro.md', 'bugfix'),
+    ],
+  })
+  try {
+    for (const stepId of ['unit-red', 'ui-red']) {
+      for (const extra of [[], ['--strict']]) {
+        const r = stepAt(fix, root, 'bugfix', stepId, ...extra)
+        assert.equal(r.status, 0, `${stepId} ${extra}\n${r.stdout}${r.stderr}`)
+        assert.equal(r.stderr, '', stepId)
+        assert.equal(r.stdout.includes(MOOT_TITLE_TEXT), false, stepId)
+        assert.equal(r.stdout.includes(MOOT_NONE_TEXT), false, stepId)
+      }
+    }
+  } finally { rmSync(fix, { recursive: true, force: true }) }
+})
+
+test('I94: 그 계층이 해당 없음이라 넘어가는 integration-red에는 넘어간다 묶음만 있고 moot 줄은 없다', () => {
+  const dir = evidenceRepo({
+    records: [...MOOT_EVIDENCE, { kind: 'test.integration.applicability', status: 'not-applicable', step: 'specification' }],
+  })
+  try {
+    const r = stepAt(dir, root, 'change', 'integration-red')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.ok(r.stdout.includes(PASS_TITLE), r.stdout)
+    assert.equal(r.stdout.includes(MOOT_TITLE_TEXT), false, r.stdout)
+    assert.equal(r.stdout.includes(MOOT_NONE_TEXT), false, r.stdout)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

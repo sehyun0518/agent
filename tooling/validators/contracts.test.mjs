@@ -10473,3 +10473,259 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     assert.deepEqual(hits, [])
   })
 }
+
+{
+  const { isMootRedStep, mootCandidatesOf, renderMootCandidates, buildStepBriefing: buildBrief, renderStepBriefing: renderBrief } =
+    await import('../briefing/step.mjs')
+  const { recordPositions, readEvidenceRecords: readRecords } = await import('../briefing/evidence.mjs')
+  const { loadCapabilities: loadCaps } = await import('../briefing/load.mjs')
+  const { readFileSync } = await import('node:fs')
+
+  const wfOf = (name) => parseYaml(readFileSync(new URL(`../../workflows/${name}.yaml`, import.meta.url), 'utf8'))
+  const change = wfOf('change')
+  const bugfix = wfOf('bugfix')
+  const changeLight = wfOf('change-light')
+  const caps = loadCaps()
+  const idsOf = (wf) => wf.steps.map((s) => s.id)
+
+  const TITLE = 'moot의 근거로 지목할 수 있는 앞 단계'
+  const DESC =
+    '  모든 테스트가 첫 실행부터 통과하면 moot의 근거로 이 가운데 통과를 만든 것을 지목한다 — 고르는 것은 역할이고, 이 목록은 판정이 아니다 (ADR-0012)'
+  const NONE = '지목할 앞 단계가 없다 — 첫 실행부터 통과하면 moot가 성립하지 않는다 (ADR-0012)'
+  const candLine = (step, summary, position, origin) => `  ${step} — ${summary}  (증거 파일 #${position} · ${origin})`
+
+  const cf = (step, summary, extra = {}) => ({ kind: 'changed-files', status: 'recorded', step, summary, ...extra })
+  const spec = (layer, status) => ({ kind: `test.${layer}.applicability`, status, step: 'specification' })
+
+  test('isMootRedStep U1: 실제 change · bugfix는 integration-red · e2e-red만 true이고 change-light는 전부 false다', () => {
+    for (const [name, wf] of [['change', change], ['bugfix', bugfix]]) {
+      const got = Object.fromEntries(idsOf(wf).map((id) => [id, isMootRedStep(wf, id)]))
+      const trues = Object.keys(got).filter((id) => got[id])
+      assert.deepEqual(trues, ['integration-red', 'e2e-red'], name)
+    }
+    assert.equal(isMootRedStep(change, 'no-such-step'), false)
+    assert.deepEqual(idsOf(changeLight).filter((id) => isMootRedStep(changeLight, id)), [])
+  })
+
+  test('isMootRedStep U2: expect와 expectAnyOf의 조건을 같이 세고 모양이 틀린 입력은 false이며 던지지 않는다', () => {
+    const mootCond = { evidence: 'test.x-y.red-proof', status: 'moot', from: 'r' }
+    assert.equal(isMootRedStep({ steps: [{ id: 'n', expect: [mootCond] }] }, 'r'), true)
+    assert.equal(isMootRedStep({ steps: [{ id: 'n', expectAnyOf: [{ conditions: [mootCond] }] }] }, 'r'), true)
+    assert.equal(isMootRedStep({ steps: [{ id: 'n', expect: [{ ...mootCond, status: 'confirmed' }] }] }, 'r'), false)
+    assert.equal(isMootRedStep({ steps: [{ id: 'n', expect: [{ ...mootCond, evidence: 'changed-files' }] }] }, 'r'), false)
+    assert.equal(isMootRedStep({ steps: [{ id: 'n', expect: [{ evidence: mootCond.evidence, status: 'moot' }] }] }, 'r'), false)
+    assert.equal(isMootRedStep({ steps: [{ id: 'n', expect: [mootCond] }] }, 'other'), false)
+    const odd = { steps: [{ id: 'n', expect: [null, 'x', mootCond], expectAnyOf: [null, { conditions: 'x' }, { conditions: [null] }] }, null] }
+    assert.equal(isMootRedStep(odd, 'r'), true)
+    assert.equal(isMootRedStep(undefined, 'r'), false)
+    assert.equal(isMootRedStep({ steps: 'x' }, 'r'), false)
+    assert.equal(isMootRedStep({ steps: [{ id: 'n', expect: [mootCond] }] }, ''), false)
+    assert.equal(isMootRedStep({ steps: [{ id: 'n', expect: [mootCond] }] }, undefined), false)
+  })
+
+  const ORDER = ['a', 'b', 'c', 'red', 'd']
+  const candOf = (step, summary, position, extra = {}) => ({ step, summary, artifact: null, position, ...extra })
+
+  test('mootCandidatesOf U3: 후보는 order 순서이고 앞 단계의 changed-files만이며 position은 positions의 값이다', () => {
+    const evidence = [cf('b'), cf('a'), cf('d'), cf('red'), { kind: 'test.unit.result', status: 'passed', step: 'c' }]
+    const got = mootCandidatesOf({ order: ORDER, stepId: 'red', evidence, positions: [11, 12, 13, 14, 15] })
+    assert.deepEqual(got, { candidates: [candOf('a', null, 12), candOf('b', null, 11)] })
+  })
+
+  test('mootCandidatesOf U4: 같은 단계가 여러 번이면 마지막 기록만 남는다', () => {
+    const evidence = [cf('a', '첫'), cf('b'), cf('a', '다시')]
+    const got = mootCandidatesOf({ order: ORDER, stepId: 'red', evidence, positions: [21, 22, 23] })
+    assert.deepEqual(got, { candidates: [candOf('a', '다시', 23), candOf('b', null, 22)] })
+  })
+
+  test('mootCandidatesOf U5: 요약은 첫 줄을 다듬고 원본은 첫째와 others로 나타난다', () => {
+    const evidence = [
+      cf('a', '  첫 줄  \n둘째 줄', { artifact: 'x.md' }),
+      cf('b', '   '),
+      cf('c', 5, { artifact: 'p.md', artifacts: ['q.md'] }),
+    ]
+    const got = mootCandidatesOf({ order: ORDER, stepId: 'red', evidence, positions: [1, 2, 3] })
+    assert.deepEqual(got, {
+      candidates: [
+        { step: 'a', summary: '첫 줄', artifact: 'x.md', position: 1 },
+        { step: 'b', summary: null, artifact: null, position: 2 },
+        { step: 'c', summary: null, artifact: 'p.md', others: 1, position: 3 },
+      ],
+    })
+    assert.equal(got !== null && 'others' in got.candidates[0], false)
+  })
+
+  test('mootCandidatesOf U6: 후보가 없으면 null이 아니라 빈 목록이다', () => {
+    const none = { candidates: [] }
+    const run = (evidence) => mootCandidatesOf({ order: ORDER, stepId: 'red', evidence, positions: evidence.map((_, i) => i + 1) })
+    assert.deepEqual(run([]), none)
+    assert.deepEqual(run([cf('d')]), none)
+    assert.deepEqual(run([cf('red')]), none)
+    assert.deepEqual(run([{ kind: 'changed-files', status: 'recorded' }, cf('zzz')]), none)
+    assert.deepEqual(run([{ kind: 'test.unit.result', status: 'passed', step: 'a' }]), none)
+  })
+
+  test('mootCandidatesOf U7: status와 workflow는 보지 않는다', () => {
+    const evidence = [cf('a', 'x', { status: 'failed' }), cf('b', 'y', { workflow: 'other' })]
+    const got = mootCandidatesOf({ order: ORDER, stepId: 'red', evidence, positions: [1, 2] })
+    assert.deepEqual(got, { candidates: [candOf('a', 'x', 1), candOf('b', 'y', 2)] })
+  })
+
+  test('mootCandidatesOf U8: 입력이 모자라거나 모양이 틀리면 null이고 던지지 않는다', () => {
+    const ok = { order: ORDER, stepId: 'red', evidence: [cf('a')], positions: [1] }
+    assert.notEqual(mootCandidatesOf(ok), null)
+    assert.equal(mootCandidatesOf({ ...ok, order: 'x' }), null)
+    assert.equal(mootCandidatesOf({ ...ok, evidence: null }), null)
+    assert.equal(mootCandidatesOf({ ...ok, positions: undefined }), null)
+    assert.equal(mootCandidatesOf({ ...ok, positions: [1, 2] }), null)
+    assert.equal(mootCandidatesOf({ ...ok, stepId: 'zzz' }), null)
+    assert.equal(mootCandidatesOf({}), null)
+    assert.equal(mootCandidatesOf(), null)
+  })
+
+  test('recordPositions U9: 대조에서 빠진 항목도 세어 남는 레코드의 자리를 1부터 준다', () => {
+    const R1 = { kind: 'k', status: 's' }
+    const R2 = { kind: 'k2', status: 's2' }
+    const list = [null, { kind: 'k' }, R1, 'x', R2]
+    assert.deepEqual(recordPositions({ evidence: list }), [3, 5])
+    assert.deepEqual(recordPositions(list), [3, 5])
+    for (const doc of [undefined, null, {}, { evidence: 'x' }]) assert.deepEqual(recordPositions(doc), [])
+    const docs = [{ evidence: list }, list, { evidence: [R1, R2] }, [], null]
+    for (const doc of docs) assert.equal(recordPositions(doc).length, readRecords(doc).records.length)
+    assert.deepEqual(Object.keys(readRecords({ evidence: list })), ['records', 'malformed'])
+  })
+
+  const A = 'a.md'
+  const three = [
+    { step: 'logic', summary: '로직 다시', artifact: '.harness/runs/r1/logic-2.md', position: 5 },
+    { step: 'ui-implementation', summary: null, artifact: null, position: 2 },
+    { step: 'integration-design', summary: '통합 테스트', artifact: A, others: 2, position: 3 },
+  ]
+
+  test('renderMootCandidates U10: 후보가 있으면 빈 줄 · 제목 · 설명 · 후보 줄이 이 순서다', () => {
+    const lines = renderMootCandidates({ candidates: three })
+    assert.deepEqual(lines, [
+      '',
+      `${TITLE}  (3개)`,
+      DESC,
+      candLine('logic', '로직 다시', 5, '원본 .harness/runs/r1/logic-2.md'),
+      candLine('ui-implementation', '요약 없음', 2, '원본 경로 없음'),
+      candLine('integration-design', '통합 테스트', 3, `원본 ${A} 외 2개`),
+    ])
+    assert.equal(lines[2]?.includes('통과를 만든 것을 지목한다') && lines[2].includes('고르는 것은 역할'), true)
+  })
+
+  test('renderMootCandidates U11: 후보가 없으면 두 줄이고 알 수 없는 입력은 빈 목록이다', () => {
+    assert.deepEqual(renderMootCandidates({ candidates: [] }), ['', NONE])
+    for (const input of [null, undefined, {}, { candidates: 'x' }]) assert.deepEqual(renderMootCandidates(input), [])
+    assert.deepEqual(renderMootCandidates(), [])
+  })
+
+  const L = (step, summary, extra = {}) => cf(step, summary, extra)
+  const EVIDENCE = [
+    L('logic', '첫 로직'),
+    L('ui-implementation', '화면 배선'),
+    L('integration-design', '통합 테스트'),
+    L('integration-implementation', '통합 구현'),
+    L('logic', '로직 다시'),
+    L('e2e-design', 'E2E 테스트'),
+  ]
+  const POS = [1, 2, 3, 4, 5, 6]
+  const brief = (wf, stepId, evidence, evidencePositions, extra = {}) =>
+    buildBrief({ workflow: wf, stepId, capabilities: caps, evidence, evidencePositions, ...extra })
+  const summarize = (b) => (b?.mootCandidates?.candidates ?? []).map((c) => [c.step, c.summary, c.position])
+
+  test('buildStepBriefing U12: moot를 받는 red 단계에 앞 단계의 마지막 기록이 순서대로 실린다', () => {
+    const integ = brief(change, 'integration-red', EVIDENCE, POS)
+    assert.ok(integ)
+    assert.deepEqual(summarize(integ), [
+      ['logic', '로직 다시', 5],
+      ['ui-implementation', '화면 배선', 2],
+      ['integration-design', '통합 테스트', 3],
+    ])
+    const e2e = brief(change, 'e2e-red', EVIDENCE, POS)
+    assert.ok(e2e)
+    assert.deepEqual(summarize(e2e), [
+      ['logic', '로직 다시', 5],
+      ['ui-implementation', '화면 배선', 2],
+      ['integration-design', '통합 테스트', 3],
+      ['integration-implementation', '통합 구현', 4],
+      ['e2e-design', 'E2E 테스트', 6],
+    ])
+    const fix = brief(bugfix, 'integration-red', [L('logic-fix', '고침'), L('integration-reproduction', '재현 테스트')], [1, 2])
+    assert.ok(fix)
+    assert.deepEqual(summarize(fix), [['logic-fix', '고침', 1], ['integration-reproduction', '재현 테스트', 2]])
+  })
+
+  test('buildStepBriefing U13: 앞 단계의 기록이 없으면 빈 후보 목록이 실린다', () => {
+    const b = brief(change, 'integration-red', [spec('integration', 'applicable')], [1])
+    assert.ok(b)
+    assert.deepEqual(b.mootCandidates, { candidates: [] })
+  })
+
+  test('buildStepBriefing U14: 자리를 넘기지 않았거나 moot를 받지 않는 단계거나 넘어가는 red면 키가 없다', () => {
+    const has = (b) => {
+      assert.ok(b)
+      return 'mootCandidates' in b
+    }
+    assert.equal(has(brief(change, 'integration-red', EVIDENCE, undefined)), false)
+    assert.equal(has(buildBrief({ workflow: change, stepId: 'integration-red', capabilities: caps })), false)
+    assert.equal(has(brief(change, 'integration-red', EVIDENCE, [1, 2])), false)
+    const withheld = ['unit-red', 'ui-red', 'integration-design', 'integration-implementation', 'integration-green', 'e2e-green', 'specification', 'review']
+    for (const id of withheld) assert.equal(has(brief(change, id, EVIDENCE, POS)), false, `change ${id}`)
+    for (const id of ['unit-red', 'ui-red']) assert.equal(has(brief(bugfix, id, EVIDENCE, POS)), false, `bugfix ${id}`)
+    const skipped = brief(change, 'integration-red', [...EVIDENCE, spec('integration', 'not-applicable')], [...POS, 7])
+    assert.equal(has(skipped), false)
+    const profiles = [
+      {
+        id: 'p',
+        workflowExtensions: [
+          { workflow: '*', insert: [{ id: 'audit', runner: 'auditor', mode: 'after', anchorCapability: 'test-design', anchorStep: 'integration-design' }] },
+        ],
+      },
+    ]
+    assert.equal(has(brief(change, 'audit', EVIDENCE, POS, { profiles })), false)
+  })
+
+  test('buildStepBriefing U15: mootCandidates 키만 빼면 자리를 주지 않은 브리핑과 같다', () => {
+    for (const id of ['integration-red', 'e2e-red']) {
+      const withPositions = brief(change, id, EVIDENCE, POS)
+      assert.ok(withPositions)
+      assert.ok('mootCandidates' in withPositions, `${id} 키가 있다`)
+      const { mootCandidates, ...rest } = withPositions
+      assert.deepEqual(rest, brief(change, id, EVIDENCE, undefined))
+    }
+  })
+
+  const withoutKey = (b) => {
+    const { mootCandidates, ...rest } = b
+    return rest
+  }
+
+  test('renderStepBriefing U16: 후보 줄은 적는 법 줄 뒤 · 내는 토큰 앞에 놓이고 지우면 키 없는 렌더와 같다', () => {
+    const b = brief(change, 'integration-red', EVIDENCE, POS)
+    assert.ok(b && b.mootCandidates)
+    const text = renderBrief(b)
+    const lines = text.split('\n')
+    const at = lines.indexOf(`${TITLE}  (3개)`)
+    assert.ok(at >= 2, '제목 줄이 있다')
+    assert.equal(lines[at - 1], '')
+    assert.equal(lines[at - 2].startsWith('  적는 법    '), true)
+    assert.equal(lines[at + 1], DESC)
+    assert.equal(lines[at + 5], '')
+    assert.equal(lines[at + 6], '내는 토큰')
+    const block = renderMootCandidates(b.mootCandidates).join('\n')
+    assert.equal(text.replace(`\n${block}`, ''), renderBrief(withoutKey(b)))
+  })
+
+  test('renderStepBriefing U17: 후보가 없으면 없음 줄 앞에 빈 줄이 있고 그 두 줄을 지우면 키 없는 렌더와 같다', () => {
+    const b = brief(change, 'integration-red', [spec('integration', 'applicable')], [1])
+    assert.ok(b && b.mootCandidates)
+    const text = renderBrief(b)
+    const lines = text.split('\n')
+    const at = lines.indexOf(NONE)
+    assert.ok(at >= 1, '없음 줄이 있다')
+    assert.equal(lines[at - 1], '')
+    assert.equal(text.replace(`\n\n${NONE}`, ''), renderBrief(withoutKey(b)))
+  })
+}

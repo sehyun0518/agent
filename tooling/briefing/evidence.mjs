@@ -79,6 +79,16 @@ export function readEvidenceRecords(doc) {
   return { records, malformed: raw.length - records.length }
 }
 
+/** `readEvidenceRecords`가 남기는 레코드마다 증거 파일 목록 안의 자리(1부터). @returns {number[]} */
+export function recordPositions(doc) {
+  const raw = Array.isArray(doc) ? doc : Array.isArray(doc?.evidence) ? doc.evidence : []
+  const positions = []
+  raw.forEach((r, i) => {
+    if (r && typeof r === 'object' && r.kind && r.status) positions.push(i + 1)
+  })
+  return positions
+}
+
 /**
  * 레코드 하나하나가 대조될 수 있는 모양인지 본다.
  * 네임스페이스 kind(`ns:kind`)는 어휘 밖이라 kind와 status를 보지 않는다.
