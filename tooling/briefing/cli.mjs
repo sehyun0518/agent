@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, basename, relative, resolve, sep } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { buildStepBriefing, renderStepBriefing, stepIds, knownStepIds, missingEvidenceLine } from './step.mjs'
-import { readEvidenceRecords, lintEvidenceRecords, describeEvidenceProblem } from './evidence.mjs'
+import { readEvidenceRecords, recordPositions, lintEvidenceRecords, describeEvidenceProblem } from './evidence.mjs'
 import {
   ROOT,
   readYaml,
@@ -92,6 +92,7 @@ const briefing = buildStepBriefing({
   profiles,
   gates: loadGates(),
   evidence: evidence?.records,
+  evidencePositions: evidence && !evidence.missing && !evidence.broken ? recordPositions(evidence.doc) : undefined,
   evidenceVocabulary,
 })
 

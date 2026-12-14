@@ -208,6 +208,75 @@ export function renderDeviationNotice(notice, workflowId, selectors = '') {
   return out
 }
 
+/** 흐름의 어느 조건이 이 단계에서 `test.<계층>.red-proof = moot`를 기대하는가. @returns {boolean} */
+export function isMootRedStep(workflow, stepId) {
+  if (typeof stepId !== 'string' || stepId === '' || !Array.isArray(workflow?.steps)) return false
+  const redProof = /^test\.[a-z][a-z0-9-]*\.red-proof$/
+  for (const step of workflow.steps) {
+    const groups = Array.isArray(step?.expectAnyOf) ? step.expectAnyOf.map((g) => g?.conditions) : []
+    const lists = [step?.expect, ...groups]
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue
+      for (const c of list) {
+        if (c && typeof c === 'object' && c.from === stepId && c.status === 'moot' && redProof.test(c.evidence)) return true
+      }
+    }
+  }
+  return false
+}
+
+/**
+ * moot의 근거로 지목할 수 있는 앞 단계의 `changed-files` 기록. 단계마다 마지막 것 하나.
+ * @param {{order?: Array<string|undefined>|null, stepId?: string|null, evidence?: object[]|null, positions?: number[]|null}} input
+ * @returns {null | {candidates: Array<{step: string, summary: string|null, artifact: string|null, others?: number, position: number}>}}
+ */
+export function mootCandidatesOf(input) {
+  const { order, stepId, evidence, positions } = input ?? {}
+  if (!Array.isArray(order) || !Array.isArray(evidence) || !Array.isArray(positions) || positions.length !== evidence.length) return null
+  const here = order.indexOf(stepId)
+  if (here === -1) return null
+  const byStep = new Map()
+  evidence.forEach((r, j) => {
+    if (!r || typeof r !== 'object' || r.kind !== 'changed-files' || typeof r.step !== 'string') return
+    const q = order.indexOf(r.step)
+    if (q < 0 || q >= here) return
+    const summary = typeof r.summary === 'string' ? r.summary.split('\n')[0].trim() : ''
+    const artifacts = artifactsOf(r)
+    byStep.set(r.step, {
+      q,
+      candidate: {
+        step: r.step,
+        summary: summary || null,
+        artifact: artifacts[0] ?? null,
+        ...(artifacts.length > 1 ? { others: artifacts.length - 1 } : {}),
+        position: positions[j],
+      },
+    })
+  })
+  return { candidates: [...byStep.values()].sort((a, b) => a.q - b.q).map((v) => v.candidate) }
+}
+
+/**
+ * moot 후보 묶음의 줄.
+ * @param {{candidates: Array<{step: string, summary: string|null, artifact: string|null, others?: number, position: number}>} | null | undefined} notice
+ * @returns {string[]}
+ */
+export function renderMootCandidates(notice) {
+  if (!Array.isArray(notice?.candidates)) return []
+  const list = notice.candidates
+  if (list.length === 0) return ['', '지목할 앞 단계가 없다 — 첫 실행부터 통과하면 moot가 성립하지 않는다 (ADR-0012)']
+  const out = [
+    '',
+    `moot의 근거로 지목할 수 있는 앞 단계  (${list.length}개)`,
+    '  모든 테스트가 첫 실행부터 통과하면 moot의 근거로 이 가운데 통과를 만든 것을 지목한다 — 고르는 것은 역할이고, 이 목록은 판정이 아니다 (ADR-0012)',
+  ]
+  for (const c of list) {
+    const more = c.others >= 1 ? ` 외 ${c.others}개` : ''
+    out.push(`  ${c.step} — ${c.summary ?? '요약 없음'}  (증거 파일 #${c.position} · ${c.artifact ? `원본 ${c.artifact}${more}` : '원본 경로 없음'})`)
+  }
+  return out
+}
+
 /**
  * 조건을 채운 기록 뒤에 앞 단계가 자기 증거를 다시 적었으면 그 단계들.
  * @param {{order?: Array<string|undefined>|null, declared?: Record<string, string[]>|null, evidence?: object[]|null, found?: object|null}} input
@@ -557,7 +626,7 @@ export function missingEvidenceLine(briefing, path) {
     : `아직 적힌 증거가 없다 — 이 단계는 앞 단계의 증거에 기대지 않는다. ${path}은 첫 기록 때 생긴다.`
 }
 
-export function buildStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence, evidenceVocabulary }) {
+export function buildStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence, evidenceVocabulary, evidencePositions }) {
   const steps = workflow?.steps ?? []
   const index = steps.findIndex((s) => s?.id === stepId)
   // 워크플로 파일에 없으면 팩이 끼운 단계일 수 있다.
@@ -594,6 +663,15 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   const exemption = speaksE2eApproval ? exemptionTarget({ profiles, evidence }) : null
   const matches = evidence ? matchExpectations(evidence, step.expect) : null
   const staleNotice = staleNoticeFor({ workflow, capabilities, profiles, evidence, matches, anyOfMatches, capability: step.capability })
+  const mootCandidates =
+    passThrough === null && isMootRedStep(workflow, step.id)
+      ? mootCandidatesOf({
+          order: fileOrderWithInsertions(workflow, profiles),
+          stepId: step.id,
+          evidence,
+          positions: evidencePositions,
+        })
+      : null
 
   return {
     workflow: workflow.id,
@@ -625,6 +703,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     ...(approvalNotice ? { approvalNotice: { ...approvalNotice, recordStep } } : {}),
     ...(deviationNotice ? { deviationNotice: { ...deviationNotice, recordStep } } : {}),
     ...(staleNotice ? { staleNotice } : {}),
+    ...(mootCandidates ? { mootCandidates } : {}),
     rerun: rerunFor(capability, variant, profiles, evidence),
     testLayer: testLayerFor(step.variant, profiles),
     specification: specificationFor(capability, variant, profiles),
@@ -1152,6 +1231,8 @@ export function renderStepBriefing(b) {
       out.push(bullet([`${' '.repeat(9)}  --artifact는 돌린 명령마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`]))
     }
   }
+
+  out.push(...renderMootCandidates(b.mootCandidates))
 
   if (b.produces.length) {
     out.push('', '내는 토큰')
