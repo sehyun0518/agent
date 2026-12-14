@@ -37,6 +37,8 @@ test suite → Test Execution#<layer> → red-proof 또는 green result → Impl
 
 최종 검증은 계층마다 나온 원본 로그를 결과 증거 한 건에 모두 적습니다
 ([ADR-0079](../../docs/adr/0079-record-multiple-artifacts.md)).
+결과 · red · 최종 검증 증거의 원본은 도구가 남긴 실행 출력으로 충분하고, 해석은 기록의
+`summary`에 둡니다([ADR-0082](../../docs/adr/0082-role-return-transcription.md)).
 
 ## 실행 단위
 

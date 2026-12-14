@@ -32,7 +32,7 @@ contract + testids + test-plan → Test Design#<layer> → test suite → Test E
 | 입력 신호 | `specification.completed` | 계약이 고정됐음을 확인합니다. |
 | 출력 | `test-design.<layer>.suite` | 해당 계층의 테스트 파일 집합을 생성합니다. |
 | 완료 신호 | `test-design.<layer>.completed` | 해당 계층의 테스트 작성이 끝났음을 알립니다. |
-| 증거 | `changed-files` | 작성하거나 수정한 테스트 파일을 기록합니다. |
+| 증거 | `changed-files` | 작성하거나 수정한 테스트 파일을 기록합니다. 원본은 실행 폴더 아래의 파일입니다([ADR-0082](../../docs/adr/0082-role-return-transcription.md)). |
 
 ## 실행 단위
 
