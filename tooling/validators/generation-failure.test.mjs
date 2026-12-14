@@ -2297,6 +2297,22 @@ test('I85: 소비 저장소가 받는 계약 고정 · 판정 역할 문서에 E
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+test('I86: 소비 저장소가 받는 계약 고정 역할 문서에 다시 고정할 때의 문장이, 테스트 작성 역할 문서에 돌려 볼 수 있다는 문장이 있다', () => {
+  const { dir, r } = generateInto('harness-refreeze-roles-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const spec = readFileSync(join(dir, '.claude/agents/spec.md'), 'utf8')
+    assert.match(spec, sentence('**테스트 계획에 이미 있는 코드의 출력을 옮겨 적을 때는 지금 코드를 돌려 본 것을 적습니다.**'))
+    assert.match(spec, sentence('**어느 테스트가 껍데기에서 실패하고 어느 것이 통과하는지의 예상은 계약의 고정 내용이 아닙니다.**'))
+    assert.match(spec, sentence('되돌아와 계약을 고칠 때는 고친 곳만 보고 끝내지 않습니다.'))
+    assert.match(spec, /^## 다시 고정할 때$/m)
+    const tester = readFileSync(join(dir, '.claude/agents/tester.md'), 'utf8')
+    assert.match(tester, sentence('**자기가 쓴 테스트가 읽히고 도는지, 계약과 맞는지 보려고 돌려 볼 수 있습니다.**'))
+    assert.match(tester, sentence('돌려 본 결과가 계약에 적힌 실패 · 통과 예상과 다르면, 계약의 고정 내용(규칙 · 입출력)과 어긋날 때만 되돌릴 까닭입니다.'))
+    assert.doesNotMatch(tester, /테스트를\s+실행하지\s+않습니다/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 test('headFacts: 링크로 커밋된 경로는 HEAD에 있는 파일로 세지 않는다', async () => {
   const { headFacts } = await import('../briefing/tree.mjs')
   const { symlinkSync } = await import('node:fs')

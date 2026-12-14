@@ -10368,3 +10368,108 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
   assert.deepEqual(finding, { exempt: false, reason: 'profile-unwatched', detail: file })
   assert.ok(refusalLine(finding).includes('대조하지 않는 자리'))
 })
+
+{
+  const refreezeFs = await import('node:fs')
+  const refreezeRead = (path) => refreezeFs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const refreezeFold = (text) => text.replace(/\s+/g, ' ')
+  const SPEC_PATH = 'capabilities/specification/agents/spec.md'
+  const TESTER_PATH = 'capabilities/test-design/agents/tester.md'
+
+  const A1 = '**테스트 계획에 이미 있는 코드의 출력을 옮겨 적을 때는 지금 코드를 돌려 본 것을 적습니다.**'
+  const A2 = '출력 글자 · 종료 코드 · 들여쓰기가 그렇습니다.'
+  const A3 = '돌려 볼 수 없으면 글자를 고정하지 않고 무엇을 단언하는지만 적습니다.'
+  const B1 = '**어느 테스트가 껍데기에서 실패하고 어느 것이 통과하는지의 예상은 계약의 고정 내용이 아닙니다.**'
+  const B2 = '적더라도 예상이라고 밝히고, 예상과 다르다는 것만으로는 계약 고정으로 되돌릴 까닭이 아니라고 함께 적습니다.'
+  const B3 = 'red인지의 판정은 테스트를 실행하는 쪽의 것입니다.'
+  const R0 = '## 다시 고정할 때'
+  const R1 = '되돌아와 계약을 고칠 때는 고친 곳만 보고 끝내지 않습니다.'
+  const R2 = '1. 그 계약으로 이미 쓰인 테스트가 있으면 고친 계약과 견주어 돌려 봅니다. 무엇을 돌렸고 무엇이 맞았는지를 `contract-diff` 원본에 적습니다.'
+  const R3 = '2. 고친 절이 계약의 다른 절(규칙 · 예시 · 테스트 계획)과 맞는지 다시 봅니다.'
+  const T1 = '- **자기가 쓴 테스트가 읽히고 도는지, 계약과 맞는지 보려고 돌려 볼 수 있습니다.** 그 결과를 증거로 적지 않고, red 여부를 판정하지도 않습니다 — `test.<layer>.red-proof` 증거는 이 층이 만드는 것이 아닙니다.'
+  const T2 = '- 돌려 본 결과가 계약에 적힌 실패 · 통과 예상과 다르면, 계약의 고정 내용(규칙 · 입출력)과 어긋날 때만 되돌릴 까닭입니다. 예상과만 다르면 그 사실을 반환에 적고 계속합니다.'
+  const T3 = '4. 작성한 테스트가 **문법적으로 유효하고 러너가 수집할 수 있는 상태**인지 확인합니다. 돌려 보았더라도 통과/실패 판정은 하지 않습니다.'
+  const DEVIATION = '- 계약과 어긋나는 것을 발견하면 스스로 맞추지 않습니다. 그 사실을 반환해 계약 고정 단계로 되돌리게 합니다.'
+
+  const orderOf = (text, sentences) => sentences.map((sentence) => text.indexOf(sentence))
+  const assertAllIn = (text, sentences) =>
+    sentences.forEach((sentence) => assert.equal(text.includes(sentence), true, sentence.slice(0, 40)))
+  const assertAscending = (positions, message) => assert.deepEqual(positions, [...positions].sort((a, b) => a - b), message)
+
+  test('refreeze U1 계약 고정 역할 문서에 기존 출력을 옮길 때의 세 문장이 이 순서로 있고 unit 문단 뒤 · 문서 영향 판정 앞이다', () => {
+    const spec = refreezeFold(refreezeRead(SPEC_PATH))
+    assertAllIn(spec, [A1, A2, A3])
+    assertAscending(orderOf(spec, [A1, A2, A3]), 'A1 – A3의 순서')
+    const unit = spec.indexOf('동작 변경 작업의 unit은 `not-applicable`로 둘 수 없습니다.')
+    const impact = spec.indexOf('4. 문서 영향 판정')
+    assert.equal(unit >= 0 && impact >= 0, true, '앞뒤 문장이 그대로 있다')
+    assert.equal(unit < spec.indexOf(A1), true, 'A1은 unit 문단 뒤')
+    assert.equal(spec.indexOf(A3) < impact, true, 'A3은 문서 영향 판정 앞')
+  })
+
+  test('refreeze U2 계약 고정 역할 문서에 예상의 지위를 말하는 세 문장이 이 순서로 있고 A3 뒤 · 문서 영향 판정 앞이다', () => {
+    const spec = refreezeFold(refreezeRead(SPEC_PATH))
+    assertAllIn(spec, [B1, B2, B3])
+    assertAscending(orderOf(spec, [B1, B2, B3]), 'B1 – B3의 순서')
+    assert.equal(spec.includes(A3), true, 'A3이 있다')
+    assert.equal(spec.indexOf(A3) < spec.indexOf(B1), true, 'B1은 A3 뒤')
+    const impact = spec.indexOf('4. 문서 영향 판정')
+    assert.equal(impact >= 0 && spec.indexOf(B3) < impact, true, 'B3은 문서 영향 판정 앞')
+  })
+
+  test('refreeze U3 계약 고정 역할 문서에 다시 고정할 때 절이 요약 뒤 · 제약 앞에 있다', () => {
+    const source = refreezeRead(SPEC_PATH)
+    assert.equal(source.split('\n').filter((line) => line === R0).length, 1, '제목 줄이 한 줄로 있다')
+    const spec = refreezeFold(source)
+    assertAllIn(spec, [R1, R2, R3])
+    assertAscending(orderOf(spec, [R1, R2, R3]), 'R1 – R3의 순서')
+    const summary = spec.indexOf('5. 계약 고정 요약')
+    const constraints = spec.indexOf('## 제약 (반드시 지킬 것)')
+    assert.equal(summary >= 0 && constraints >= 0, true, '앞뒤 제목이 그대로 있다')
+    assert.equal(summary < spec.indexOf(R1), true, 'R1은 계약 고정 요약 뒤')
+    assert.equal(spec.indexOf(R3) < constraints, true, 'R3은 제약 앞')
+  })
+
+  test('refreeze U4 테스트 작성 역할 문서의 경계 첫 불릿이 돌려 볼 수 있다는 문장으로 바뀌었다', () => {
+    const tester = refreezeFold(refreezeRead(TESTER_PATH))
+    assert.equal(tester.split(T1).length - 1, 1, 'T1이 정확히 한 번')
+    assert.equal(tester.includes('테스트를 실행하지 않습니다'), false)
+    assert.equal(tester.includes('실행 결과를 해석하지도'), false)
+  })
+
+  test('refreeze U5 테스트 작성 역할 문서에 예상과만 다른 결과의 처리가 어긋남 불릿 뒤 · 작업 순서 앞에 있다', () => {
+    const tester = refreezeFold(refreezeRead(TESTER_PATH))
+    assert.equal(tester.includes(T2), true, 'T2')
+    const deviation = tester.indexOf(DEVIATION)
+    const order = tester.indexOf('## 2. 호출되면 (작업 순서)')
+    assert.equal(deviation >= 0 && order >= 0, true, '앞뒤 문장이 그대로 있다')
+    assert.equal(deviation < tester.indexOf(T2), true, 'T2는 어긋남 불릿 뒤')
+    assert.equal(tester.indexOf(T2) < order, true, 'T2는 작업 순서 앞')
+  })
+
+  test('refreeze U6 테스트 작성 역할 문서의 작업 순서 4번이 돌려 보아도 판정하지 않는다고 말한다', () => {
+    const tester = refreezeFold(refreezeRead(TESTER_PATH))
+    assert.equal(tester.includes(T3), true, 'T3')
+    assert.equal(tester.includes('인지까지만'), false)
+  })
+
+  test('refreeze U7 두 소스에 다른 capability 폴더 이름과 단계 id가 없다', () => {
+    const folders = refreezeFs
+      .readdirSync(new URL('../../capabilities/', import.meta.url), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+    const sources = [
+      { path: SPEC_PATH, own: 'specification' },
+      { path: TESTER_PATH, own: 'test-design' },
+    ]
+    const hits = []
+    for (const { path, own } of sources) {
+      const text = refreezeRead(path)
+      for (const folder of folders.filter((name) => name !== own)) {
+        if (text.includes(`\`${folder}\``)) hits.push(`${path}: \`${folder}\``)
+      }
+      for (const match of text.match(/\b(unit|ui|integration|e2e)-(red|green)\b/g) ?? []) hits.push(`${path}: ${match}`)
+    }
+    assert.deepEqual(hits, [])
+  })
+}
