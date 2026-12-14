@@ -920,6 +920,64 @@ function mismatchOf(match) {
   return `${actual.status} 로 기록돼 있지만 단계가 다르다${actual.step ? ` (${actual.step})` : ''}`
 }
 
+/** 옮겨 적은 원본의 덧붙임 절 제목. */
+export const TRANSCRIPTION_ADDENDUM_HEADING = '## 덧붙인 것'
+
+const INDENT = ' '.repeat(13)
+const nonEmpty = (v) => typeof v === 'string' && v !== ''
+
+/** `return-<step>.md`, step이 비어 있지 않은 문자열이 아니면 null. */
+export function transcriptionFileName(step) {
+  return nonEmpty(step) ? `return-${step}.md` : null
+}
+
+/** 옮겨 적은 원본의 첫 줄. 빈 값은 자리표시로 채운다. */
+export function transcriptionHeader({ agent, step, date } = {}) {
+  return `옮겨 적음 — ${nonEmpty(agent) ? agent : '<역할 agent id>'}의 반환 · 단계 ${nonEmpty(step) ? step : '<단계 id>'} · ${nonEmpty(date) ? date : '<YYYY-MM-DD>'}`
+}
+
+/** 「돌리는 법」 줄이 하나라도 나오는 안내인가. renderStepBriefing이 그 줄을 내는 조건과 같다. */
+export function hasExecOriginal(b) {
+  if (!b || typeof b !== 'object') return false
+  if (b.command && !b.passThrough && execInvocations(b.command, b).length > 0) return true
+  return (
+    Array.isArray(b.rerun) &&
+    b.rerun.some((layer) => layer && !layer.notApplicable && execInvocations(layer, b, layer.layer).length > 0)
+  )
+}
+
+/** 역할의 `agent:` 줄 바로 아래에 낼 줄들. */
+export function transcriptionLines(agent, { step, leavesArtifact, execOriginal } = {}) {
+  if (!leavesArtifact || !agent) return []
+  const s = nonEmpty(step) ? step : '<단계 id>'
+  const a = nonEmpty(agent.id) ? agent.id : '<역할 agent id>'
+  const how = `${INDENT}옮겨 적을 때  실행 폴더의 return-${s}.md — 첫 줄 「${transcriptionHeader({ agent: a, step: s })}」, 반환 본문은 고치지 않는다, 부른 쪽이 더한 것은 본문 뒤 「${TRANSCRIPTION_ADDENDUM_HEADING}」 절에만 (docs/operations.md §1.4.2)`
+  if (agent.toolless) {
+    return [
+      `${INDENT}도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다`,
+      `${INDENT}읽을 것도 파일 경로가 아니라 글로 넘긴다`,
+      how,
+    ]
+  }
+  if (agent.readOnly && execOriginal) {
+    return [
+      `${INDENT}Write · Edit 도구가 없다 — 증거 원본은 npm run exec이 쓴 실행 출력 파일로 충분하다. 해석은 기록의 summary에 적는다`,
+      `${INDENT}해석이 summary 한 줄에 다 들어가지 않거나 npm run exec이 원본을 쓰지 못했으면 부른 쪽이 반환을 그대로 옮겨 적는다`,
+      how,
+    ]
+  }
+  if (agent.readOnly) {
+    return [`${INDENT}Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`, how]
+  }
+  if (agent.memoryWrites) {
+    return [
+      `${INDENT}Write · Edit를 선언하지 않았지만 메모리 설정 때문에 Claude Code 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`,
+      how,
+    ]
+  }
+  return []
+}
+
 export function renderStepBriefing(b) {
   if (!b) return ''
   const out = []
@@ -944,16 +1002,7 @@ export function renderStepBriefing(b) {
       const flags = [agent.background && 'background', `isolation: ${agent.isolation}`].filter(Boolean)
       out.push(`      agent: ${agent.id}  (${flags.join(' · ')})`)
       const leavesArtifact = Array.isArray(b.evidence) && b.evidence.some((e) => e?.artifactRequired)
-      if (agent.toolless && leavesArtifact) {
-        out.push('             도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다')
-        out.push('             읽을 것도 파일 경로가 아니라 글로 넘긴다')
-      }
-      if (agent.readOnly && leavesArtifact) {
-        out.push('             Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다')
-      }
-      if (agent.memoryWrites && leavesArtifact) {
-        out.push('             Write · Edit를 선언하지 않았지만 메모리 설정 때문에 Claude Code 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다')
-      }
+      out.push(...transcriptionLines(agent, { step: b.step, leavesArtifact, execOriginal: hasExecOriginal(b) }))
     }
   }
   if (b.trigger) out.push(`실행  ${b.trigger}${b.skippable ? ' · 생략 가능 (사유를 증거로)' : ''}`)

@@ -2512,3 +2512,114 @@ test('headFacts: 링크로 커밋된 경로는 HEAD에 있는 파일로 세지 �
     assert.deepEqual(headFacts(dir, ['a.yaml', 'link.yaml']), { topLevel: true, committed: ['a.yaml'] })
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+const T_INDENT = ' '.repeat(13)
+const T_EXEC_1 = `${T_INDENT}Write · Edit 도구가 없다 — 증거 원본은 npm run exec이 쓴 실행 출력 파일로 충분하다. 해석은 기록의 summary에 적는다`
+const T_EXEC_2 = `${T_INDENT}해석이 summary 한 줄에 다 들어가지 않거나 npm run exec이 원본을 쓰지 못했으면 부른 쪽이 반환을 그대로 옮겨 적는다`
+const T_HOW = (agent, step) =>
+  `${T_INDENT}옮겨 적을 때  실행 폴더의 return-${step}.md — 첫 줄 「옮겨 적음 — ${agent}의 반환 · 단계 ${step} · <YYYY-MM-DD>」, 반환 본문은 고치지 않는다, 부른 쪽이 더한 것은 본문 뒤 「## 덧붙인 것」 절에만 (docs/operations.md §1.4.2)`
+
+/** `agent: <id>` 줄 다음 count줄. */
+function belowAgent(stdout, agent, count) {
+  const lines = stdout.split('\n')
+  const at = lines.findIndex((l) => l.trimStart().startsWith(`agent: ${agent}`))
+  assert.notEqual(at, -1, stdout)
+  return lines.slice(at + 1, at + 1 + count)
+}
+
+const foldSpace = (text) => text.replace(/\s+/g, ' ')
+
+function assertInOrder(text, parts) {
+  const folded = foldSpace(text)
+  let from = 0
+  for (const part of parts) {
+    const at = folded.indexOf(foldSpace(part).trim(), from)
+    assert.notEqual(at, -1, `없거나 순서가 다르다: ${part}`)
+    from = at + 1
+  }
+}
+
+const RUNNER_PARTS = [
+  '`test.<layer>.result` · `test.<layer>.red-proof` · `test.final.result`의 원본은 `npm run exec`이 쓴 실행 출력 파일이고, 그것으로 충분하다 (ADR-0082).',
+  '해석(무엇이 왜 실패했는지 · red로 본 까닭)은 증거 레코드의 `summary`에 적는다.',
+  '해석이 한 줄에 다 들어가지 않으면 줄여서 버리지 않는다 — 반환의 증거 레코드 아래에 해석 전체를 적고, 한 줄에 다 들어가지 않았다고 밝힌다.',
+  '호출한 쪽이 그 반환을 옮겨 적어 실행 출력 파일과 함께 원본으로 기록한다.',
+]
+const TESTER_PARTS = [
+  '**증거 원본의 자리.** `changed-files`의 원본은 실행 폴더(`.harness/runs/<runId>/`) 아래의 파일입니다. 이름은 호출된 단계의 id로 시작합니다 — `<단계 id>-changed-files.md`.',
+  '그 파일에는 셋을 적습니다 — 바꾼 테스트 파일 목록, 계약과 어긋나지 않는다는 것, 둔 가정.',
+  '`<runId>`는 호출한 쪽이 준 실행 id입니다. 받지 못했으면 지어내지 않고, 쓰기 전에 막혔다고 반환해 받습니다.',
+  '계약과 다르게 쓴 것은 「둔 가정」에 적지 않습니다. 계약과의 어긋남으로 반환합니다.',
+]
+const TESTER_BULLET = '- 테스트 파일 경로 안에만 작성합니다(예: `e2e/`, `*.test.ts`, `*.spec.ts`). 예외는 하나입니다 — 실행 폴더(`.harness/runs/<runId>/`)에 두는 증거 원본 파일.'
+
+test('I95: 테스트 명령을 선언한 프로파일의 테스트 실행 단계 안내는 역할 아래에 실행 출력 두 줄과 옮겨 적을 때 줄을 낸다', () => {
+  const dir = execFixture((d) => execUnit(d))
+  try {
+    const r = stepAt(dir, root, 'change', 'unit-red')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.deepEqual(belowAgent(r.stdout, 'test-runner', 3), [T_EXEC_1, T_EXEC_2, T_HOW('test-runner', 'unit-red')])
+    assert.equal(r.stdout.split('\n').includes(READ_ONLY_LINE), false, r.stdout)
+    assert.ok(r.stdout.includes('돌리는 법  '), r.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I96: 명령이 없는 프로파일에서 review · requirements · commit은 기존 줄 다음에 옮겨 적을 때 줄을 낸다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const review = stepAt(dir, root, 'change', 'review')
+    assert.equal(review.status, 0, review.stderr)
+    assert.deepEqual(belowAgent(review.stdout, 'review', 2), [READ_ONLY_LINE, T_HOW('review', 'review')])
+    const requirements = stepAt(dir, root, 'change', 'requirements')
+    assert.equal(requirements.status, 0, requirements.stderr)
+    assert.deepEqual(belowAgent(requirements.stdout, 'discussion', 3), [...TOOLLESS_LINES, T_HOW('discussion', 'requirements')])
+    const commit = stepAt(dir, root, 'change', 'commit')
+    assert.equal(commit.status, 0, commit.stderr)
+    assert.deepEqual(belowAgent(commit.stdout, 'git-operator', 2), [MEMORY_WRITES_LINE, T_HOW('git-operator', 'commit')])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I97: 계층 명령이 있는 프로파일의 final-verification은 실행 출력 두 줄을, 명령이 없으면 읽기 전용 줄과 옮겨 적을 때 줄을 낸다', () => {
+  const dir = execFixture((d) => ({
+    ...execUnit(d),
+    'test.integration': { command: probeCommand(d, { label: 'i' }) },
+    'test.e2e': { command: probeCommand(d, { label: 'e' }) },
+  }))
+  const bare = evidenceRepo({ records: null })
+  try {
+    const withCommands = stepAt(dir, root, 'change', 'final-verification')
+    assert.equal(withCommands.status, 0, withCommands.stdout + withCommands.stderr)
+    assert.deepEqual(belowAgent(withCommands.stdout, 'test-runner', 3), [T_EXEC_1, T_EXEC_2, T_HOW('test-runner', 'final-verification')])
+    assert.equal(withCommands.stdout.split('\n').includes(READ_ONLY_LINE), false, withCommands.stdout)
+    const without = stepAt(bare, root, 'change', 'final-verification')
+    assert.equal(without.status, 0, without.stderr)
+    assert.deepEqual(belowAgent(without.stdout, 'test-runner', 2), [READ_ONLY_LINE, T_HOW('test-runner', 'final-verification')])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(bare, { recursive: true, force: true })
+  }
+})
+
+test('I98: 생성기가 임시 폴더에 낸 test-runner · tester 본문에 새 증거 원본 문장이 순서대로 있다', () => {
+  const { dir, r } = generateInto('harness-transcription-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const read = (name) => readFileSync(join(dir, '.claude/agents', `${name}.md`), 'utf8')
+    assertInOrder(read('test-runner'), RUNNER_PARTS)
+    assertInOrder(read('tester'), [TESTER_BULLET])
+    assertInOrder(read('tester'), TESTER_PARTS)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I99: 기록 명령은 옮겨 적은 원본 파일이 없어도 그 경로를 그대로 적고 종료 코드 0이다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const artifact = '.harness/runs/r1/return-review.md'
+    const r = recordAt(dir, 'r1', 'change', 'review', 'review-findings', 'recorded', '--summary', 's', '--artifact', artifact)
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(existsSync(join(dir, artifact)), false)
+    const records = parseYaml(readFileSync(evidenceFileOf(dir), 'utf8'))
+    assert.equal(records.length, 1)
+    assert.equal(records[0].artifact, artifact)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

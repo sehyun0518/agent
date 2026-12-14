@@ -309,3 +309,47 @@ test('E18: 커밋된 테스트 작성 역할 문서가 돌려 볼 수 있다는 
   assert.doesNotMatch(text, phrase('테스트를 실행하지 않습니다'))
   assert.doesNotMatch(text, /인지까지만/)
 })
+
+const TRANSCRIPTION_RUNNER_SENTENCES = [
+  '`test.<layer>.result` · `test.<layer>.red-proof` · `test.final.result`의 원본은 `npm run exec`이 쓴 실행 출력 파일이고, 그것으로 충분하다 (ADR-0082).',
+  '해석(무엇이 왜 실패했는지 · red로 본 까닭)은 증거 레코드의 `summary`에 적는다.',
+  '해석이 한 줄에 다 들어가지 않으면 줄여서 버리지 않는다 — 반환의 증거 레코드 아래에 해석 전체를 적고, 한 줄에 다 들어가지 않았다고 밝힌다.',
+  '호출한 쪽이 그 반환을 옮겨 적어 실행 출력 파일과 함께 원본으로 기록한다.',
+]
+const RUNNER_FALLBACK_SENTENCES = [
+  '**도구가 원본을 「쓰지 못했다」고 하면**(읽기 전용 샌드박스에서 도는 실행 환경이 그렇다) 프로파일의 명령을 그대로 한 번 돌리고, 출력과 종료 코드를 반환에 옮긴다.',
+  '증거 원본은 호출한 쪽이 그 반환을 옮겨 적는다.',
+  '쓸 자리를 찾아 다른 폴더에 쓰지 않는다.',
+]
+
+test('E19: 커밋된 test-runner 본문이 실행 출력 원본 문단 넷을 담고 대체 길 문장이 그대로이며 옛 문장이 없다', () => {
+  const text = read('.claude/agents/test-runner.md')
+  inOrder(text, TRANSCRIPTION_RUNNER_SENTENCES)
+  inOrder(text, RUNNER_FALLBACK_SENTENCES)
+  assert.match(text, phrase('걸린 테스트 이름과 이유를 `summary`에 적는다'))
+  assert.doesNotMatch(text, phrase('이유를 원본에 적는다'))
+})
+
+const TRANSCRIPTION_TESTER_BULLET =
+  '- 테스트 파일 경로 안에만 작성합니다(예: `e2e/`, `*.test.ts`, `*.spec.ts`). 예외는 하나입니다 — 실행 폴더(`.harness/runs/<runId>/`)에 두는 증거 원본 파일.'
+const TRANSCRIPTION_TESTER_SENTENCES = [
+  '**증거 원본의 자리.** `changed-files`의 원본은 실행 폴더(`.harness/runs/<runId>/`) 아래의 파일입니다. 이름은 호출된 단계의 id로 시작합니다 — `<단계 id>-changed-files.md`.',
+  '그 파일에는 셋을 적습니다 — 바꾼 테스트 파일 목록, 계약과 어긋나지 않는다는 것, 둔 가정.',
+  '`<runId>`는 호출한 쪽이 준 실행 id입니다. 받지 못했으면 지어내지 않고, 쓰기 전에 막혔다고 반환해 받습니다.',
+  '계약과 다르게 쓴 것은 「둔 가정」에 적지 않습니다. 계약과의 어긋남으로 반환합니다.',
+]
+
+test('E20: 커밋된 테스트 작성 역할 본문이 쓰기 경계 예외와 증거 원본 문단 넷을 순서대로 담고 Codex 래퍼가 소스를 가리킨다', () => {
+  const text = read('.claude/agents/tester.md')
+  assert.match(text, phrase(TRANSCRIPTION_TESTER_BULLET))
+  const starts = inOrder(text, [
+    '**산출은 작업 폴더에 남긴 테스트 파일입니다.**',
+    ...TRANSCRIPTION_TESTER_SENTENCES,
+    '반환에 넣는 것은 넷입니다.',
+  ])
+  assert.equal(starts.length, 6)
+  assert.doesNotMatch(text, /`specification`/)
+  const source = 'capabilities/test-design/agents/tester.md'
+  assert.ok(read('.codex/agents/tester.md').includes(source))
+  assert.ok(read('.codex/agents/tester.toml').includes(source))
+})

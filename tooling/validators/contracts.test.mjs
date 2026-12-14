@@ -10729,3 +10729,247 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     assert.equal(text.replace(`\n\n${NONE}`, ''), renderBrief(withoutKey(b)))
   })
 }
+
+// ---------------------------------------------------------------- 옮겨 적기 모양과 단계 안내의 역할 아래 줄
+{
+  const stepMod = await import('../briefing/step.mjs')
+  const { transcriptionFileName, transcriptionHeader, hasExecOriginal, transcriptionLines, TRANSCRIPTION_ADDENDUM_HEADING } = stepMod
+  const { loadCapabilities, loadProfiles, ROOT: harnessRoot } = await import('../briefing/load.mjs')
+  const { readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+
+  const INDENT = ' '.repeat(13)
+  const TOOLLESS_1 = `${INDENT}도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다`
+  const TOOLLESS_2 = `${INDENT}읽을 것도 파일 경로가 아니라 글로 넘긴다`
+  const READ_ONLY = `${INDENT}Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
+  const MEMORY_WRITES = `${INDENT}Write · Edit를 선언하지 않았지만 메모리 설정 때문에 Claude Code 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
+  const EXEC_1 = `${INDENT}Write · Edit 도구가 없다 — 증거 원본은 npm run exec이 쓴 실행 출력 파일로 충분하다. 해석은 기록의 summary에 적는다`
+  const EXEC_2 = `${INDENT}해석이 summary 한 줄에 다 들어가지 않거나 npm run exec이 원본을 쓰지 못했으면 부른 쪽이 반환을 그대로 옮겨 적는다`
+  const HOW = (a, s) =>
+    `${INDENT}옮겨 적을 때  실행 폴더의 return-${s}.md — 첫 줄 「옮겨 적음 — ${a}의 반환 · 단계 ${s} · <YYYY-MM-DD>」, 반환 본문은 고치지 않는다, 부른 쪽이 더한 것은 본문 뒤 「## 덧붙인 것」 절에만 (docs/operations.md §1.4.2)`
+  const HOW_BLANK = HOW('<역할 agent id>', '<단계 id>')
+  const fold = (text) => text.replace(/\s+/g, ' ').trim()
+  const readRepo = (path) => readFileSync(join(harnessRoot, path), 'utf8')
+  const ctx = (over = {}) => ({ step: 'review', leavesArtifact: true, execOriginal: false, ...over })
+
+  test('transcription U1 transcriptionFileName: 단계 id로 return-<id>.md를 만들고 비정상 입력은 null이다', () => {
+    assert.equal(transcriptionFileName('review'), 'return-review.md')
+    assert.equal(transcriptionFileName('unit-red'), 'return-unit-red.md')
+    for (const bad of ['', undefined, null, 3]) assert.equal(transcriptionFileName(bad), null)
+  })
+
+  test('transcription U2 transcriptionHeader: 머리 줄을 만들고 빈 값은 자리표시로 채운다', () => {
+    assert.equal(
+      transcriptionHeader({ agent: 'review', step: 'review', date: '2026-12-14' }),
+      '옮겨 적음 — review의 반환 · 단계 review · 2026-12-14',
+    )
+    assert.equal(transcriptionHeader({}), '옮겨 적음 — <역할 agent id>의 반환 · 단계 <단계 id> · <YYYY-MM-DD>')
+    assert.equal(
+      transcriptionHeader({ agent: 'discussion', step: 'requirements' }),
+      '옮겨 적음 — discussion의 반환 · 단계 requirements · <YYYY-MM-DD>',
+    )
+  })
+
+  test('transcription U3 덧붙임 절 제목', () => {
+    assert.equal(TRANSCRIPTION_ADDENDUM_HEADING, '## 덧붙인 것')
+  })
+
+  test('transcription U4 hasExecOriginal: 돌리는 법 줄이 나오는 안내만 true다', () => {
+    const command = { key: 'test.unit', command: 'node x' }
+    assert.equal(hasExecOriginal({ command, step: 'unit-red' }), true)
+    assert.equal(hasExecOriginal({ command, step: 'unit-red', passThrough: { reason: 'not-applicable', layer: 'e2e' } }), false)
+    assert.equal(hasExecOriginal({ command: { key: 'test.unit', command: null }, step: 'unit-red' }), false)
+    assert.equal(hasExecOriginal({ command: { key: 'test.unit', targets: [{ name: 'a', command: 'x' }] }, step: 'final-verification' }), true)
+    assert.equal(hasExecOriginal({ step: 'final-verification', rerun: [{ layer: 'unit', key: 'test.unit', command: 'x' }] }), true)
+    assert.equal(
+      hasExecOriginal({
+        step: 'final-verification',
+        rerun: [{ layer: 'unit', key: 'test.unit', command: 'x', notApplicable: true }, { layer: 'e2e', key: 'test.e2e', command: null }],
+      }),
+      false,
+    )
+    for (const none of [null, undefined, {}]) assert.equal(hasExecOriginal(none), false)
+  })
+
+  test('transcription U5 transcriptionLines: 도구 없는 역할은 toolless 두 줄과 옮겨 적을 때 줄이다', () => {
+    assert.deepEqual(
+      transcriptionLines({ id: 'discussion', toolless: true }, ctx({ step: 'requirements' })),
+      [TOOLLESS_1, TOOLLESS_2, HOW('discussion', 'requirements')],
+    )
+  })
+
+  test('transcription U6 transcriptionLines: 읽기 전용 역할은 execOriginal이 거짓이면 readOnly 줄과 옮겨 적을 때 줄이다', () => {
+    assert.deepEqual(
+      transcriptionLines({ id: 'review', readOnly: true }, ctx()),
+      [READ_ONLY, HOW('review', 'review')],
+    )
+  })
+
+  test('transcription U7 transcriptionLines: 읽기 전용 역할은 execOriginal이 참이면 실행 출력 두 줄이고 readOnly 줄이 없다', () => {
+    const lines = transcriptionLines({ id: 'test-runner', readOnly: true }, ctx({ step: 'unit-red', execOriginal: true }))
+    assert.deepEqual(lines, [EXEC_1, EXEC_2, HOW('test-runner', 'unit-red')])
+    assert.equal(lines.includes(READ_ONLY), false)
+  })
+
+  test('transcription U8 transcriptionLines: memoryWrites는 execOriginal과 무관하게 같다', () => {
+    for (const execOriginal of [false, true]) {
+      assert.deepEqual(
+        transcriptionLines({ id: 'git-operator', memoryWrites: true }, ctx({ step: 'commit', execOriginal })),
+        [MEMORY_WRITES, HOW('git-operator', 'commit')],
+      )
+    }
+  })
+
+  test('transcription U9 transcriptionLines: 원본이 필수가 아니거나 플래그가 없으면 빈 배열이다', () => {
+    for (const flag of ['toolless', 'readOnly', 'memoryWrites']) {
+      assert.deepEqual(transcriptionLines({ id: 'a', [flag]: true }, ctx({ leavesArtifact: false })), [])
+    }
+    assert.deepEqual(transcriptionLines({ id: 'a' }, ctx()), [])
+  })
+
+  test('transcription U10 transcriptionLines: step과 agent id가 없으면 자리표시이고 옛 문구가 섞이지 않는다', () => {
+    const lines = transcriptionLines({ readOnly: true }, { leavesArtifact: true, execOriginal: false })
+    assert.deepEqual(lines, [READ_ONLY, HOW_BLANK])
+    assert.ok(lines[1].includes('return-<단계 id>.md'))
+    assert.ok(lines[1].includes('옮겨 적음 — <역할 agent id>의 반환 · 단계 <단계 id> · <YYYY-MM-DD>'))
+    assert.equal(/파일을 쓰는 도구|남기지 못하면|읽을 것도|도구가 없다/.test(lines[1]), false)
+    const exec = transcriptionLines({ readOnly: true }, { leavesArtifact: true, execOriginal: true })
+    assert.deepEqual(exec, [EXEC_1, EXEC_2, HOW_BLANK])
+    assert.equal(/파일을 쓰는 도구|남기지 못하면|읽을 것도/.test(exec[1]), false)
+  })
+
+  const execBrief = (profiles) => {
+    const caps = new Map([
+      [
+        'role',
+        {
+          entrypoints: { agents: [{ id: 'role', tools: ['Read', 'Bash'] }] },
+          variants: { unit: { commandKey: 'test.unit', evidence: [{ kind: 'k', required: true, artifactRequired: true }] } },
+        },
+      ],
+    ])
+    const wf = { id: 'change', steps: [{ id: 'unit-red', capability: 'role', variant: 'unit' }] }
+    return renderStepBriefing(buildStepBriefing({ workflow: wf, stepId: 'unit-red', capabilities: caps, profiles })).split('\n')
+  }
+  const after = (lines, agentId, count) => {
+    const at = lines.findIndex((l) => l.includes(`agent: ${agentId}`))
+    assert.ok(at >= 0, `${agentId} agent 줄이 있다`)
+    return lines.slice(at + 1, at + 1 + count)
+  }
+
+  test('transcription U11 renderStepBriefing: agent 줄 다음에 명령이 없으면 readOnly + 옮겨 적을 때, 있으면 실행 출력 두 줄 + 옮겨 적을 때', () => {
+    const without = execBrief([])
+    assert.deepEqual(after(without, 'role', 2), [READ_ONLY, HOW('role', 'unit-red')])
+    const profiles = [{ id: 'x', kind: 'repository', commands: { 'test.unit': { command: 'node x' } } }]
+    const withCommand = execBrief(profiles)
+    assert.deepEqual(after(withCommand, 'role', 3), [EXEC_1, EXEC_2, HOW('role', 'unit-red')])
+    assert.equal(withCommand.includes(READ_ONLY), false)
+  })
+
+  test('transcription U12 실제 선언과 흐름: 단계마다 정해진 줄이 agent 줄 다음에 나온다', () => {
+    const capabilities = loadCapabilities()
+    const change = parseYaml(readRepo('workflows/change.yaml'))
+    const linesOf = (stepId, profiles) => {
+      const b = buildStepBriefing({ workflow: change, stepId, capabilities, profiles })
+      assert.ok(b, stepId)
+      return renderStepBriefing(b).split('\n')
+    }
+    assert.deepEqual(after(linesOf('requirements'), 'discussion', 3), [TOOLLESS_1, TOOLLESS_2, HOW('discussion', 'requirements')])
+    assert.deepEqual(after(linesOf('review'), 'review', 2), [READ_ONLY, HOW('review', 'review')])
+    assert.deepEqual(after(linesOf('commit'), 'git-operator', 2), [MEMORY_WRITES, HOW('git-operator', 'commit')])
+    const profiles = loadProfiles([join(harnessRoot, '.agent-harness', 'profile.yaml')])
+    for (const stepId of ['unit-red', 'final-verification']) {
+      const lines = linesOf(stepId, profiles)
+      assert.deepEqual(after(lines, 'test-runner', 3), [EXEC_1, EXEC_2, HOW('test-runner', stepId)])
+      assert.equal(lines.includes(READ_ONLY), false)
+    }
+  })
+
+  test('transcription U13 docs/operations.md: 옮겨 적는 모양이 코드와 같은 글자로 적혀 있다', () => {
+    const doc = fold(readRepo('docs/operations.md'))
+    const header = transcriptionHeader({})
+    assert.ok(header.includes('옮겨 적음'), '머리 줄 함수가 글자를 낸다')
+    const anchor = doc.indexOf('**손으로 적었으면 직후에 모양을 확인한다.**')
+    assert.ok(anchor >= 0, '뒤 문단 표지가 있다')
+    const wanted = [
+      `\`${header}\``,
+      `\`${transcriptionFileName('<단계 id>')}\``,
+      `\`${TRANSCRIPTION_ADDENDUM_HEADING}\``,
+      '기록 명령은 이 모양도, 파일이 있는지도 보지 않는다.',
+      '테스트 실행 역할의 `test.<layer>.result` · `test.<layer>.red-proof` · `test.final.result`는 `npm run exec`이 쓴 실행 출력 파일이 원본이고, 그것으로 충분하다.',
+      '`--artifact`를 실행 출력 파일, 옮겨 적은 파일 순서로 준다',
+    ]
+    for (const text of wanted) {
+      const at = doc.indexOf(text)
+      assert.ok(at >= 0, `없다: ${text}`)
+      assert.ok(at < anchor, `표지 앞이 아니다: ${text}`)
+    }
+  })
+
+  const inOrder = (folded, sentences, label) => {
+    let from = -1
+    for (const s of sentences) {
+      const at = folded.indexOf(s, from + 1)
+      assert.ok(at > from, `${label}: 순서대로 없다 — ${s}`)
+      from = at
+    }
+    return from
+  }
+
+  test('transcription U14 test-runner.md 소스: 증거 원본 문단이 3.1 앞에 있고 대체 길 문장은 그대로다', () => {
+    const doc = fold(readRepo('capabilities/test-execution/agents/test-runner.md'))
+    const last = inOrder(
+      doc,
+      [
+        '`test.<layer>.result` · `test.<layer>.red-proof` · `test.final.result`의 원본은 `npm run exec`이 쓴 실행 출력 파일이고, 그것으로 충분하다 (ADR-0082).',
+        '해석(무엇이 왜 실패했는지 · red로 본 까닭)은 증거 레코드의 `summary`에 적는다.',
+        '해석이 한 줄에 다 들어가지 않으면 줄여서 버리지 않는다 — 반환의 증거 레코드 아래에 해석 전체를 적고, 한 줄에 다 들어가지 않았다고 밝힌다.',
+        '호출한 쪽이 그 반환을 옮겨 적어 실행 출력 파일과 함께 원본으로 기록한다.',
+      ],
+      'test-runner',
+    )
+    const section = doc.indexOf('## 3.1')
+    assert.ok(section >= 0 && last < section, '3.1 앞이다')
+    assert.ok(doc.includes('걸린 테스트 이름과 이유를 `summary`에 적는다'))
+    assert.equal(doc.includes('이유를 원본에 적는다'), false)
+    assert.ok(
+      doc.includes(
+        '**도구가 원본을 「쓰지 못했다」고 하면**(읽기 전용 샌드박스에서 도는 실행 환경이 그렇다) 프로파일의 명령을 그대로 한 번 돌리고, 출력과 종료 코드를 반환에 옮긴다. 증거 원본은 호출한 쪽이 그 반환을 옮겨 적는다. 쓸 자리를 찾아 다른 폴더에 쓰지 않는다.',
+      ),
+    )
+  })
+
+  test('transcription U15 tester.md 소스: 쓰기 경계 예외와 증거 원본 자리 문단이 정해진 자리에 있다', () => {
+    const source = readRepo('capabilities/test-design/agents/tester.md')
+    const doc = fold(source)
+    const bullet =
+      '- 테스트 파일 경로 안에만 작성합니다(예: `e2e/`, `*.test.ts`, `*.spec.ts`). 예외는 하나입니다 — 실행 폴더(`.harness/runs/<runId>/`)에 두는 증거 원본 파일.'
+    assert.ok(doc.includes(bullet), '글머리표')
+    const old = source.split('\n').filter((l) => l.includes('테스트 파일 경로 안에만') && l.endsWith('`*.spec.ts`).'))
+    assert.deepEqual(old, [])
+    const first = doc.indexOf('**산출은 작업 폴더에 남긴 테스트 파일입니다.**')
+    const end = doc.indexOf('반환에 넣는 것은 넷입니다.')
+    assert.ok(first >= 0 && end > first, '앞뒤 문단 표지')
+    const sentences = [
+      '**증거 원본의 자리.** `changed-files`의 원본은 실행 폴더(`.harness/runs/<runId>/`) 아래의 파일입니다. 이름은 호출된 단계의 id로 시작합니다 — `<단계 id>-changed-files.md`.',
+      '그 파일에는 셋을 적습니다 — 바꾼 테스트 파일 목록, 계약과 어긋나지 않는다는 것, 둔 가정.',
+      '`<runId>`는 호출한 쪽이 준 실행 id입니다. 받지 못했으면 지어내지 않고, 쓰기 전에 막혔다고 반환해 받습니다.',
+      '계약과 다르게 쓴 것은 「둔 가정」에 적지 않습니다. 계약과의 어긋남으로 반환합니다.',
+    ]
+    const last = inOrder(doc, sentences, 'tester')
+    assert.ok(doc.indexOf(sentences[0]) > first && last < end, '두 표지 사이다')
+  })
+
+  test('transcription U16 두 역할 문서 소스: 이웃 capability id와 단계 id가 생기지 않았다', () => {
+    const own = new Map([
+      ['capabilities/test-execution/agents/test-runner.md', 'test-execution'],
+      ['capabilities/test-design/agents/tester.md', 'test-design'],
+    ])
+    const ids = [...loadCapabilities().keys()]
+    for (const [path, self] of own) {
+      const text = readRepo(path)
+      for (const id of ids.filter((x) => x !== self)) assert.equal(text.includes(`\`${id}\``), false, `${path}: \`${id}\``)
+      assert.equal(/\b(unit|ui|integration|e2e)-(red|green)\b/.test(text), false, `${path}: 단계 id`)
+    }
+  })
+}
