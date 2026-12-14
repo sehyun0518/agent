@@ -664,10 +664,10 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   const matches = evidence ? matchExpectations(evidence, step.expect) : null
   const staleNotice = staleNoticeFor({ workflow, capabilities, profiles, evidence, matches, anyOfMatches, capability: step.capability })
   const mootCandidates =
-    passThrough === null && isMootRedStep(workflow, step.id)
+    passThrough === null && isMootRedStep(workflow, stepId)
       ? mootCandidatesOf({
           order: fileOrderWithInsertions(workflow, profiles),
-          stepId: step.id,
+          stepId,
           evidence,
           positions: evidencePositions,
         })
