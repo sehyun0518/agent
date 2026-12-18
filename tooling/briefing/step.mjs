@@ -926,9 +926,28 @@ export const TRANSCRIPTION_ADDENDUM_HEADING = '## 덧붙인 것'
 const INDENT = ' '.repeat(13)
 const nonEmpty = (v) => typeof v === 'string' && v !== ''
 
-/** `return-<step>.md`, step이 비어 있지 않은 문자열이 아니면 null. */
-export function transcriptionFileName(step) {
-  return nonEmpty(step) ? `return-${step}.md` : null
+/** 「적는 법」 줄에 채울 kind와 status. 정해지지 않았으면 null. */
+export function fixedKindStatus(evidence) {
+  if (!Array.isArray(evidence)) return null
+  const items = evidence.filter((e) => e && typeof e === 'object' && nonEmpty(e.kind))
+  const kinds = new Set(items.map((e) => e.kind))
+  if (kinds.size !== 1) return null
+  const [kind] = kinds
+  const declared = items.find((e) => Array.isArray(e.statuses))
+  if (!declared || declared.statuses.length !== 1 || !nonEmpty(declared.statuses[0])) return null
+  return { kind, status: declared.statuses[0] }
+}
+
+/** `return-<step>.md`, 있으면 -2부터 비어 있는 첫 이름. step이 비어 있지 않은 문자열이 아니면 null. */
+export function transcriptionFileName(step, existing) {
+  if (!nonEmpty(step)) return null
+  const base = `return-${step}`
+  if (!Array.isArray(existing)) return `${base}.md`
+  const taken = new Set(existing.filter((n) => typeof n === 'string'))
+  if (!taken.has(`${base}.md`)) return `${base}.md`
+  let n = 2
+  while (taken.has(`${base}-${n}.md`)) n++
+  return `${base}-${n}.md`
 }
 
 /** 옮겨 적은 원본의 첫 줄. 빈 값은 자리표시로 채운다. */
@@ -947,11 +966,12 @@ export function hasExecOriginal(b) {
 }
 
 /** 역할의 `agent:` 줄 바로 아래에 낼 줄들. */
-export function transcriptionLines(agent, { step, leavesArtifact, execOriginal } = {}) {
+export function transcriptionLines(agent, { step, leavesArtifact, execOriginal, existing } = {}) {
   if (!leavesArtifact || !agent) return []
   const s = nonEmpty(step) ? step : '<단계 id>'
   const a = nonEmpty(agent.id) ? agent.id : '<역할 agent id>'
-  const how = `${INDENT}옮겨 적을 때  실행 폴더의 return-${s}.md — 첫 줄 「${transcriptionHeader({ agent: a, step: s })}」, 반환 본문은 고치지 않는다, 부른 쪽이 더한 것은 본문 뒤 「${TRANSCRIPTION_ADDENDUM_HEADING}」 절에만 (docs/operations.md §1.4.2)`
+  const name = transcriptionFileName(step, existing) ?? `return-${s}.md`
+  const how = `${INDENT}옮겨 적을 때  실행 폴더의 ${name} — 첫 줄 「${transcriptionHeader({ agent: a, step: s })}」, 반환 본문은 고치지 않는다, 부른 쪽이 더한 것은 본문 뒤 「${TRANSCRIPTION_ADDENDUM_HEADING}」 절에만 (docs/operations.md §1.4.2)`
   if (agent.toolless) {
     return [
       `${INDENT}도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다`,
@@ -1002,7 +1022,7 @@ export function renderStepBriefing(b) {
       const flags = [agent.background && 'background', `isolation: ${agent.isolation}`].filter(Boolean)
       out.push(`      agent: ${agent.id}  (${flags.join(' · ')})`)
       const leavesArtifact = Array.isArray(b.evidence) && b.evidence.some((e) => e?.artifactRequired)
-      out.push(...transcriptionLines(agent, { step: b.step, leavesArtifact, execOriginal: hasExecOriginal(b) }))
+      out.push(...transcriptionLines(agent, { step: b.step, leavesArtifact, execOriginal: hasExecOriginal(b), existing: b.existingArtifacts }))
     }
   }
   if (b.trigger) out.push(`실행  ${b.trigger}${b.skippable ? ' · 생략 가능 (사유를 증거로)' : ''}`)
@@ -1275,7 +1295,9 @@ export function renderStepBriefing(b) {
     const perLayer = rerunArtifacts(b)
     const flags = perLayer ? perLayer.map((r) => `--artifact ${r.path ?? `<${[r.layer, r.target].filter(Boolean).join(' ')} 원본 경로>`}`).join(' ') : '--artifact <경로>'
     const artifact = kinds.length > 0 && kinds.every((e) => e.artifactRequired) ? flags : `[${flags}]`
-    out.push(bullet([`적는 법    npm run record -- ${b.workflow} ${b.step} <kind> <status> --summary "<한 줄>" ${artifact}${recordSelectorsOrSlots(b)}`]))
+    const fixed = fixedKindStatus(b.evidence)
+    const kindStatus = fixed ? `${fixed.kind} ${fixed.status}` : '<kind> <status>'
+    out.push(bullet([`적는 법    npm run record -- ${b.workflow} ${b.step} ${kindStatus} --summary "<한 줄>" ${artifact}${recordSelectorsOrSlots(b)}`]))
     if (perLayer) {
       out.push(bullet([`${' '.repeat(9)}  --artifact는 돌린 명령마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`]))
     }
