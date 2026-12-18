@@ -357,8 +357,8 @@ export function declaredKindsByStep(workflow, capabilities, profiles) {
 /** 흐름에서 `contract-diff`를 남긴다고 선언한 단계의 id. @returns {string[]} */
 export function refreezeStepsOf(workflow, capabilities, profiles) {
   if (!Array.isArray(workflow?.steps)) return []
-  return Object.entries(declaredKindsByStep(workflow, capabilities, profiles))
-    .filter(([, kinds]) => kinds.includes('contract-diff'))
+  return Object.entries(declaredKindsByStep(workflow, capabilities, profiles) ?? {})
+    .filter(([, kinds]) => Array.isArray(kinds) && kinds.includes('contract-diff'))
     .map(([id]) => id)
 }
 
