@@ -11143,3 +11143,339 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     }
   })
 }
+
+// ---------------------------------------------------------------- 다시 고정으로 풀린 계약 이탈
+{
+  const { deviationNoticeOf, renderDeviationNotice, refreezeStepsOf, fileOrderWithInsertions } = await import('../briefing/step.mjs')
+  const { loadCapabilities } = await import('../briefing/load.mjs')
+  const { readFileSync, readdirSync } = await import('node:fs')
+
+  const realFlows = readdirSync(new URL('../../workflows/', import.meta.url))
+    .filter((name) => name.endsWith('.yaml'))
+    .map((name) => parseYaml(readFileSync(new URL(`../../workflows/${name}`, import.meta.url), 'utf8')))
+  const realFlow = (id) => realFlows.find((wf) => wf.id === id)
+  const realCapabilities = loadCapabilities()
+
+  const rec = (kind, status, step) => ({ kind, status, step })
+  const dev = (step, summary, artifact) => ({ kind: 'contract-deviation', status: 'recorded', step, summary, artifact })
+  const diff = (step = 'contract', status = 'recorded') => rec('contract-diff', status, step)
+  const granted = (step = 'contract') => rec('approval-record', 'granted', step)
+  const range = (n) => Array.from({ length: n }, (_, i) => i + 1)
+
+  const ORDER = ['contract', 'build', 'tests', 'review', 'ship']
+  const A = dev('build', '반환 모양을 배열로 택함', '.harness/runs/r1/deviation.md')
+  const A_VISIBLE = { step: 'build', summary: '반환 모양을 배열로 택함', artifact: '.harness/runs/r1/deviation.md' }
+  const B = dev('build', '다시 이탈', '.harness/runs/r1/d2.md')
+  const B_VISIBLE = { step: 'build', summary: '다시 이탈', artifact: '.harness/runs/r1/d2.md' }
+  const nt = (stepId, evidence, extra = {}) =>
+    deviationNoticeOf({ order: ORDER, stepId, capability: 'plain', evidence, refreezeSteps: ['contract'], ...extra })
+  const base = (records, extra = {}) => ({ records, approval: 'missing', judge: false, ...extra })
+  const pair = (deviation, refreeze) => ({ deviation, refreeze })
+
+  const RULE = '  기록만으로는 진행할 수 없다 — 사람의 승인(approval-record = granted)을 받거나 계약 고정 단계로 되돌린다 (ADR-0014)'
+  const GRANTED_LINE = '  ✓ 사람의 승인 기록이 있다 (approval-record = granted)'
+  const MISSING_LINE = '  ⚠ 사람의 승인 기록이 없다 — 계약 이탈은 approval-record = granted가 있어야 진행한다'
+  const HOWTO = (workflow, step, selectors = '') => `    적는 법  npm run record -- ${workflow} ${step} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${selectors}`
+  const JUDGE_A = '  판정 단계다 — 이 묶음을 판정 역할에게 그대로 넘긴다'
+  const TITLE_A = (n) => `계약 이탈 기록  (${n}건)`
+  const B2 = (pairs) => `다시 고정으로 풀린 계약 이탈 ${pairs.length}건  (증거 파일 ${pairs.map(([d, r]) => `이탈 #${d} → 다시 고정 #${r}`).join(' · ')})`
+  const B3 = '  판정 단계다 — 이 줄을 판정 역할에게 넘긴다. 안내는 증거 파일의 순서만 봤다 — 풀렸는지는 판정 역할이 원본을 보고 가린다'
+  const ITEM_B = '  logic — 다시 이탈  (원본 .harness/runs/r1/d2.md)'
+  const view = (overrides) => ({
+    records: [{ step: 'logic', summary: '다시 이탈', artifact: '.harness/runs/r1/d2.md' }],
+    approval: 'missing',
+    judge: false,
+    recordStep: 'specification',
+    ...overrides,
+  })
+
+  const ROWS = [
+    ['completeness-check', 'passed', 'requirements'],
+    ['inference-confirmation', 'none', 'requirements'],
+    ['changed-files', 'recorded', 'specification'],
+    ['contract-diff', 'recorded', 'specification'],
+    ['documentation-impact', 'required', 'specification'],
+    ['test.ui.applicability', 'not-applicable', 'specification'],
+    ['test.integration.applicability', 'applicable', 'specification'],
+    ['test.e2e.applicability', 'not-applicable', 'specification'],
+    ['changed-files', 'recorded', 'logic-scaffold'],
+    ['changed-files', 'recorded', 'unit-design'],
+    ['test.unit.result', 'failed', 'unit-red'],
+    ['test.unit.red-proof', 'confirmed', 'unit-red'],
+    ['changed-files', 'recorded', 'logic'],
+    ['contract-deviation', 'recorded', 'logic'],
+    ['changed-files', 'recorded', 'specification'],
+    ['contract-diff', 'recorded', 'specification'],
+    ['documentation-impact', 'required', 'specification'],
+    ['test.ui.applicability', 'not-applicable', 'specification'],
+    ['test.integration.applicability', 'applicable', 'specification'],
+    ['test.e2e.applicability', 'not-applicable', 'specification'],
+    ['changed-files', 'recorded', 'logic-scaffold'],
+    ['changed-files', 'recorded', 'unit-design'],
+    ['test.unit.result', 'passed', 'unit-red'],
+    ['changed-files', 'recorded', 'logic-scaffold'],
+    ['changed-files', 'recorded', 'unit-design'],
+    ['test.unit.result', 'failed', 'unit-red'],
+    ['test.unit.red-proof', 'confirmed', 'unit-red'],
+    ['changed-files', 'recorded', 'logic'],
+    ['test.unit.result', 'passed', 'unit-green'],
+    ['changed-files', 'recorded', 'integration-design'],
+    ['test.integration.result', 'passed', 'integration-red'],
+    ['test.integration.red-proof', 'moot', 'integration-red'],
+    ['changed-files', 'recorded', 'documentation'],
+    ['test.final.result', 'passed', 'final-verification'],
+    ['review-findings', 'recorded', 'review'],
+    ['review-verdict', 'passed', 'review'],
+  ]
+  const REPRO = ROWS.map(([kind, status, step], i) =>
+    i === 13
+      ? {
+          kind,
+          status,
+          step,
+          summary: 'U7이 decide record에서 흐름 밖 증거 줄을 먼저 집어 실패 — 제품 출력은 계약대로, 테스트 선택자 문제',
+          artifact: '.harness/runs/2026-12-14-record-template-fill/logic-contract-deviation.md',
+        }
+      : { kind, status, step },
+  )
+  const REPRO_B2 = B2([[14, 16]])
+
+  const caps = new Map([
+    ['freezer', { evidence: [{ kind: 'contract-diff', required: true, artifactRequired: true }] }],
+    ['review', { evidence: [{ kind: 'review-verdict', required: true, artifactRequired: true }] }],
+    ['plain', { evidence: [] }],
+  ])
+  const handFlow = {
+    id: 'flow-x',
+    steps: [
+      { id: 'contract', capability: 'freezer' },
+      { id: 'build', capability: 'plain' },
+      { id: 'tests', capability: 'plain' },
+      { id: 'review', capability: 'review' },
+      { id: 'ship', capability: 'plain' },
+    ],
+  }
+  const without = ({ deviationNotice, ...rest }) => rest
+
+  test('stale-deviation U1 deviationNoticeOf: 재현 실행의 change review는 풀린 것만 낸다', () => {
+    const change = realFlow('change')
+    assert.deepEqual(
+      deviationNoticeOf({
+        order: fileOrderWithInsertions(change, []),
+        stepId: 'review',
+        capability: 'review',
+        evidence: REPRO,
+        refreezeSteps: refreezeStepsOf(change, realCapabilities, []),
+        positions: range(36),
+      }),
+      { records: [], approval: 'missing', judge: true, resolved: [pair(14, 16)] },
+    )
+  })
+
+  test('stale-deviation U2 buildStepBriefing: 재현 실행의 change review 렌더는 묶음 대신 풀린 줄을 낸다', () => {
+    const change = realFlow('change')
+    const briefing = buildStepBriefing({ workflow: change, stepId: 'review', capabilities: realCapabilities, evidence: REPRO, evidencePositions: range(36) })
+    assert.ok(briefing, 'review 브리핑이 있다')
+    const lines = renderStepBriefing(briefing).split('\n')
+    assert.equal(lines.some((line) => line.startsWith('계약 이탈 기록  (')), false)
+    assert.equal(lines.includes(MISSING_LINE), false)
+    assert.equal(lines.filter((line) => line === REPRO_B2).length, 1)
+    const at = lines.indexOf(REPRO_B2)
+    assert.equal(lines[at + 1], B3)
+    assert.equal(lines[at - 1], '')
+    const prefix = '    적는 법  npm run record -- change specification approval-record granted'
+    const howtos = (list) => list.filter((line) => line.startsWith(prefix)).length
+    const baseline = renderStepBriefing(without(briefing)).split('\n')
+    assert.equal(howtos(lines), howtos(baseline))
+    const green = buildStepBriefing({ workflow: change, stepId: 'unit-green', capabilities: realCapabilities, evidence: REPRO, evidencePositions: range(36) })
+    const greenLines = renderStepBriefing(green).split('\n')
+    assert.equal(greenLines.includes(REPRO_B2), true)
+    assert.equal(greenLines.includes(B3), false)
+  })
+
+  test('stale-deviation U3 refreezeStepsOf: 실제 bugfix · change · change-light는 specification 하나다', () => {
+    for (const id of ['bugfix', 'change', 'change-light']) {
+      assert.deepEqual(refreezeStepsOf(realFlow(id), realCapabilities, []), ['specification'], id)
+    }
+  })
+
+  test('stale-deviation U4 refreezeStepsOf: 단계 id가 아니라 선언으로 가리고 변형의 선언도 센다', () => {
+    const capabilities = new Map([
+      ['freezer', { evidence: [{ kind: 'contract-diff' }] }],
+      ['plain', { evidence: [{ kind: 'changed-files' }] }],
+      ['multi', { evidence: [], variants: { frozen: { evidence: [{ kind: 'contract-diff' }] }, other: { evidence: [{ kind: 'changed-files' }] } } }],
+    ])
+    const workflow = {
+      id: 'hand',
+      steps: [
+        { id: 'fix-contract', capability: 'freezer' },
+        { id: 'specification', capability: 'plain' },
+        { id: 'variant-frozen', capability: 'multi', variant: 'frozen' },
+        { id: 'variant-other', capability: 'multi', variant: 'other' },
+      ],
+    }
+    assert.deepEqual(refreezeStepsOf(workflow, capabilities, []), ['fix-contract', 'variant-frozen'])
+  })
+
+  test('stale-deviation U5 refreezeStepsOf: 선언한 단계가 없거나 흐름이 모양이 아니면 빈 배열이고 던지지 않는다', () => {
+    assert.deepEqual(refreezeStepsOf({ id: 'x', steps: [{ id: 'a', capability: 'plain' }] }, caps, []), [])
+    assert.deepEqual(refreezeStepsOf(undefined, caps, []), [])
+    assert.deepEqual(refreezeStepsOf({ id: 'x' }, caps, []), [])
+    assert.deepEqual(refreezeStepsOf({ id: 'x', steps: 'a' }, caps, []), [])
+    assert.deepEqual(refreezeStepsOf(), [])
+  })
+
+  test('stale-deviation U6 deviationNoticeOf: 이탈 뒤의 다시 고정은 이탈을 풀린 것으로 가른다', () => {
+    assert.deepEqual(nt('tests', [A, diff()]), base([], { resolved: [pair(1, 2)] }))
+  })
+
+  test('stale-deviation U7 deviationNoticeOf: 순번은 positions가 맞으면 그것을, 아니면 자리 + 1을 쓴다', () => {
+    assert.deepEqual(nt('tests', [A, diff()], { positions: [3, 7] }), base([], { resolved: [pair(3, 7)] }))
+    for (const positions of [undefined, null, 'x', [3], [3, 7, 9]]) {
+      assert.deepEqual(nt('tests', [A, diff()], { positions }), base([], { resolved: [pair(1, 2)] }), JSON.stringify(positions))
+    }
+  })
+
+  test('stale-deviation U8 deviationNoticeOf: 이탈보다 앞의 다시 고정은 풀지 못한다', () => {
+    assert.deepEqual(nt('tests', [diff(), A]), { records: [A_VISIBLE], approval: 'missing', judge: false })
+  })
+
+  test('stale-deviation U9 deviationNoticeOf: 섞이면 안 풀린 것만 records에 남고 짝은 뒤의 첫 다시 고정이다', () => {
+    assert.deepEqual(nt('tests', [A, diff(), B]), base([B_VISIBLE], { resolved: [pair(1, 2)] }))
+    assert.deepEqual(nt('tests', [A, B, diff()]), base([], { resolved: [pair(1, 3), pair(2, 3)] }))
+    assert.deepEqual(nt('tests', [A, diff(), diff()]), base([], { resolved: [pair(1, 2)] }))
+  })
+
+  test('stale-deviation U10 deviationNoticeOf: 세지 않는 기록과 모양이 틀린 refreezeSteps는 아무것도 풀지 못한다', () => {
+    const unresolved = { records: [A_VISIBLE], approval: 'missing', judge: false }
+    assert.deepEqual(nt('tests', [A, diff('contract', 'violated')]), unresolved, 'violated')
+    assert.deepEqual(nt('tests', [A, diff('build')]), unresolved, '다른 단계의 contract-diff')
+    assert.deepEqual(nt('tests', [A, { kind: 'contract-diff', status: 'recorded' }]), unresolved, 'step 없음')
+    assert.deepEqual(nt('tests', [A, rec('changed-files', 'recorded', 'contract')]), unresolved, 'changed-files')
+    for (const refreezeSteps of [undefined, null, 'contract']) {
+      assert.deepEqual(nt('tests', [A, diff()], { refreezeSteps }), unresolved, String(refreezeSteps))
+    }
+  })
+
+  test('stale-deviation U11 deviationNoticeOf: 승인은 풀렸는지를 가르는 데 쓰지 않고 approval만 바꾼다', () => {
+    assert.deepEqual(nt('tests', [A, diff(), granted()]), { records: [], approval: 'granted', judge: false, resolved: [pair(1, 2)] })
+    assert.deepEqual(nt('tests', [A, diff(), B, granted()]), { records: [B_VISIBLE], approval: 'granted', judge: false, resolved: [pair(1, 2)] })
+  })
+
+  test('stale-deviation U12 deviationNoticeOf: 보이는 조건은 그대로이고 step 없는 이탈은 어느 단계에서나 풀린다', () => {
+    assert.equal(nt('contract', [A, diff()]), null)
+    const noStep = { kind: 'contract-deviation', status: 'recorded', summary: 's', artifact: 'a.md' }
+    for (const stepId of ORDER) {
+      assert.deepEqual(nt(stepId, [noStep, diff()]), base([], { resolved: [pair(1, 2)] }), stepId)
+    }
+  })
+
+  test('stale-deviation U13 deviationNoticeOf: review 역량이면 풀린 것만 있어도 judge가 참이다', () => {
+    assert.deepEqual(nt('review', [A, diff()], { capability: 'review' }), { records: [], approval: 'missing', judge: true, resolved: [pair(1, 2)] })
+  })
+
+  test('stale-deviation U14 renderDeviationNotice: 풀린 것만 있으면 빈 줄과 한 줄이다', () => {
+    const notice = { records: [], resolved: [pair(14, 16)], approval: 'missing', judge: false, recordStep: 'contract' }
+    assert.deepEqual(renderDeviationNotice(notice, 'change'), ['', B2([[14, 16]])])
+  })
+
+  test('stale-deviation U15 renderDeviationNotice: 판정 단계면 넘김 줄이 하나 더 있고 승인은 영향이 없다', () => {
+    const expected = ['', B2([[14, 16]]), B3]
+    for (const approval of ['missing', 'granted']) {
+      const notice = { records: [], resolved: [pair(14, 16)], approval, judge: true, recordStep: 'contract' }
+      assert.deepEqual(renderDeviationNotice(notice, 'change'), expected, approval)
+    }
+  })
+
+  test('stale-deviation U16 renderDeviationNotice: 섞임 · 승인 없음 · 판정 단계는 묶음 뒤에 풀린 줄이 따로 나온다', () => {
+    const lines = renderDeviationNotice(view({ resolved: [pair(1, 2)], judge: true }), 'change', ' --run r1')
+    assert.deepEqual(lines, [
+      '',
+      TITLE_A(1),
+      ITEM_B,
+      RULE,
+      MISSING_LINE,
+      HOWTO('change', 'specification', ' --run r1'),
+      JUDGE_A,
+      '',
+      B2([[1, 2]]),
+      B3,
+    ])
+  })
+
+  test('stale-deviation U17 renderDeviationNotice: 섞임 · 승인 있음은 묶음에 ✓ 줄을 내고 풀린 줄이 따로 나온다', () => {
+    const lines = renderDeviationNotice(view({ resolved: [pair(1, 2)], approval: 'granted' }), 'change')
+    assert.deepEqual(lines, ['', TITLE_A(1), ITEM_B, RULE, GRANTED_LINE, '', B2([[1, 2]])])
+  })
+
+  test('stale-deviation U18 renderDeviationNotice: 풀린 것이 둘이면 쌍을 가운뎃점으로 잇는다', () => {
+    const notice = { records: [], resolved: [pair(14, 16), pair(20, 22)], approval: 'missing', judge: false, recordStep: 'contract' }
+    assert.deepEqual(renderDeviationNotice(notice, 'change'), [
+      '',
+      '다시 고정으로 풀린 계약 이탈 2건  (증거 파일 이탈 #14 → 다시 고정 #16 · 이탈 #20 → 다시 고정 #22)',
+    ])
+  })
+
+  test('stale-deviation U19 renderDeviationNotice: resolved가 없거나 비면 지금 출력과 같고 기록도 없으면 빈 배열이다', () => {
+    const plain = renderDeviationNotice(view(), 'change')
+    assert.deepEqual(plain.slice(0, 2), ['', TITLE_A(1)])
+    assert.deepEqual(renderDeviationNotice(view({ resolved: [] }), 'change'), plain)
+    assert.deepEqual(renderDeviationNotice(view({ resolved: undefined }), 'change'), plain)
+    assert.deepEqual(renderDeviationNotice(view({ records: [] }), 'change'), [])
+    assert.deepEqual(renderDeviationNotice(view({ records: [], resolved: [] }), 'change'), [])
+  })
+
+  test('stale-deviation U20 renderStepBriefing: 이탈 줄 묶음을 한 번 지우면 deviationNotice 키를 뺀 출력과 같다', () => {
+    const briefing = buildStepBriefing({ workflow: handFlow, stepId: 'tests', capabilities: caps, evidence: [A, diff()] })
+    assert.ok(briefing?.deviationNotice, '묶음이 실린다')
+    const text = renderStepBriefing(briefing)
+    const block = renderDeviationNotice(briefing.deviationNotice, briefing.workflow, '').join('\n')
+    assert.equal(block, `\n${B2([[1, 2]])}`)
+    assert.ok(text.includes(block), '풀린 줄이 출력에 있다')
+    assert.equal(text.replace(`\n${block}`, ''), renderStepBriefing(without(briefing)))
+  })
+
+  test('stale-deviation U21 buildStepBriefing: 이탈이 없거나 증거를 넘기지 않으면 어느 단계에도 deviationNotice 키가 없다', () => {
+    for (const { id } of handFlow.steps) {
+      const only = buildStepBriefing({ workflow: handFlow, stepId: id, capabilities: caps, evidence: [diff()] })
+      assert.equal('deviationNotice' in only, false, `contract-diff만 ${id}`)
+      const bare = buildStepBriefing({ workflow: handFlow, stepId: id, capabilities: caps })
+      assert.equal('deviationNotice' in bare, false, `증거 없음 ${id}`)
+    }
+  })
+
+  test('stale-deviation U22 buildStepBriefing: 실제 bugfix 흐름에서 다시 고정이 이탈 뒤면 풀린 것으로 싣는다', () => {
+    const bugfix = realFlow('bugfix')
+    const at = (evidence) =>
+      buildStepBriefing({ workflow: bugfix, stepId: 'review', capabilities: realCapabilities, evidence, evidencePositions: [1, 2] })
+    const after = at([dev('logic-fix', 's', 'a.md'), rec('contract-diff', 'recorded', 'specification')])
+    assert.deepEqual(after?.deviationNotice, {
+      records: [],
+      approval: 'missing',
+      judge: true,
+      resolved: [pair(1, 2)],
+      recordStep: 'specification',
+    })
+    const before = at([rec('contract-diff', 'recorded', 'specification'), dev('logic-fix', 's', 'a.md')])
+    assert.equal(before?.deviationNotice?.records?.length, 1)
+    assert.equal('resolved' in (before?.deviationNotice ?? {}), false)
+  })
+
+  test('stale-deviation U23 buildStepBriefing: 팩이 끼운 단계의 안내도 evidencePositions로 순번을 낸다', () => {
+    const profiles = [
+      {
+        id: 'p',
+        workflowExtensions: [{ workflow: '*', insert: [{ id: 'audit', runner: 'auditor', mode: 'before', anchorCapability: 'review', evidence: [{ kind: 'review-findings', required: true }] }] }],
+      },
+    ]
+    const briefing = buildStepBriefing({ workflow: handFlow, stepId: 'audit', capabilities: caps, profiles, evidence: [A, diff()], evidencePositions: [5, 9] })
+    assert.ok(briefing, '끼운 단계의 브리핑이 있다')
+    assert.deepEqual(briefing.deviationNotice, {
+      records: [],
+      approval: 'missing',
+      judge: false,
+      resolved: [pair(5, 9)],
+      recordStep: 'audit',
+    })
+  })
+}
