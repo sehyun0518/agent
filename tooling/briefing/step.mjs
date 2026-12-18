@@ -157,20 +157,39 @@ export function recordSelectors(b) {
 }
 
 /**
- * 이 안내가 말할 계약 이탈 기록.
- * @param {{order?: Array<string|undefined>|null, stepId?: string|null, capability?: string|null, evidence?: object[]|null}} input
- * @returns {null | {records: Array<{step: string|null, summary: string|null, artifact: string|null}>, approval: 'granted' | 'missing', judge: boolean}}
+ * 이 안내가 말할 계약 이탈 기록. 이탈 뒤에 계약 고정 단계의 `contract-diff` `recorded`가 있으면 풀린 것으로 가른다.
+ * @param {{order?: Array<string|undefined>|null, stepId?: string|null, capability?: string|null, evidence?: object[]|null, refreezeSteps?: string[]|null, positions?: number[]|null}} input
+ * @returns {null | {records: Array<{step: string|null, summary: string|null, artifact: string|null, others?: number}>, approval: 'granted' | 'missing', judge: boolean, resolved?: Array<{deviation: number, refreeze: number}>}}
  */
 export function deviationNoticeOf(input) {
-  const { order, stepId, capability, evidence } = input ?? {}
+  const { order, stepId, capability, evidence, refreezeSteps, positions } = input ?? {}
   if (!Array.isArray(evidence) || !Array.isArray(order)) return null
   const here = order.indexOf(stepId)
   if (here === -1) return null
+  const refreeze = Array.isArray(refreezeSteps) ? refreezeSteps : []
+  const pos = (i) => (Array.isArray(positions) && positions.length === evidence.length ? positions[i] : i + 1)
+  const refreezeAfter = (j) =>
+    evidence.findIndex(
+      (r, k) =>
+        k > j &&
+        r !== null &&
+        typeof r === 'object' &&
+        r.kind === 'contract-diff' &&
+        r.status === 'recorded' &&
+        typeof r.step === 'string' &&
+        refreeze.includes(r.step),
+    )
   const records = []
-  for (const record of evidence) {
+  const resolved = []
+  for (const [j, record] of evidence.entries()) {
     if (record?.kind !== 'contract-deviation') continue
     const at = typeof record.step === 'string' ? order.indexOf(record.step) : -1
     if (at > here) continue
+    const k = refreezeAfter(j)
+    if (k !== -1) {
+      resolved.push({ deviation: pos(j), refreeze: pos(k) })
+      continue
+    }
     const summary = typeof record.summary === 'string' ? record.summary.split('\n')[0].trim() : ''
     const artifacts = artifactsOf(record)
     records.push({
@@ -180,31 +199,40 @@ export function deviationNoticeOf(input) {
       ...(artifacts.length > 1 ? { others: artifacts.length - 1 } : {}),
     })
   }
-  if (records.length === 0) return null
-  return { records, approval: approvalState(evidence), judge: capability === 'review' }
+  if (records.length === 0 && resolved.length === 0) return null
+  return { records, approval: approvalState(evidence), judge: capability === 'review', ...(resolved.length > 0 ? { resolved } : {}) }
 }
 
 /**
- * 계약 이탈 묶음의 줄.
- * @param {{records: Array<{step: string|null, summary: string|null, artifact: string|null}>, approval: 'granted' | 'missing', judge: boolean, recordStep: string} | null | undefined} notice
+ * 계약 이탈 묶음과 다시 고정으로 풀린 줄.
+ * @param {{records: Array<{step: string|null, summary: string|null, artifact: string|null}>, resolved?: Array<{deviation: number, refreeze: number}>, approval: 'granted' | 'missing', judge: boolean, recordStep: string} | null | undefined} notice
  * @returns {string[]}
  */
 export function renderDeviationNotice(notice, workflowId, selectors = '') {
   if (!notice) return []
   const records = notice.records ?? []
-  const out = ['', `계약 이탈 기록  (${records.length}건)`]
-  for (const r of records) {
-    const more = r.others >= 1 ? ` 외 ${r.others}개` : ''
-    out.push(`  ${r.step ?? '?'} — ${r.summary ?? '요약 없음'}  (${r.artifact ? `원본 ${r.artifact}${more}` : '원본 경로 없음'})`)
+  const out = []
+  if (records.length > 0) {
+    out.push('', `계약 이탈 기록  (${records.length}건)`)
+    for (const r of records) {
+      const more = r.others >= 1 ? ` 외 ${r.others}개` : ''
+      out.push(`  ${r.step ?? '?'} — ${r.summary ?? '요약 없음'}  (${r.artifact ? `원본 ${r.artifact}${more}` : '원본 경로 없음'})`)
+    }
+    out.push('  기록만으로는 진행할 수 없다 — 사람의 승인(approval-record = granted)을 받거나 계약 고정 단계로 되돌린다 (ADR-0014)')
+    if (notice.approval === 'granted') {
+      out.push('  ✓ 사람의 승인 기록이 있다 (approval-record = granted)')
+    } else {
+      out.push('  ⚠ 사람의 승인 기록이 없다 — 계약 이탈은 approval-record = granted가 있어야 진행한다')
+      out.push(`    적는 법  npm run record -- ${workflowId} ${notice.recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${selectors}`)
+    }
+    if (notice.judge) out.push('  판정 단계다 — 이 묶음을 판정 역할에게 그대로 넘긴다')
   }
-  out.push('  기록만으로는 진행할 수 없다 — 사람의 승인(approval-record = granted)을 받거나 계약 고정 단계로 되돌린다 (ADR-0014)')
-  if (notice.approval === 'granted') {
-    out.push('  ✓ 사람의 승인 기록이 있다 (approval-record = granted)')
-  } else {
-    out.push('  ⚠ 사람의 승인 기록이 없다 — 계약 이탈은 approval-record = granted가 있어야 진행한다')
-    out.push(`    적는 법  npm run record -- ${workflowId} ${notice.recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${selectors}`)
+  const resolved = Array.isArray(notice.resolved) ? notice.resolved : []
+  if (resolved.length > 0) {
+    const pairs = resolved.map((p) => `이탈 #${p.deviation} → 다시 고정 #${p.refreeze}`).join(' · ')
+    out.push('', `다시 고정으로 풀린 계약 이탈 ${resolved.length}건  (증거 파일 ${pairs})`)
+    if (notice.judge) out.push('  판정 단계다 — 이 줄을 판정 역할에게 넘긴다. 안내는 증거 파일의 순서만 봤다 — 풀렸는지는 판정 역할이 원본을 보고 가린다')
   }
-  if (notice.judge) out.push('  판정 단계다 — 이 묶음을 판정 역할에게 그대로 넘긴다')
   return out
 }
 
@@ -324,6 +352,14 @@ export function declaredKindsByStep(workflow, capabilities, profiles) {
     out[id] = kindsOf(insertedStep(workflow, id, profiles)?.evidence)
   }
   return out
+}
+
+/** 흐름에서 `contract-diff`를 남긴다고 선언한 단계의 id. @returns {string[]} */
+export function refreezeStepsOf(workflow, capabilities, profiles) {
+  if (!Array.isArray(workflow?.steps)) return []
+  return Object.entries(declaredKindsByStep(workflow, capabilities, profiles))
+    .filter(([, kinds]) => kinds.includes('contract-diff'))
+    .map(([id]) => id)
 }
 
 /**
@@ -630,7 +666,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   const steps = workflow?.steps ?? []
   const index = steps.findIndex((s) => s?.id === stepId)
   // 워크플로 파일에 없으면 팩이 끼운 단계일 수 있다.
-  if (index === -1) return insertedStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence, evidenceVocabulary })
+  if (index === -1) return insertedStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence, evidenceVocabulary, evidencePositions })
 
   const step = steps[index]
   const capability = capabilities?.get(step.capability)
@@ -655,6 +691,8 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     stepId: step.id,
     capability: step.capability,
     evidence,
+    refreezeSteps: refreezeStepsOf(workflow, capabilities, profiles),
+    positions: evidencePositions,
   })
   const recordStep =
     approval !== null || approvalNotice || deviationNotice ? (applicabilityJudgeStep(steps, capabilities) ?? step.id) : null
@@ -742,7 +780,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
  * 팩이 끼운 단계의 브리핑. 그런 단계가 없으면 null.
  * `before` · `parallel-with`는 앵커의 선행 단계 · 게이트 · 전이 조건을 그대로 받고, `after`는 앵커 단계가 끝난 뒤에 돈다.
  */
-function insertedStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence, evidenceVocabulary }) {
+function insertedStepBriefing({ workflow, stepId, capabilities, profiles, gates, evidence, evidenceVocabulary, evidencePositions }) {
   const inserted = insertedStep(workflow, stepId, profiles)
   if (!inserted) return null
   const anchor = inserted.anchor
@@ -754,6 +792,8 @@ function insertedStepBriefing({ workflow, stepId, capabilities, profiles, gates,
     stepId: inserted.id,
     capability: inserted.capability ?? null,
     evidence,
+    refreezeSteps: refreezeStepsOf(workflow, capabilities, profiles),
+    positions: evidencePositions,
   })
   const matches = evidence ? matchExpectations(evidence, expects) : null
   const anyOfMatches = evidence ? expectAnyOf.map((g) => matchExpectations(evidence, g?.conditions)) : null

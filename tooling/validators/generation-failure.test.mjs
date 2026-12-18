@@ -2737,3 +2737,171 @@ test('I103: 증거를 대조하지 않은 안내는 return-review.md가 실행 �
     rmSync(missing, { recursive: true, force: true })
   }
 })
+
+const SD_B2 = (pairs) => `다시 고정으로 풀린 계약 이탈 ${pairs.length}건  (증거 파일 ${pairs.map(([d, r]) => `이탈 #${d} → 다시 고정 #${r}`).join(' · ')})`
+const SD_B3 = '  판정 단계다 — 이 줄을 판정 역할에게 넘긴다. 안내는 증거 파일의 순서만 봤다 — 풀렸는지는 판정 역할이 원본을 보고 가린다'
+const SD_REFREEZE = { kind: 'contract-diff', status: 'recorded', step: 'specification' }
+const SD_AGAIN = { ...DEVIATION, summary: '다시 이탈', artifact: '.harness/runs/r1/d2.md' }
+const SD_AGAIN_LINE = '  logic — 다시 이탈  (원본 .harness/runs/r1/d2.md)'
+const SD_UNRESOLVED_TITLE = '계약 이탈 기록  ('
+const SD_NEEDS_APPROVAL = '계약 이탈은 approval-record = granted가 있어야 진행한다'
+const SD_ROWS = [
+  ['completeness-check', 'passed', 'requirements'],
+  ['inference-confirmation', 'none', 'requirements'],
+  ['changed-files', 'recorded', 'specification'],
+  ['contract-diff', 'recorded', 'specification'],
+  ['documentation-impact', 'required', 'specification'],
+  ['test.ui.applicability', 'not-applicable', 'specification'],
+  ['test.integration.applicability', 'applicable', 'specification'],
+  ['test.e2e.applicability', 'not-applicable', 'specification'],
+  ['changed-files', 'recorded', 'logic-scaffold'],
+  ['changed-files', 'recorded', 'unit-design'],
+  ['test.unit.result', 'failed', 'unit-red'],
+  ['test.unit.red-proof', 'confirmed', 'unit-red'],
+  ['changed-files', 'recorded', 'logic'],
+  ['contract-deviation', 'recorded', 'logic'],
+  ['changed-files', 'recorded', 'specification'],
+  ['contract-diff', 'recorded', 'specification'],
+  ['documentation-impact', 'required', 'specification'],
+  ['test.ui.applicability', 'not-applicable', 'specification'],
+  ['test.integration.applicability', 'applicable', 'specification'],
+  ['test.e2e.applicability', 'not-applicable', 'specification'],
+  ['changed-files', 'recorded', 'logic-scaffold'],
+  ['changed-files', 'recorded', 'unit-design'],
+  ['test.unit.result', 'passed', 'unit-red'],
+  ['changed-files', 'recorded', 'logic-scaffold'],
+  ['changed-files', 'recorded', 'unit-design'],
+  ['test.unit.result', 'failed', 'unit-red'],
+  ['test.unit.red-proof', 'confirmed', 'unit-red'],
+  ['changed-files', 'recorded', 'logic'],
+  ['test.unit.result', 'passed', 'unit-green'],
+  ['changed-files', 'recorded', 'integration-design'],
+  ['test.integration.result', 'passed', 'integration-red'],
+  ['test.integration.red-proof', 'moot', 'integration-red'],
+  ['changed-files', 'recorded', 'documentation'],
+  ['test.final.result', 'passed', 'final-verification'],
+  ['review-findings', 'recorded', 'review'],
+  ['review-verdict', 'passed', 'review'],
+]
+const SD_REPRO = SD_ROWS.map(([kind, status, step], i) => (i === 13 ? { ...DEVIATION, kind, status, step } : { kind, status, step }))
+
+test('I104: 재현 실행 모양의 증거는 이탈 묶음 대신 풀린 줄을 순번으로 내고 종료 코드와 증거 파일은 그대로다', () => {
+  const dir = evidenceRepo({ records: SD_REPRO })
+  try {
+    const before = readFileSync(evidenceFileOf(dir))
+    for (const stepId of ['unit-green', 'review']) {
+      for (const extra of [[], ['--strict']]) {
+        const r = stepAt(dir, root, 'change', stepId, ...extra)
+        assert.equal(r.status, 0, r.stderr)
+        const lines = r.stdout.split('\n')
+        const label = `${stepId} ${extra.join(' ')}`
+        assert.equal(lines.some((l) => l.startsWith(SD_UNRESOLVED_TITLE)), false, label)
+        assert.equal(r.stdout.includes(SD_NEEDS_APPROVAL), false, label)
+        assert.equal(lines.filter((l) => l === SD_B2([[14, 16]])).length, 1, label)
+        const at = lines.indexOf(SD_B2([[14, 16]]))
+        const judge = stepId === 'review'
+        assert.equal(lines[at + 1] === SD_B3, judge, label)
+        assert.equal(lines.includes(SD_B3), judge, label)
+        const how = lines.filter((l) => l.startsWith(`${DEVIATION_HOW_PREFIX}change specification approval-record granted`))
+        if (judge) {
+          assert.equal(how.length, 1, r.stdout)
+          const approvalAt = lines.findIndex((l) => l.startsWith(APPROVAL_TITLE) && l.includes('e2e 계층'))
+          assert.notEqual(approvalAt, -1, r.stdout)
+          assert.ok(lines.indexOf(how[0]) > approvalAt, r.stdout)
+        } else {
+          assert.deepEqual(how, [], label)
+        }
+      }
+    }
+    assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I105: 이탈 뒤에 다시 고정이 있고 그 뒤에 새 이탈이 있으면 묶음에는 새 이탈만 있고 풀린 줄이 따로 나온다', () => {
+  const dir = evidenceRepo({ records: [DEVIATION, SD_REFREEZE, SD_AGAIN] })
+  try {
+    const r = stepAt(dir, root, 'change', 'review')
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(blockFrom(r.stdout, '계약 이탈 기록  (1건)', 9), [
+      '계약 이탈 기록  (1건)',
+      SD_AGAIN_LINE,
+      DEVIATION_RULE,
+      DEVIATION_MISSING,
+      DEVIATION_HOW(dir),
+      DEVIATION_JUDGE,
+      '',
+      SD_B2([[1, 2]]),
+      SD_B3,
+    ])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I106: 승인 ✓는 안 풀린 이탈의 묶음에만 붙고 다시 고정으로 푼 줄은 따로 보인다', () => {
+  const mixed = evidenceRepo({ records: [DEVIATION, SD_REFREEZE, SD_AGAIN, GRANTED] })
+  const approvedOnly = evidenceRepo({ records: [DEVIATION, GRANTED] })
+  const refrozenApproved = evidenceRepo({ records: [DEVIATION, SD_REFREEZE, GRANTED] })
+  try {
+    const a = stepAt(mixed, root, 'change', 'unit-green')
+    assert.equal(a.status, 0, a.stderr)
+    assert.deepEqual(blockFrom(a.stdout, '계약 이탈 기록  (1건)', 4), ['계약 이탈 기록  (1건)', SD_AGAIN_LINE, DEVIATION_RULE, GRANTED_LINE])
+    assert.doesNotMatch(a.stdout, /사람의 승인 기록이 없다/)
+    assert.equal(a.stdout.split('\n').filter((l) => l === SD_B2([[1, 2]])).length, 1, a.stdout)
+
+    const b = stepAt(approvedOnly, root, 'change', 'unit-green')
+    assert.equal(b.status, 0, b.stderr)
+    assert.deepEqual(blockFrom(b.stdout, '계약 이탈 기록  (1건)', 4), ['계약 이탈 기록  (1건)', DEVIATION_RECORD_LINE, DEVIATION_RULE, GRANTED_LINE])
+    assert.doesNotMatch(b.stdout, /다시 고정으로 풀린/)
+
+    const c = stepAt(refrozenApproved, root, 'change', 'unit-green')
+    assert.equal(c.status, 0, c.stderr)
+    assert.equal(c.stdout.split('\n').some((l) => l.startsWith(SD_UNRESOLVED_TITLE)), false, c.stdout)
+    assert.equal(c.stdout.split('\n').includes(GRANTED_LINE), false, c.stdout)
+    assert.equal(c.stdout.split('\n').filter((l) => l === SD_B2([[1, 2]])).length, 1, c.stdout)
+  } finally {
+    rmSync(mixed, { recursive: true, force: true })
+    rmSync(approvedOnly, { recursive: true, force: true })
+    rmSync(refrozenApproved, { recursive: true, force: true })
+  }
+})
+
+test('I107: 이탈이 없거나 증거가 없거나 이탈이 적힌 단계보다 앞인 안내에는 이탈 글자도 풀린 줄도 없다', () => {
+  const cases = [
+    { stepId: 'review', records: [SD_REFREEZE] },
+    { stepId: 'review', records: null },
+    { stepId: 'requirements', records: [DEVIATION, SD_REFREEZE] },
+  ]
+  for (const { stepId, records } of cases) {
+    const dir = evidenceRepo({ records })
+    try {
+      const r = stepAt(dir, root, 'change', stepId)
+      assert.equal(r.status, 0, r.stderr)
+      assert.ok(r.stdout.length > 0, stepId)
+      assert.doesNotMatch(r.stdout, /계약 이탈|다시 고정으로 풀린/, stepId)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+})
+
+test('I108: 풀린 줄의 순번은 모양이 틀린 항목도 센 증거 파일 목록의 자리다', () => {
+  const dir = evidenceRepo({ records: [DEVIATION, SD_REFREEZE, SD_AGAIN] })
+  try {
+    writeFileSync(evidenceFileOf(dir), `- kind: x\n${evidenceText([DEVIATION, SD_REFREEZE, SD_AGAIN])}`)
+    const r = stepAt(dir, root, 'change', 'review')
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.stdout.split('\n').filter((l) => l === SD_B2([[2, 3]])).length, 1, r.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('I109: bugfix 흐름에서도 이탈 뒤의 다시 고정은 풀린 줄과 넘김 줄을 내고 묶음은 없다', () => {
+  const dir = evidenceRepo({
+    records: [{ ...DEVIATION, step: 'logic-fix', workflow: 'bugfix' }, { ...SD_REFREEZE, workflow: 'bugfix' }],
+  })
+  try {
+    const r = stepAt(dir, root, 'bugfix', 'review')
+    assert.equal(r.status, 0, r.stderr)
+    const lines = r.stdout.split('\n')
+    const at = lines.indexOf(SD_B2([[1, 2]]))
+    assert.notEqual(at, -1, r.stdout)
+    assert.equal(lines[at + 1], SD_B3)
+    assert.equal(lines.some((l) => l.startsWith(SD_UNRESOLVED_TITLE)), false, r.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
