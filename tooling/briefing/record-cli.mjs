@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `npm run record -- <workflow> <step> <kind> <status>` — 증거 레코드 한 건을 적는다.
+// `npm run record -- <workflow> <step> <kind> <status> [--and <kind> <status> ...]` — 증거 레코드를 적는다.
 
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { dirname, relative, resolve, sep } from 'node:path'
@@ -22,7 +22,11 @@ import {
   checkArtifactValues,
   undeclaredKind,
   insertedStepNotice,
-  appendRecord,
+  appendRecords,
+  parseRecordArgs,
+  batchWrittenLines,
+  batchDryRunLines,
+  batchRefusalLines,
   renderRecord,
   describeRefusal,
   declaredOnRefusal,
@@ -41,44 +45,30 @@ import {
 } from './load.mjs'
 
 const USAGE =
-  '사용법: npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]...\n' +
-  '        [--produced-by <capability[#variant]>] [--profile <경로>] [--run <runId>] [--dry-run]'
+  '사용법: npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]... [--produced-by <capability[#variant]>]\n' +
+  '        [--and <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]... [--produced-by <capability[#variant]>]]...\n' +
+  '        [--profile <경로>] [--run <runId>] [--dry-run]'
 
 const NOTICE_KINDS = ['test.integration.applicability', 'test.e2e.applicability']
 
 const args = process.argv.slice(2)
 const { paths: profilePaths, used } = profileArgs(args)
 
-const VALUE_FLAGS = ['--summary', '--artifact', '--produced-by', '--run']
-const flags = {}
-const artifactValues = []
-for (let i = 0; i < args.length; i += 1) {
-  if (used.has(i) || !VALUE_FLAGS.includes(args[i])) continue
-  const value = args[i + 1]
-  if (value === undefined || value.startsWith('--')) {
-    console.error(`${args[i]} 뒤에 값이 없다.`)
-    process.exit(2)
-  }
-  if (args[i] === '--artifact') artifactValues.push(value)
-  else flags[args[i]] = value
-  used.add(i).add(i + 1)
-  i += 1
-}
-const dryRun = args.includes('--dry-run')
-args.forEach((arg, i) => arg === '--dry-run' && used.add(i))
-
-const rest = args.filter((_, i) => !used.has(i))
-const unknownFlag = rest.find((arg) => arg.startsWith('--'))
-if (unknownFlag) {
-  console.error(`모르는 옵션: ${unknownFlag}\n${USAGE}`)
+const parsed = parseRecordArgs(args, used)
+if (parsed.error === 'missing-value') {
+  console.error(`${parsed.flag} 뒤에 값이 없다.`)
   process.exit(2)
 }
-const [workflowId, stepId, kind, status] = rest
-if (!workflowId || !stepId || !kind || !status || rest.length > 4) {
+if (parsed.error === 'unknown-flag') {
+  console.error(`모르는 옵션: ${parsed.flag}\n${USAGE}`)
+  process.exit(2)
+}
+if (parsed.error) {
   console.error(USAGE)
   console.error(`워크플로: ${workflowIds().join(' · ')}`)
   process.exit(2)
 }
+const { workflowId, stepId, entries, dryRun } = parsed
 
 const path = workflowPath(workflowId)
 if (!path) {
@@ -105,46 +95,58 @@ const inserted = step ? null : insertedStep(workflow, stepId, profiles)
 const declared = step ? (variant?.evidence ?? capability?.evidence ?? []) : (inserted?.evidence ?? [])
 // 끼워 넣은 단계의 네임스페이스 토큰도 알림에서는 선언으로 센다.
 const expected = [...declared, ...(inserted?.produces ?? []).map((kind) => ({ kind }))]
-// 흐름 밖에서 오는 증거에는 역할 이름을 찍지 않는다 (ADR-0050). 끼운 단계는 그 단계를 도는 실행자가 만든 것이다.
-const external = externalConditions(step, declared.map((e) => e?.kind)).some((e) => e.evidence === kind)
-const producer = external
-  ? undefined
-  : step?.capability
-  ? `${step.capability}${step.variant ? `#${step.variant}` : ''}`
-  : (inserted?.runner ?? undefined)
+const declaredKinds = declared.map((e) => e?.kind)
 
 const base = evidenceRoot(profilePaths)
 // 어느 트리의 것인지 적어야 하는 증거는 도구가 직접 구해 적는다 (ADR-0064).
-const treeResult = TREE_KINDS.includes(kind) ? workingTreeSha(base) : null
+const treeResult = entries.some((e) => TREE_KINDS.includes(e.kind)) ? workingTreeSha(base) : null
 
-const record = buildRecord({
-  kind,
-  status,
-  step: stepId,
-  workflow: workflowId,
-  summary: flags['--summary'],
-  tree: treeResult?.tree,
-  artifact: artifactValues.length > 1 ? artifactValues : artifactValues[0],
-  producedBy: flags['--produced-by'] ?? producer,
+const items = entries.map((entry) => {
+  // 흐름 밖에서 오는 증거에는 역할 이름을 찍지 않는다 (ADR-0050). 끼운 단계는 그 단계를 도는 실행자가 만든 것이다.
+  const external = externalConditions(step, declaredKinds).some((e) => e.evidence === entry.kind)
+  const producer = external
+    ? undefined
+    : step?.capability
+    ? `${step.capability}${step.variant ? `#${step.variant}` : ''}`
+    : (inserted?.runner ?? undefined)
+  const record = buildRecord({
+    kind: entry.kind,
+    status: entry.status,
+    step: stepId,
+    workflow: workflowId,
+    summary: entry.summary,
+    tree: TREE_KINDS.includes(entry.kind) ? treeResult?.tree : undefined,
+    artifact: entry.artifacts.length > 1 ? entry.artifacts : entry.artifacts[0],
+    producedBy: entry.producedBy ?? producer,
+  })
+  return { entry, record, external }
 })
+const records = items.map((item) => item.record)
 
 const evidenceVocabulary = loadEvidenceVocabulary()
-const problems = [
-  ...checkArtifactValues(artifactValues),
-  ...checkRecord(record, {
-    evidenceVocabulary,
-    stepIds: known,
-    declared,
-  }),
-]
-if (problems.length > 0) {
-  console.error('적지 않았다.')
-  for (const problem of problems) console.error(`  ${describeRefusal(problem)}`)
+const checked = items.map(({ entry, record }, i) => ({
+  index: i + 1,
+  kind: entry.kind,
+  status: entry.status,
+  problems: [
+    ...checkArtifactValues(entry.artifacts),
+    ...checkRecord(record, { evidenceVocabulary, stepIds: known, declared }),
+  ],
+}))
+const refused = checked.filter((c) => c.problems.length > 0)
+if (refused.length > 0) {
+  const problems = refused.flatMap((c) => c.problems)
+  if (items.length === 1) {
+    console.error('적지 않았다.')
+    for (const problem of problems) console.error(`  ${describeRefusal(problem)}`)
+  } else {
+    for (const line of batchRefusalLines({ total: items.length, refused })) console.error(line)
+  }
   for (const line of declaredOnRefusal({ problems, stepId, declared, evidenceVocabulary })) console.error(line)
   process.exit(1)
 }
 
-const run = resolveRun(flags['--run'], base)
+const run = resolveRun(parsed.run, base)
 if (run.ambiguous) {
   console.error('흐름이 여럿이다. --run으로 고른다:')
   console.error(run.ambiguous.map((r) => `  ${r}`).join('\n'))
@@ -173,7 +175,7 @@ const orRefuse = (what, action) => {
   }
 }
 const current = existsSync(file) ? orRefuse('읽지', () => readFileSync(file, 'utf8')) : null
-const result = appendRecord(current, record, parseYaml)
+const result = appendRecords(current, records, parseYaml)
 if (result.error) {
   console.error(`적지 않았다 — ${shown}`)
   console.error(`  ${describeRefusal(result)}`)
@@ -181,15 +183,21 @@ if (result.error) {
 }
 
 if (dryRun) {
-  console.log(`적지 않았다 (--dry-run). ${shown}에 이렇게 덧붙는다:\n`)
-  console.log(renderRecord(record).trimEnd())
+  const lines =
+    records.length === 1
+      ? [`적지 않았다 (--dry-run). ${shown}에 이렇게 덧붙는다:\n`, renderRecord(records[0]).trimEnd()]
+      : batchDryRunLines({ shown, records })
+  for (const line of lines) console.log(line)
 } else {
   orRefuse('쓰지', () => {
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, result.text)
   })
-  console.log(`적었다 — ${shown}  (${result.count}번째)`)
-  console.log(renderRecord(record).trimEnd())
+  const lines =
+    records.length === 1
+      ? [`적었다 — ${shown}  (${result.count}번째)`, renderRecord(records[0]).trimEnd()]
+      : batchWrittenLines({ shown, records, count: result.count })
+  for (const line of lines) console.log(line)
 }
 
 if (treeResult?.error) {
@@ -197,14 +205,16 @@ if (treeResult?.error) {
   console.log('  어느 트리의 결과인지 대조할 수 없다. 판정 전에 사람이 확인한다 (ADR-0043).')
 }
 
-const stray = external ? null : undeclaredKind(record, expected)
-if (external) {
-  console.log(`\n알림: ${kind} 는 흐름 밖에서 오는 증거다 — ${stepId} 단계의 전이 조건이 본다.`)
-  if (!flags['--produced-by']) console.log('  누가 남겼는지 적지 않았다. --produced-by로 적는다 (예: user · rollout#verify).')
-}
-if (stray) {
-  console.log(`\n알림: ${stray.kind} 는 ${stepId} 단계가 남긴다고 선언한 증거가 아니다.`)
-  console.log(`  선언된 것: ${stray.declared.join(' · ')}`)
+for (const { entry, record, external } of items) {
+  const stray = external ? null : undeclaredKind(record, expected)
+  if (external) {
+    console.log(`\n알림: ${entry.kind} 는 흐름 밖에서 오는 증거다 — ${stepId} 단계의 전이 조건이 본다.`)
+    if (!entry.producedBy) console.log('  누가 남겼는지 적지 않았다. --produced-by로 적는다 (예: user · rollout#verify).')
+  }
+  if (stray) {
+    console.log(`\n알림: ${stray.kind} 는 ${stepId} 단계가 남긴다고 선언한 증거가 아니다.`)
+    console.log(`  선언된 것: ${stray.declared.join(' · ')}`)
+  }
 }
 const notice = insertedStepNotice(stepId, inserted)
 if (notice !== null) {
@@ -212,8 +222,10 @@ if (notice !== null) {
 }
 
 const judgeStep = applicabilityJudgeStep(workflow?.steps, capabilities)
-// 판정을 남기는 단계가 따로 있는 흐름에서 다른 단계가 적은 판정은 전이 조건이 보지 않는다.
-if (NOTICE_KINDS.includes(kind) && status === 'not-applicable' && (judgeStep == null || judgeStep === stepId)) {
+for (const { entry } of items) {
+  const { kind, status } = entry
+  // 판정을 남기는 단계가 따로 있는 흐름에서 다른 단계가 적은 판정은 전이 조건이 보지 않는다.
+  if (!(NOTICE_KINDS.includes(kind) && status === 'not-applicable' && (judgeStep == null || judgeStep === stepId))) continue
   const evidence = readEvidenceRecords(parseYaml(result.text)).records
   const approval = approvalNoticeOf({ declaredKinds: [kind], evidence })?.approval ?? 'missing'
   const judge = judgeStep ?? stepId

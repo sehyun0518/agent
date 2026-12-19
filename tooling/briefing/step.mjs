@@ -914,6 +914,149 @@ export function stepPosition(workflow, stepId, profiles) {
 }
 
 /**
+ * 진행 순서에서 이 단계 뒤의 단계 id. 진행 순서에 없는 단계면 빈 배열.
+ * @returns {string[]}
+ */
+export function stepsAfter(workflow, stepId, profiles) {
+  const order = progressOrder(workflow, profiles)
+  const at = order.indexOf(stepId)
+  return at === -1 ? [] : order.slice(at + 1)
+}
+
+/**
+ * 넘어가는 단계를 묶을 때 이 안내의 자리.
+ * @param {object|null|undefined} b buildStepBriefing이 낸 안내(CLI가 exemption을 채운 뒤)
+ * @returns {{role: 'work'} | {role: 'pass'} | {role: 'stop', reasons: Array<'blocked'|'approval'|'deviation'|'stale'>}}
+ */
+export function bundleRoleOf(b) {
+  if (!b || typeof b !== 'object' || !b.passThrough) return { role: 'work' }
+  const exempt = b.passThrough.layer === 'e2e' && findExemption(b.exemption)?.exempt === true
+  const deviation = b.deviationNotice
+  const reasons = [
+    Array.isArray(b.blocked) && b.blocked.length > 0 && 'blocked',
+    b.approval === 'missing' && !exempt && 'approval',
+    Array.isArray(deviation?.records) && deviation.records.length > 0 && deviation.approval !== 'granted' && 'deviation',
+    b.staleNotice && 'stale',
+  ].filter(Boolean)
+  return reasons.length > 0 ? { role: 'stop', reasons } : { role: 'pass' }
+}
+
+/**
+ * 묶인 단계 아래에 그대로 낼 알림 줄. 그 단계를 따로 부른 안내가 내는 같은 줄이고, 빈 줄은 뺀다.
+ * @returns {string[]}
+ */
+export function passThroughNoticeLines(b) {
+  if (!b || typeof b !== 'object') return []
+  return [...noticeLinesOf(b), ...passThroughApprovalLines(b)].flatMap((line) => line.split('\n')).filter((line) => line !== '')
+}
+
+/**
+ * @param {object} start 부른 단계의 안내
+ * @param {object[]} following 진행 순서로 그 뒤 단계들의 안내. 첫 'pass'가 아닌 것 뒤는 보지 않는다
+ * @returns {null | {steps: Array<{step: string, reason: 'not-applicable'|'moot', layer: string, notices: string[]}>, next: null | {step: string, stop: null | Array<'blocked'|'approval'|'deviation'|'stale'>}}}
+ */
+export function passThroughBundleOf(start, following) {
+  if (bundleRoleOf(start).role !== 'pass') return null
+  const steps = []
+  for (const f of Array.isArray(following) ? following : []) {
+    const role = bundleRoleOf(f)
+    if (role.role === 'pass') {
+      steps.push({ step: f.step, reason: f.passThrough.reason, layer: f.passThrough.layer, notices: passThroughNoticeLines(f) })
+      continue
+    }
+    return { steps, next: { step: f?.step, stop: role.role === 'stop' ? role.reasons : null } }
+  }
+  return { steps, next: null }
+}
+
+const PASS_REASON_TEXT = {
+  'not-applicable': (layer) => `${layer} 계층 해당 없음 (ADR-0038)`,
+  moot: (layer) => `${layer} 계층의 테스트가 처음부터 통과했다 (ADR-0056)`,
+}
+
+const STOP_REASON_TEXT = {
+  blocked: '판정이 이 흐름의 뒤 단계와 어긋난다 (ADR-0067)',
+  approval: '사람의 승인 기록이 없다 (ADR-0066)',
+  deviation: '승인되지 않은 계약 이탈 기록이 있다 (ADR-0078)',
+  stale: '앞 단계를 다시 한 뒤로 이 단계의 근거가 낡았을 수 있다 (ADR-0080)',
+}
+
+/**
+ * 묶음의 줄. 묶음이 없으면 빈 배열.
+ * @param {ReturnType<typeof passThroughBundleOf>|undefined} bundle
+ * @param {string} workflowId
+ * @param {string} [selectors] recordSelectors가 낸 꼬리
+ * @returns {string[]}
+ */
+export function renderPassThroughBundle(bundle, workflowId, selectors = '') {
+  if (!bundle || typeof bundle !== 'object') return []
+  const out = ['']
+  const steps = Array.isArray(bundle.steps) ? bundle.steps : []
+  if (steps.length > 0) {
+    out.push(`이어서 넘어가는 단계  (${steps.length}개)`)
+    for (const s of steps) {
+      out.push(`  ${s.step} — ${PASS_REASON_TEXT[s.reason]?.(s.layer) ?? s.reason}`)
+      for (const line of s.notices ?? []) out.push(`    ${line}`)
+    }
+  }
+  const next = bundle.next
+  if (!next) {
+    out.push('다음 단계  없다 — 진행 순서가 여기서 끝난다. Git 단계는 따로 부른다')
+    return out
+  }
+  out.push(
+    next.stop
+      ? `다음 단계  ${next.step} — 넘어가는 단계이지만 여기서 멈춘다: ${next.stop.map((r) => STOP_REASON_TEXT[r] ?? r).join(' · ')}`
+      : `다음 단계  ${next.step} — 할 일이 있다`,
+    `  npm run step -- ${workflowId} ${next.step}${selectors}`,
+  )
+  return out
+}
+
+/** 「넘어간다」 구간 앞에 나오는 알림 줄. 면제가 성립하면 승인 묶음에서 e2e를 뺀다. */
+function noticeLinesOf(b) {
+  const out = []
+  out.push(...renderCrossCheck(findCrossCheck(b.crossCheck)))
+  const exemption = findExemption(b.exemption)
+  let approvalNotice = b.approvalNotice
+  if (exemption?.exempt === true && approvalNotice) {
+    const layers = (approvalNotice.layers ?? []).filter((layer) => layer !== 'e2e')
+    approvalNotice = layers.length > 0 ? { ...approvalNotice, layers } : null
+  }
+  const approvalLines = renderApprovalNotice(approvalNotice, b.workflow, recordSelectors(b))
+  if (exemption?.exempt === false && approvalLines.length > 0) approvalLines.push(`  ${refusalLine(exemption)}`)
+  out.push(...approvalLines)
+  out.push(...renderExemptionNotice(exemption, b.capability === 'review'))
+  out.push(...renderDeviationNotice(b.deviationNotice, b.workflow, recordSelectors(b)))
+  out.push(...renderStaleNotice(b.staleNotice))
+  return out
+}
+
+/** 「넘어간다」 구간의 고정 두 줄 뒤에 나오는 면제 · 승인 줄. */
+function passThroughApprovalLines(b) {
+  if (!b.passThrough) return []
+  const out = []
+  const exemption = findExemption(b.exemption)
+  const recordStep = typeof b.approvalRecordStep === 'string' && b.approvalRecordStep !== '' ? b.approvalRecordStep : b.step
+  const e2ePass = b.passThrough.layer === 'e2e'
+  if (e2ePass && exemption?.exempt === true) {
+    out.push(bullet([exemptLine(exemption)]))
+  } else {
+    if (b.approval === 'granted') out.push(bullet(['✓ 사람의 승인 기록이 있다 (approval-record = granted)']))
+    if (b.approval === 'missing') {
+      out.push(
+        bullet([
+          '⚠ 사람의 승인 기록이 없다 — 이 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다',
+          `  적는 법  npm run record -- ${b.workflow} ${recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${recordSelectors(b)}`,
+        ]),
+      )
+    }
+    if (e2ePass && exemption?.exempt === false) out.push(bullet([refusalLine(exemption)]))
+  }
+  return out
+}
+
+/**
  * 끼워 넣은 단계 하나의 선언.
  * @returns {{id: string, evidence: object[], produces: string[], runner?: string, profile: string, mode?: string, anchor: object, completion: object|null, note?: string}|null}
  */
@@ -1090,44 +1233,18 @@ export function renderStepBriefing(b) {
     if (!judgedHere) out.push(bullet(['아래는 참고다. 이 단계를 수행하지 않고 증거도 남기지 않는다.']))
   }
 
-  out.push(...renderCrossCheck(findCrossCheck(b.crossCheck)))
-  const exemption = findExemption(b.exemption)
-  let approvalNotice = b.approvalNotice
-  if (exemption?.exempt === true && approvalNotice) {
-    const layers = (approvalNotice.layers ?? []).filter((layer) => layer !== 'e2e')
-    approvalNotice = layers.length > 0 ? { ...approvalNotice, layers } : null
-  }
-  const approvalLines = renderApprovalNotice(approvalNotice, b.workflow, recordSelectors(b))
-  if (exemption?.exempt === false && approvalLines.length > 0) approvalLines.push(`  ${refusalLine(exemption)}`)
-  out.push(...approvalLines)
-  out.push(...renderExemptionNotice(exemption, b.capability === 'review'))
-  out.push(...renderDeviationNotice(b.deviationNotice, b.workflow, recordSelectors(b)))
-  out.push(...renderStaleNotice(b.staleNotice))
+  out.push(...noticeLinesOf(b))
 
   if (b.passThrough) {
     const why =
       b.passThrough.reason === 'not-applicable'
         ? `${b.passThrough.layer} 계층이 이 변경에 해당 없다고 판정됐다 (ADR-0038)`
         : `${b.passThrough.layer} 계층의 테스트가 처음부터 통과했다 — 고칠 것이 없다 (ADR-0056)`
-    const recordStep = typeof b.approvalRecordStep === 'string' && b.approvalRecordStep !== '' ? b.approvalRecordStep : b.step
     out.push('', '넘어간다 — 이 단계는 하지 않는다')
     out.push(bullet([why, '역할을 부르지 않고 증거도 남기지 않는다. 다음 단계로 간다.']))
-    const e2ePass = b.passThrough.layer === 'e2e'
-    if (e2ePass && exemption?.exempt === true) {
-      out.push(bullet([exemptLine(exemption)]))
-    } else {
-      if (b.approval === 'granted') out.push(bullet(['✓ 사람의 승인 기록이 있다 (approval-record = granted)']))
-      if (b.approval === 'missing') {
-        out.push(
-          bullet([
-            '⚠ 사람의 승인 기록이 없다 — 이 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다',
-            `  적는 법  npm run record -- ${b.workflow} ${recordStep} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${recordSelectors(b)}`,
-          ]),
-        )
-      }
-      if (e2ePass && exemption?.exempt === false) out.push(bullet([refusalLine(exemption)]))
-    }
+    out.push(...passThroughApprovalLines(b))
   }
+  out.push(...renderPassThroughBundle(b.passThroughBundle, b.workflow, recordSelectors(b)))
 
   if (b.specification?.problem) {
     out.push('', b.specification.writes ? '계약을 둘 곳' : '계약이 있는 곳')
@@ -1337,6 +1454,14 @@ export function renderStepBriefing(b) {
     const artifact = kinds.length > 0 && kinds.every((e) => e.artifactRequired) ? flags : `[${flags}]`
     const fixed = fixedKindStatus(b.evidence)
     const kindStatus = fixed ? `${fixed.kind} ${fixed.status}` : '<kind> <status>'
+    if (new Set(kinds.map((e) => e.kind).filter((k) => typeof k === 'string' && k !== '')).size > 1) {
+      const one = kinds.every((e) => e.artifactRequired) ? '--artifact <경로>' : '[--artifact <경로>]'
+      out.push(
+        bullet([
+          `여러 건    npm run record -- ${b.workflow} ${b.step} <kind> <status> --summary "<한 줄>" ${one} --and <kind> <status> --summary "<한 줄>" ${one}${recordSelectorsOrSlots(b)}`,
+        ]),
+      )
+    }
     out.push(bullet([`적는 법    npm run record -- ${b.workflow} ${b.step} ${kindStatus} --summary "<한 줄>" ${artifact}${recordSelectorsOrSlots(b)}`]))
     if (perLayer) {
       out.push(bullet([`${' '.repeat(9)}  --artifact는 돌린 명령마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`]))
