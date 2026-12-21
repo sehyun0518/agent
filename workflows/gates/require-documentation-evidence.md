@@ -64,4 +64,4 @@ integration·e2e가 같은 이유로 `requires`에서 빠져 있다.
 |---|---|
 | `documentation-impact`가 없다 | 계약 고정 단계 |
 | `required`인데 changeset이 없거나 부분적이다 | 문서화 단계 |
-| `not-applicable`인데 사유가 없거나 부실하다 | 문서화 단계 |
+| `not-applicable`인데 사유가 없거나 부실하다 | 문서화 단계 — 문서화 단계가 없는 흐름(`bugfix-light`)이면 계약 고정 단계 |

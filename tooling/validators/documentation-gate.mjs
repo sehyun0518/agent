@@ -6,7 +6,7 @@ const REVIEW = 'review'
 
 /** 판정 단계가 계약 고정 단계의 「문서 영향 해당 없음」을 전이 조건으로 보는가. */
 function seesNoDocumentImpact(judge, steps) {
-  const owners = new Set(steps.filter((step) => step.capability === IMPACT_OWNER).map((step) => step.id))
+  const owners = new Set((steps ?? []).filter((step) => step.capability === IMPACT_OWNER).map((step) => step.id))
   return (judge.expect ?? []).some(
     (condition) =>
       condition?.evidence === 'documentation-impact' &&

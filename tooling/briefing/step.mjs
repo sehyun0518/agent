@@ -345,7 +345,8 @@ export function declaredKindsByStep(workflow, capabilities, profiles) {
   for (const step of workflow.steps) {
     if (typeof step?.id !== 'string') continue
     const capability = capabilities?.get?.(step.capability)
-    out[step.id] = kindsOf(capability?.variants?.[step.variant]?.evidence ?? capability?.evidence)
+    const own = kindsOf(capability?.variants?.[step.variant]?.evidence ?? capability?.evidence)
+    out[step.id] = [...own, ...flowRequestedEvidence(workflow.steps, step.id, own).map((e) => e.kind)]
   }
   for (const id of knownStepIds(workflow, profiles)) {
     if (Object.hasOwn(out, id)) continue

@@ -12533,7 +12533,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     '**판정 단계의 전이 조건이 이 단계의 판정을 정한 값으로 요구하는 흐름이 있습니다** (ADR-0084). 부른 쪽이 알려 준 흐름의 워크플로 파일에서 판정 단계의 `expect`를 읽습니다. 그 값으로 판정할 수 없으면 판정을 굽히지 않습니다 — 사실대로 적고, 반환의 막힌 것 칸에 「자격 밖 — <어느 증거가 무엇이어야 하는데 무엇인지>」를 적습니다. 부른 쪽이 계층 단계가 있는 흐름으로 처음부터 다시 시작합니다. 증거는 이어받지 않습니다.',
     '**버그 수정을 unit 한 계층으로 끝내는 흐름이면 자격 넷에 답합니다.** 넷 다 참이어야 그 흐름으로 끝까지 갑니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 명령)를 테스트 계획의 자격 절에 적습니다.',
     '1. 버그가 unit 테스트 하나의 단언 실패로 재현되는가 — 재현 테스트가 부를 함수와 그 함수가 지금 내는 틀린 값을 적을 수 있는가.',
-    '2. 재현 테스트가 import하는 모듈이 전부 지금 저장소에 있는가(`git ls-files <경로>`로 확인). 새 모듈이 필요하면 거짓입니다 — 모듈 해석 실패는 red가 아니고, 그 흐름에는 껍데기를 만들 단계가 없습니다.',
+    '2. 재현 테스트가 import하는 저장소의 모듈이 전부 지금 저장소에 있는가(`git ls-files <경로>`로 확인 — 런타임 내장 모듈과 설치된 의존성은 이 확인에서 뺍니다). 새 모듈이 필요하면 거짓입니다 — 모듈 해석 실패는 red가 아니고, 그 흐름에는 껍데기를 만들 단계가 없습니다.',
     '3. 문서 영향이 해당 없음인가.',
     '4. ui · 통합 · E2E 계층이 모두 해당 없음인가.',
   ]
@@ -12574,6 +12574,13 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     assert.ok(section >= 0, '3.2절')
     assert.ok(section > doc.indexOf('## 3.1 최종 검증'), '3.1절 뒤')
     assert.ok(section < doc.indexOf('## 4. 해당 없음'), '4절 앞')
+  })
+
+  test('bl U14 declaredKindsByStep: 흐름이 그 단계에 요구하는 증거도 그 단계가 남기는 것으로 센다', async () => {
+    const { declaredKindsByStep } = await import('../briefing/step.mjs')
+    const kinds = declaredKindsByStep(blLight(), blCapabilities, [])
+    assert.ok(kinds['unit-green'].includes('test.unit.result'))
+    assert.ok(kinds['unit-green'].includes('test.final.result'))
   })
 
   test('bl U13 review.md: 최종 검증 단계가 없는 흐름의 되돌림 문장이 있다', () => {
