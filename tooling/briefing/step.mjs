@@ -452,6 +452,32 @@ export function externalConditions(step, declaredKinds) {
 }
 
 /**
+ * 뒤 단계의 전이 조건이 이 단계에서 찾는데 이 단계가 선언하지 않은 증거.
+ * @param {Array<object>|null|undefined} steps 워크플로의 steps
+ * @param {string} stepId
+ * @param {string[]|null|undefined} declaredKinds 이 단계의 capability(변형)가 선언한 kind
+ * @returns {Array<{kind: string, steps: string[]}>}
+ */
+export function flowRequestedEvidence(steps, stepId, declaredKinds) {
+  if (!Array.isArray(steps) || typeof stepId !== 'string' || stepId === '') return []
+  const own = new Set(Array.isArray(declaredKinds) ? declaredKinds : [])
+  const list = (value) => (Array.isArray(value) ? value : [])
+  const found = []
+  for (const later of steps) {
+    if (!later || typeof later !== 'object') continue
+    const conditions = [...list(later.expect), ...list(later.expectAnyOf).flatMap((g) => list(g?.conditions))]
+    for (const condition of conditions) {
+      const kind = condition?.evidence
+      if (condition?.from !== stepId || typeof kind !== 'string' || kind === '' || own.has(kind)) continue
+      let entry = found.find((f) => f.kind === kind)
+      if (!entry) found.push((entry = { kind, steps: [] }))
+      if (typeof later.id === 'string' && !entry.steps.includes(later.id)) entry.steps.push(later.id)
+    }
+  }
+  return found
+}
+
+/**
  * 계층 해당 여부 판정이 이 흐름의 뒤 단계와 어긋나는 곳. `expectAnyOf`는 보지 않는다 (ADR-0067).
  * @returns {Array<{step: string, evidence: string, wanted: string, actual: string, from?: string}>}
  */
@@ -461,7 +487,8 @@ export function blockedByJudgement(steps, evidence) {
   for (const step of steps ?? []) {
     if (!step) continue
     for (const condition of Array.isArray(step.expect) ? step.expect : []) {
-      if (typeof condition?.evidence !== 'string' || !/\.applicability$/.test(condition.evidence)) continue
+      if (typeof condition?.evidence !== 'string') continue
+      if (!/\.applicability$/.test(condition.evidence) && condition.evidence !== 'documentation-impact') continue
       let actual = null
       for (const record of records) {
         if (record?.kind !== condition.evidence) continue
@@ -495,6 +522,16 @@ function neededByOf(steps, stepId) {
     }
   }
   return found
+}
+
+/** 흐름이 이 단계에 요구한 kind를 같은 capability의 다른 변형이 선언했고 그 변형이 명령을 다시 돌리면 그 변형과 kind. */
+function standInFor(capability, requested) {
+  for (const { kind } of requested) {
+    for (const sibling of Object.values(capability?.variants ?? {})) {
+      if (sibling?.rerunsLayerCommands && (sibling.evidence ?? []).some((e) => e?.kind === kind)) return { kind, sibling }
+    }
+  }
+  return null
 }
 
 /** 계층의 명령을 전부 다시 돌리는 변형이면 그 목록 (ADR-0064). */
@@ -711,6 +748,14 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
         })
       : null
 
+  const requested = flowRequestedEvidence(steps, step.id, declaredKinds)
+  const ownRerun = rerunFor(capability, variant, profiles, evidence)
+  const standIn = ownRerun === null ? standInFor(capability, requested) : null
+  const declaredEvidence = (variant?.evidence ?? capability?.evidence ?? []).map((e) =>
+    e?.kind && evidenceVocabulary?.[e.kind]?.statuses ? { ...e, statuses: evidenceVocabulary[e.kind].statuses } : e,
+  )
+  const declaredCompletion = variant?.completion ?? capability?.completion ?? null
+
   return {
     workflow: workflow.id,
     step: step.id,
@@ -742,7 +787,8 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     ...(deviationNotice ? { deviationNotice: { ...deviationNotice, recordStep } } : {}),
     ...(staleNotice ? { staleNotice } : {}),
     ...(mootCandidates ? { mootCandidates } : {}),
-    rerun: rerunFor(capability, variant, profiles, evidence),
+    rerun: standIn ? rerunFor(capability, standIn.sibling, profiles, evidence) : ownRerun,
+    ...(standIn ? { rerunStandsIn: { kind: standIn.kind, title: standIn.sibling.title } } : {}),
     testLayer: testLayerFor(step.variant, profiles),
     specification: specificationFor(capability, variant, profiles),
     dependsOn: step.dependsOn ?? [],
@@ -764,12 +810,23 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     assumed: Array.isArray(workflow.assumes) ? workflow.assumes : [],
     requires: variant?.requires ?? capability?.requires ?? [],
     // 허용 status를 함께 낸다 (ADR-0052).
-    evidence: (variant?.evidence ?? capability?.evidence ?? []).map((e) =>
-      e?.kind && evidenceVocabulary?.[e.kind]?.statuses
-        ? { ...e, statuses: evidenceVocabulary[e.kind].statuses }
-        : e,
-    ),
-    completion: variant?.completion ?? capability?.completion ?? null,
+    evidence: [
+      ...declaredEvidence,
+      ...requested.map(({ kind }) => ({
+        kind,
+        required: true,
+        artifactRequired: true,
+        flowRequested: true,
+        ...(evidenceVocabulary?.[kind]?.statuses ? { statuses: evidenceVocabulary[kind].statuses } : {}),
+      })),
+    ],
+    completion:
+      requested.length > 0
+        ? {
+            ...declaredCompletion,
+            requiresEvidence: [...(declaredCompletion?.requiresEvidence ?? []), ...requested.map((r) => r.kind)],
+          }
+        : declaredCompletion,
     produces: step.produces ?? variant?.produces ?? [],
     skippable: !!step.skippable,
     insertions: insertionsFor(workflow.id, step, profiles),
@@ -1228,7 +1285,13 @@ export function renderStepBriefing(b) {
         ]),
       )
     }
-    out.push(bullet(['판정을 굽히지 않는다. 여기서 멈추고 그 계층의 단계가 있는 흐름으로 옮긴다 (ADR-0045 · ADR-0067).']))
+    out.push(
+      bullet([
+        b.blocked.some((block) => block.evidence === 'documentation-impact')
+          ? '판정을 굽히지 않는다. 여기서 멈추고 그 판정으로 끝까지 갈 수 있는 흐름으로 옮긴다 (ADR-0067 · ADR-0084).'
+          : '판정을 굽히지 않는다. 여기서 멈추고 그 계층의 단계가 있는 흐름으로 옮긴다 (ADR-0045 · ADR-0067).',
+      ]),
+    )
     // 판정을 낸 단계는 예외다 — 판정을 정정하려면 거기에 다시 적어야 한다.
     if (!judgedHere) out.push(bullet(['아래는 참고다. 이 단계를 수행하지 않고 증거도 남기지 않는다.']))
   }
@@ -1300,6 +1363,15 @@ export function renderStepBriefing(b) {
 
   if (b.rerun) {
     out.push('', '다시 돌릴 명령  (계층별)')
+    if (b.rerunStandsIn) {
+      const { kind, title } = b.rerunStandsIn
+      out.push(bullet([`이 흐름에는 ${title} 단계가 없다 — 이 단계가 ${kind}도 남긴다 (ADR-0084)`]))
+      out.push(
+        bullet([
+          `새로 쓴 테스트만 돌리지 않는다. 돌릴 명령이 green이면 아래를 전부 돌려 바꾼 코드와 관련된 테스트까지 넓힌다 — 결과를 ${kind}로 적는다`,
+        ]),
+      )
+    }
     for (const layer of b.rerun) {
       const name = layer.layer.padEnd(12)
       if (layer.notApplicable) {
@@ -1428,6 +1500,7 @@ export function renderStepBriefing(b) {
       const flags = [
         e.required ? '필수' : '선택',
         e.artifactRequired && 'artifact 필수',
+        e.flowRequested && '이 흐름이 이 단계에 요구한다',
         e.kind === 'approval-record' && '사람이 준다 — 역할이 만들지 않는다',
         // 다른 길이 없는 조건으로 보면 선언이 「선택」이어도 그 단계는 이것 없이 열리지 않는다.
         neededBy?.steps?.length &&

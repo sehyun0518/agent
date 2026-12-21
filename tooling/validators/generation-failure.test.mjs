@@ -400,7 +400,7 @@ test('I14: git 저장소가 아니어도 패턴이 없으면 대조하지 못했
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-for (const flow of ['change', 'change-light', 'bugfix', 'review']) {
+for (const flow of ['change', 'change-light', 'bugfix', 'bugfix-light', 'review']) {
   test(`I15: ${flow} 흐름의 review 단계 안내에 경고가 나온다`, () => {
     const dir = crossRepo()
     try {
@@ -435,6 +435,7 @@ const WORK_RULES = [
   '둘 이상에 걸치거나 어느 것에도 맞지 않으면 고르지 않고 사용자에게 묻는다. 후보와 갈리는 점을 함께 말한다.',
   '코드를 바꾸기 전에 사용자가 정해야 하는 것이 있으면 `decide`가 먼저다. 원인을 모르면 `investigate`가 먼저다 — 다만 출시된 것에서 지금 나고 있는 문제는 `incident`가 먼저다.',
   '`change-light`는 그 흐름의 설명에 적힌 시작 조건에 답한 뒤에만 고른다. 망설여지면 `change`다.',
+  '`bugfix-light`는 그 흐름의 설명에 적힌 자격 네 질문에 답한 뒤에만 고른다. 망설여지면 `bugfix`다.',
   '고른 뒤의 순서는 여기 옮겨 적지 않는다. 그 흐름의 명령과 워크플로 파일이 단일 출처다.',
 ]
 const CODEX_NOTE = 'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 `workflows/<흐름 id>.yaml`을 읽고 그 순서대로 진행한다.'
@@ -488,7 +489,7 @@ test('I11: 낸 /work 본문의 표가 워크플로 파일에서 직접 읽은 (i
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('I11: 낸 /work 본문에 머리 문장과 규칙 다섯이 있고 흐름 순서의 글자는 없다', () => {
+test('I11: 낸 /work 본문에 머리 문장과 규칙 여섯이 있고 흐름 순서의 글자는 없다', () => {
   const { dir, r } = generateInto('harness-work-body-')
   try {
     assert.equal(r.status, 0, r.stderr)
@@ -3261,4 +3262,253 @@ test('lean I117: 해당 없음 두 건의 알림은 건마다 하나씩 순서�
     rmSync(dir, { recursive: true, force: true })
     rmSync(approved, { recursive: true, force: true })
   }
+})
+
+const BL = 'bugfix-light'
+const blRecords = (records, flow = BL) => records.map((r) => ({ ...r, workflow: flow }))
+const Q_ALL = blRecords([
+  { kind: 'documentation-impact', status: 'not-applicable', step: 'specification' },
+  { kind: 'test.ui.applicability', status: 'not-applicable', step: 'specification' },
+  { kind: 'test.integration.applicability', status: 'not-applicable', step: 'specification' },
+  { kind: 'test.e2e.applicability', status: 'not-applicable', step: 'specification' },
+  { kind: 'approval-record', status: 'granted', step: 'specification' },
+  { kind: 'test.unit.red-proof', status: 'confirmed', step: 'unit-red' },
+  { kind: 'test.unit.result', status: 'passed', step: 'unit-green' },
+  { kind: 'test.final.result', status: 'passed', step: 'unit-green' },
+])
+const OK_PREFIX = '          ✓ 있다'
+const expectLine = (evidence, status, from) => `  expect  ${evidence} = ${status}  (from: ${from})`
+const EXPECT_COUNT = 8
+const BLOCKED_TITLE = '⚠ 이 흐름으로는 끝까지 갈 수 없다'
+const CLOSING_LAYER = '  판정을 굽히지 않는다. 여기서 멈추고 그 계층의 단계가 있는 흐름으로 옮긴다 (ADR-0045 · ADR-0067).'
+const CLOSING_DOC = '  판정을 굽히지 않는다. 여기서 멈추고 그 판정으로 끝까지 갈 수 있는 흐름으로 옮긴다 (ADR-0067 · ADR-0084).'
+
+/** expect 줄마다 바로 다음 줄을 모은다. */
+function expectFollowers(stdout) {
+  const lines = stdout.split('\n')
+  return lines.flatMap((l, i) => (l.startsWith('  expect  ') ? [{ line: l, next: lines[i + 1] }] : []))
+}
+
+test('bl I1: 자격 넷이 모두 충족된 증거에서 bugfix-light review 안내는 여덟 조건 줄이 전부 있다고 말하고 막힘 경고가 없다', () => {
+  const dir = evidenceRepo({ records: Q_ALL })
+  try {
+    const r = stepAt(dir, root, BL, 'review')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const found = expectFollowers(r.stdout)
+    assert.equal(found.length, EXPECT_COUNT, r.stdout)
+    for (const { line, next } of found) assert.ok(next?.startsWith(OK_PREFIX), `${line}\n${next}`)
+    assert.equal(r.stdout.includes(BLOCKED_TITLE), false, r.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const redProofWith = (status, summary) => (records) =>
+  records.map((r) => (r.kind === 'test.unit.red-proof' ? { ...r, status, summary } : r))
+const swapKind = (kind, status) => (records) => records.map((r) => (r.kind === kind ? { ...r, status } : r))
+const dropKind = (kind) => (records) => records.filter((r) => r.kind !== kind)
+
+const Q_CASES = [
+  {
+    name: '(가) unit에서 재현되지 않음',
+    make: redProofWith('rejected', '첫 실행부터 통과'),
+    expect: expectLine('test.unit.red-proof', 'confirmed', 'unit-red'),
+    mark: '          ⚠ rejected 로 기록돼 있다 (unit-red) — confirmed 여야 성립한다',
+  },
+  {
+    name: '(나) 새 모듈이 필요함',
+    make: redProofWith('rejected', 'import 해석 실패'),
+    expect: expectLine('test.unit.red-proof', 'confirmed', 'unit-red'),
+    mark: '          ⚠ rejected 로 기록돼 있다 (unit-red) — confirmed 여야 성립한다',
+  },
+  {
+    name: '(다) 문서 영향이 있음',
+    make: swapKind('documentation-impact', 'required'),
+    expect: expectLine('documentation-impact', 'not-applicable', 'specification'),
+    mark: '          ⚠ required 로 판정됐다 — 이 조건은 성립하지 않는다',
+    closing: CLOSING_DOC,
+    judged: true,
+  },
+  {
+    name: '(라) 통합 계층이 해당 있음',
+    make: swapKind('test.integration.applicability', 'applicable'),
+    expect: expectLine('test.integration.applicability', 'not-applicable', 'specification'),
+    mark: '          ⚠ applicable 로 판정됐다 — 이 조건은 성립하지 않는다',
+    closing: CLOSING_LAYER,
+    judged: true,
+  },
+  {
+    name: '(승인) 승인 기록이 없음',
+    make: dropKind('approval-record'),
+    expect: expectLine('approval-record', 'granted', 'specification'),
+    mark: '          ⚠ 없다',
+  },
+]
+
+for (const c of Q_CASES) {
+  test(`bl I2: 자격 ${c.name}이면 review 안내가 미충족을 말하고 종료 코드는 0이다`, () => {
+    const dir = evidenceRepo({ records: c.make(Q_ALL) })
+    try {
+      const r = stepAt(dir, root, BL, 'review')
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      const found = expectFollowers(r.stdout)
+      assert.equal(found.length, EXPECT_COUNT, r.stdout)
+      assert.equal(found.find((f) => f.line === c.expect)?.next, c.mark, r.stdout)
+      const ok = found.filter((f) => f.next?.startsWith(OK_PREFIX))
+      assert.equal(ok.length, EXPECT_COUNT - 1, r.stdout)
+      if (c.closing) {
+        const lines = r.stdout.split('\n')
+        assert.ok(lines.includes(BLOCKED_TITLE), r.stdout)
+        assert.ok(lines.includes(c.closing), r.stdout)
+        const other = c.closing === CLOSING_DOC ? CLOSING_LAYER : CLOSING_DOC
+        assert.equal(lines.includes(other), false, r.stdout)
+      }
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+}
+
+for (const c of Q_CASES.filter((x) => x.judged)) {
+  test(`bl I2: 자격 ${c.name}이면 계약 고정 직후 unit-reproduction 안내에도 막힘 묶음이 있다`, () => {
+    const dir = evidenceRepo({ records: c.make(Q_ALL) })
+    try {
+      const r = stepAt(dir, root, BL, 'unit-reproduction')
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      const lines = r.stdout.split('\n')
+      assert.ok(lines.includes(BLOCKED_TITLE), r.stdout)
+      assert.ok(lines.includes(c.closing), r.stdout)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+}
+
+test('bl I2: 자격 (가)이면 logic-fix 안내의 전이 조건 줄에도 같은 미충족 표시가 있다', () => {
+  const dir = evidenceRepo({ records: redProofWith('rejected', '첫 실행부터 통과')(Q_ALL) })
+  try {
+    const r = stepAt(dir, root, BL, 'logic-fix')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(lineAt(r.stdout, Q_CASES[0].expect), Q_CASES[0].mark)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const blApprovalNotice = (dir) => [
+  '',
+  '알림: integration 계층의 해당 없음은 사람의 승인 기록(approval-record = granted)이 있어야 판정을 통과한다 (ADR-0066).',
+  '  ⚠ 승인 기록이 아직 없다 — 사람에게 받아 적는다. 역할이 만들지 않는다',
+  `  적는 법  npm run record -- ${BL} specification ${RECORD_TAIL}${selectorsOf(dir)}`,
+]
+
+test('bl I3: bugfix-light에서도 E2E 면제는 승인 묶음을 integration으로 좁히고 승인 전이 조건 줄은 그대로 없다고 한다', () => {
+  const { top, dir } = exemptRepo({ records: blRecords(NOT_APPLICABLE_BOTH) })
+  try {
+    changeInside(top)
+    const out = briefAt(dir, BL, 'review')
+    const title = `${APPROVAL_TITLE}  (integration 계층)`
+    assert.deepEqual(blockFrom(out, title, 2), [
+      title,
+      '  ⚠ 사람의 승인 기록이 없다 — integration 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다',
+    ])
+    assert.deepEqual(blockFrom(out, EXEMPT_TITLE, 5), exemptBlock(2, { judge: true }))
+    const lines = out.split('\n')
+    assert.ok(lines.indexOf(title) < lines.indexOf(EXEMPT_TITLE), out)
+    assert.equal(lineAt(out, expectLine('approval-record', 'granted', 'specification')), '          ⚠ 없다')
+  } finally { rmSync(top, { recursive: true, force: true }) }
+})
+
+test('bl I3: bugfix-light에서 E2E 해당 없음을 적으면 면제 알림이, 통합 해당 없음을 적으면 승인 알림이 나오고 승인을 적으면 조건이 성립한다', () => {
+  const { top, dir } = exemptRepo({ records: [] })
+  try {
+    changeInside(top)
+    const e2e = recordAt(dir, 'r1', BL, 'specification', 'test.e2e.applicability', 'not-applicable',
+      '--summary', '판정', '--artifact', 'x.md')
+    assert.equal(e2e.status, 0, e2e.stdout + e2e.stderr)
+    assertEndsWith(e2e.stdout, recordExempt(2))
+
+    const integration = recordAt(dir, 'r1', BL, 'specification', 'test.integration.applicability', 'not-applicable',
+      '--summary', '판정', '--artifact', 'x.md')
+    assert.equal(integration.status, 0, integration.stdout + integration.stderr)
+    assertEndsWith(integration.stdout, blApprovalNotice(dir))
+
+    const granted = recordAt(dir, 'r1', BL, 'specification', 'approval-record', 'granted',
+      '--summary', '승인', '--artifact', 'x.md')
+    assert.equal(granted.status, 0, granted.stdout + granted.stderr)
+    const out = briefAt(dir, BL, 'review')
+    assert.ok(lineAt(out, expectLine('approval-record', 'granted', 'specification')).startsWith(OK_PREFIX), out)
+  } finally { rmSync(top, { recursive: true, force: true }) }
+})
+
+const PROFILE_UNIT = 'id: demo\nkind: repository\npacks: []\ncommands:\n  test.unit:\n    command: "node --test u.mjs"\n'
+const FINAL_EVIDENCE_LINES = [
+  `  ${'test.final.result'.padEnd(26)}필수 · artifact 필수 · 이 흐름이 이 단계에 요구한다 · review 단계가 본다`,
+  `${' '.repeat(28)}status: passed · failed · errored`,
+]
+const STANDS_IN = [
+  '  이 흐름에는 최종 검증 단계가 없다 — 이 단계가 test.final.result도 남긴다 (ADR-0084)',
+  '  새로 쓴 테스트만 돌리지 않는다. 돌릴 명령이 green이면 아래를 전부 돌려 바꾼 코드와 관련된 테스트까지 넓힌다 — 결과를 test.final.result로 적는다',
+]
+
+test('bl I4: bugfix-light unit-green 안내는 test.final.result를 요구하고 넓혀 돌리라고 말하며 다른 흐름의 안내에는 그 말이 없다', () => {
+  const NA = NOT_APPLICABLE_BOTH.concat([{ kind: 'test.ui.applicability', status: 'not-applicable' }])
+  const records = ['bugfix-light', 'bugfix', 'change'].flatMap((flow) => blRecords(NA, flow))
+  const dir = evidenceRepo({ records })
+  try {
+    writeFileSync(profileOf(dir), PROFILE_UNIT)
+    const out = briefAt(dir, BL, 'unit-green')
+    const lines = out.split('\n')
+    const at = lines.indexOf(FINAL_EVIDENCE_LINES[0])
+    assert.notEqual(at, -1, out)
+    assert.equal(lines[at + 1], FINAL_EVIDENCE_LINES[1], out)
+    assert.ok(lines.includes('  완료 조건  test.unit.result · test.final.result'), out)
+    assert.deepEqual(blockFrom(out, '다시 돌릴 명령  (계층별)', 3), ['다시 돌릴 명령  (계층별)', ...STANDS_IN], out)
+    assert.ok(lines.some((l) => l.startsWith(`  ${'unit'.padEnd(12)} node --test u.mjs`)), out)
+    for (const layer of ['integration', 'e2e']) {
+      assert.ok(lines.includes(`  ${layer.padEnd(12)} 해당 없음으로 판정됐다 — 돌리지 않는다`), `${layer}\n${out}`)
+    }
+
+    for (const flow of ['bugfix', 'change']) {
+      const other = briefAt(dir, flow, 'unit-green')
+      for (const word of ['이 흐름이 이 단계에 요구한다', '다시 돌릴 명령', '최종 검증 단계가 없다']) {
+        assert.equal(other.includes(word), false, `${flow} ${word}`)
+      }
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('bl I5: bugfix-light unit-green에서 test.final.result는 선언된 증거로 받아지고 원본 경로가 필수이며 bugfix에서는 알림이 난다', () => {
+  const { top, dir } = exemptRepo()
+  try {
+    const first = recordAt(dir, 'r1', BL, 'unit-green', 'test.final.result', 'passed',
+      '--summary', 'unit 3 passed', '--artifact', 'u.txt')
+    assert.equal(first.status, 0, first.stdout + first.stderr)
+    assert.equal(first.stdout.includes('선언한 증거가 아니다'), false, first.stdout)
+    const last = parseYaml(readFileSync(evidenceFileOf(dir), 'utf8')).at(-1)
+    assert.equal(last.kind, 'test.final.result')
+    assert.equal(typeof last.tree, 'string')
+    assert.equal(last.producedBy, 'test-execution#unit')
+
+    const before = readFileSync(evidenceFileOf(dir))
+    const missing = recordAt(dir, 'r1', BL, 'unit-green', 'test.final.result', 'passed', '--summary', 'unit 3 passed')
+    assert.equal(missing.status, 1, missing.stdout + missing.stderr)
+    assert.ok(missing.stderr.includes('test.final.result 는 원본 경로가 필수다 — --artifact <경로>'), missing.stderr)
+    assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+
+    const other = recordAt(dir, 'r1', 'bugfix', 'unit-green', 'test.final.result', 'passed',
+      '--summary', 'unit 3 passed', '--artifact', 'u.txt')
+    assert.equal(other.status, 0, other.stdout + other.stderr)
+    assert.ok(other.stdout.includes('알림: test.final.result 는 unit-green 단계가 남긴다고 선언한 증거가 아니다.'), other.stdout)
+  } finally { rmSync(top, { recursive: true, force: true }) }
+})
+
+test('bl I6: 임시 저장소로 낸 bugfix-light 명령과 /work 표에 단계 수 · 계층 문단 · 선택 행이 있다', () => {
+  const { dir, r } = generateInto('harness-bugfix-light-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const text = readGenerated(dir, '.claude/commands/bugfix-light.md')
+    const description = text.match(/^description: (.*)$/m)?.[1]
+    assert.ok(description, 'description 줄이 있어야 한다')
+    assert.ok(description.startsWith('unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 재현 · red · 수정 · green · 판정 여섯 단계로 끝낸다.'), description)
+    assert.ok(text.includes('`workflows/bugfix-light.yaml`를 읽고 그 순서대로 진행한다. 단계 6개다. 수동인 Git 단계 6개는 순서에 들지 않는다.'), text)
+    assert.ok(text.includes('계층은 전부 필수다'), text)
+    assert.equal(text.includes('워크플로 파일에 없는 단계'), false, text)
+
+    const { body } = workParts(readGenerated(dir, '.claude/commands/work.md'))
+    const rows = [...body.matchAll(/^\| `([^`]+)` \| (.+) \|$/gm)].map((m) => `${m[1]}\t${m[2]}`)
+    assert.ok(rows.includes(`${BL}\tunit 한 계층에서 재현되고 새 모듈 · 문서 영향이 없는 작은 버그 수정`), rows.join('\n'))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

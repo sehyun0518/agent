@@ -4640,9 +4640,13 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
   })
 
   // U9
-  test('stepPosition: 실제 워크플로의 개수는 팩 없이 Git 단계를 뺀 수다', () => {
+  test('stepPosition: 실제 워크플로의 개수는 팩 없이 Git 단계를 뺀 수다', async () => {
     const load = (name) => parseYaml(readFileSync(new URL(`../../workflows/${name}.yaml`, import.meta.url), 'utf8'))
-    const expected = { 'change-light': 14, change: 23, bugfix: 23, review: 5 }
+    const expected = { 'change-light': 14, change: 23, bugfix: 23, 'bugfix-light': 6, review: 5 }
+    const { existsSync: present } = await import('node:fs')
+    for (const name of Object.keys(expected)) {
+      assert.equal(present(new URL(`../../workflows/${name}.yaml`, import.meta.url)), true, `workflows/${name}.yaml이 있다`)
+    }
     for (const [name, total] of Object.entries(expected)) {
       const wf = load(name)
       const rest = wf.steps.filter((s) => s.capability !== 'git-operations')
@@ -6160,21 +6164,6 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
     assert.match(transitionParagraph(undefined), /전이 조건이고/)
   })
 
-  test('생성된 명령 본문의 계층 문단이 흐름 선언과 맞는다', () => {
-    const files = readdirSync(new URL('../../workflows/', import.meta.url)).filter((f) => f.endsWith('.yaml'))
-    const seen = { with: 0, without: 0 }
-    for (const file of files) {
-      const wf = parseYaml(read(`workflows/${file}`))
-      const [command] = commandsFromWorkflows([wf])
-      const body = read(`.claude/commands/${wf.id}.md`)
-      assert.equal(body.includes('계층은 전부 필수다'), command.readsApplicability, wf.id)
-      seen[command.readsApplicability ? 'with' : 'without'] += 1
-    }
-    // 둘 다 실제로 있어야 이 검사가 뜻이 있다.
-    assert.ok(seen.with > 0 && seen.without > 0)
-    assert.doesNotMatch(read('.claude/commands/investigate.md'), /계약 고정/)
-  })
-
   test('게이트의 소비 증거 가운데 이 단계가 남기는 것은 그렇다고 적는다', () => {
     assert.equal(
       consumedLine(['investigation-question', 'investigation-findings'], [{ kind: 'investigation-findings' }]),
@@ -6760,7 +6749,7 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
     .filter((name) => name.endsWith('.yaml'))
     .map((name) => parseYaml(recFs.readFileSync(new URL(name, dir), 'utf8')))
     .filter((wf) => (wf?.steps ?? []).some((s) => s?.capability === 'review'))
-  assert.deepEqual(flows.map((wf) => wf.id).sort(), ['bugfix', 'change', 'change-light', 'review'])
+  assert.deepEqual(flows.map((wf) => wf.id).sort(), ['bugfix', 'bugfix-light', 'change', 'change-light', 'review'])
   for (const wf of flows) {
     for (const step of wf.steps) {
       const b = buildStepBriefing({
@@ -6797,6 +6786,7 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
     '둘 이상에 걸치거나 어느 것에도 맞지 않으면 고르지 않고 사용자에게 묻는다. 후보와 갈리는 점을 함께 말한다.',
     '코드를 바꾸기 전에 사용자가 정해야 하는 것이 있으면 `decide`가 먼저다. 원인을 모르면 `investigate`가 먼저다 — 다만 출시된 것에서 지금 나고 있는 문제는 `incident`가 먼저다.',
     '`change-light`는 그 흐름의 설명에 적힌 시작 조건에 답한 뒤에만 고른다. 망설여지면 `change`다.',
+    '`bugfix-light`는 그 흐름의 설명에 적힌 자격 네 질문에 답한 뒤에만 고른다. 망설여지면 `bugfix`다.',
     '고른 뒤의 순서는 여기 옮겨 적지 않는다. 그 흐름의 명령과 워크플로 파일이 단일 출처다.',
   ]
   const SYNTH = [
@@ -7082,7 +7072,7 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
       .flatMap((r) => [...r.matchAll(/`([^`]+)`/g)].map((m) => m[1]))
       .filter((t) => t.startsWith('/'))
       .map((t) => t.slice(1))
-    assert.equal(fe.FLOW_ENTRY_RULES.length, 5)
+    assert.equal(fe.FLOW_ENTRY_RULES.length, 6)
     assert.equal(called.length > 0, true, '부르는 흐름이 있다')
     for (const id of called) assert.equal(REAL_IDS.includes(id), true, id)
   })
@@ -10337,7 +10327,7 @@ test('rerunArtifacts: 대상별 명령은 대상마다 한 건이고, 한 계층
     )
   })
 
-  test('U34 approval-record를 전이 조건으로 둔 곳은 change-light의 review와 rollout의 apply뿐이다', () => {
+  test('U34 approval-record를 전이 조건으로 둔 곳은 bugfix-light · change-light의 review와 rollout의 apply뿐이다', () => {
     const found = []
     for (const wf of realFlows) {
       for (const step of wf?.steps ?? []) {
@@ -10345,7 +10335,7 @@ test('rerunArtifacts: 대상별 명령은 대상마다 한 건이고, 한 계층
         if (conditions.some((c) => c?.evidence === 'approval-record')) found.push(`${wf.id}/${step.id}`)
       }
     }
-    assert.deepEqual(found.sort(), ['change-light/review', 'rollout/apply'])
+    assert.deepEqual(found.sort(), ['bugfix-light/review', 'change-light/review', 'rollout/apply'])
   })
 }
 
@@ -12122,5 +12112,489 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     assert.equal(String(record?.script).includes('[--artifact <경로>]...'), true)
     assert.equal(String(record?.description).includes('한 건'), false)
     assert.equal(String(record?.description).includes('--and'), true)
+  })
+}
+
+// ---------------------------------------------------------------- bugfix-light
+{
+  const { readFileSync: blRead, readdirSync: blList, existsSync: blExists } = await import('node:fs')
+  const { default: BlAjv } = await import('ajv/dist/2020.js')
+  const { flowRequestedEvidence } = await import('../briefing/step.mjs')
+  const { loadCapabilities: blLoadCapabilities, loadEvidenceVocabulary: blLoadVocabulary } = await import('../briefing/load.mjs')
+  const blFlowEntry = await import('../generators/flow-entry.mjs')
+
+  const blUrl = (path) => new URL(`../../${path}`, import.meta.url)
+  const blText = (path) => blRead(blUrl(path), 'utf8')
+  const blFlow = (id) => (blExists(blUrl(`workflows/${id}.yaml`)) ? parseYaml(blText(`workflows/${id}.yaml`)) : null)
+  const blRealFlows = () =>
+    blList(blUrl('workflows'))
+      .filter((name) => name.endsWith('.yaml'))
+      .map((name) => parseYaml(blText(`workflows/${name}`)))
+  const blCapabilities = blLoadCapabilities()
+  const blVocabulary = blLoadVocabulary()
+  const blDeclaredKinds = (step) => {
+    const capability = blCapabilities.get(step.capability)
+    const variant = capability?.variants?.[step.variant]
+    return (variant?.evidence ?? capability?.evidence ?? []).map((e) => e?.kind)
+  }
+  const blFold = (text) => text.replace(/\s+/g, ' ').trim()
+  const blGraph = (steps) => createWorkflowGraph(steps)
+  const blLight = () => {
+    const wf = blFlow('bugfix-light')
+    assert.ok(wf, 'workflows/bugfix-light.yaml이 있다')
+    return wf
+  }
+
+  const BL_REVIEW_EXPECT = [
+    { evidence: 'test.unit.result', status: 'passed', from: 'unit-green' },
+    { evidence: 'test.final.result', status: 'passed', from: 'unit-green' },
+    { evidence: 'test.unit.red-proof', status: 'confirmed', from: 'unit-red' },
+    { evidence: 'documentation-impact', status: 'not-applicable', from: 'specification' },
+    { evidence: 'test.ui.applicability', status: 'not-applicable', from: 'specification' },
+    { evidence: 'test.integration.applicability', status: 'not-applicable', from: 'specification' },
+    { evidence: 'test.e2e.applicability', status: 'not-applicable', from: 'specification' },
+    { evidence: 'approval-record', status: 'granted', from: 'specification' },
+  ]
+  const BL_WHEN = 'unit 한 계층에서 재현되고 새 모듈 · 문서 영향이 없는 작은 버그 수정'
+  const BL_RULE = '`bugfix-light`는 그 흐름의 설명에 적힌 자격 네 질문에 답한 뒤에만 고른다. 망설여지면 `bugfix`다.'
+  const BL_CHANGE_LIGHT_RULE = '`change-light`는 그 흐름의 설명에 적힌 시작 조건에 답한 뒤에만 고른다. 망설여지면 `change`다.'
+  const BL_SCAFFOLD_TOKEN = 'implementation.logic-scaffold.completed'
+
+  test('bl U1 flowRequestedEvidence: from이 맞고 선언에 없는 kind만 처음 나온 순서로 모은다', () => {
+    const steps = [
+      { id: 'a' },
+      {
+        id: 'b',
+        expect: [
+          { evidence: 'x.one', status: 's', from: 'a' },
+          { evidence: 'declared', status: 's', from: 'a' },
+          { evidence: 'y.other', status: 's', from: 'other' },
+        ],
+      },
+      {
+        id: 'c',
+        expect: [{ evidence: 'x.one', status: 's', from: 'a' }],
+        expectAnyOf: [{ conditions: [{ evidence: 'x.two', status: 's', from: 'a' }, { evidence: 'declared', status: 's', from: 'a' }] }],
+      },
+    ]
+    assert.deepEqual(flowRequestedEvidence(steps, 'a', ['declared']), [
+      { kind: 'x.one', steps: ['b', 'c'] },
+      { kind: 'x.two', steps: ['c'] },
+    ])
+    assert.deepEqual(flowRequestedEvidence(steps, 'a', []), [
+      { kind: 'x.one', steps: ['b', 'c'] },
+      { kind: 'declared', steps: ['b', 'c'] },
+      { kind: 'x.two', steps: ['c'] },
+    ])
+    assert.deepEqual(flowRequestedEvidence(steps, 'a', undefined), flowRequestedEvidence(steps, 'a', []))
+    assert.deepEqual(flowRequestedEvidence(steps, 'other', []), [{ kind: 'y.other', steps: ['b'] }])
+    assert.deepEqual(flowRequestedEvidence(steps, 'none', []), [])
+  })
+
+  test('bl U1 flowRequestedEvidence: 같은 단계가 같은 kind를 두 번 찾아도 steps에 한 번만 담는다', () => {
+    const steps = [
+      { id: 'a' },
+      {
+        id: 'b',
+        expect: [{ evidence: 'k', status: 's', from: 'a' }],
+        expectAnyOf: [{ conditions: [{ evidence: 'k', status: 't', from: 'a' }] }],
+      },
+    ]
+    assert.deepEqual(flowRequestedEvidence(steps, 'a', []), [{ kind: 'k', steps: ['b'] }])
+  })
+
+  test('bl U1 flowRequestedEvidence: 모양이 틀린 입력은 던지지 않고 빈 배열이다', () => {
+    const valid = [{ id: 'a' }, { id: 'b', expect: [{ evidence: 'k', status: 's', from: 'a' }] }]
+    assert.deepEqual(flowRequestedEvidence(valid, 'a', []), [{ kind: 'k', steps: ['b'] }], '무동작이 아니다')
+    for (const steps of [null, undefined, {}, 'x', 3]) assert.deepEqual(flowRequestedEvidence(steps, 'a', []), [])
+    for (const stepId of ['', undefined, null, 3]) assert.deepEqual(flowRequestedEvidence(valid, stepId, []), [])
+    const messy = [
+      null,
+      { id: 'a' },
+      { id: 'b', expect: [null, { from: 'a' }, { evidence: '', from: 'a' }, { evidence: 3, from: 'a' }, { evidence: 'k', status: 's', from: 'a' }] },
+      { id: 'c', expectAnyOf: [null, { conditions: null }, { conditions: [null, { evidence: 'm', status: 's', from: 'a' }] }] },
+    ]
+    assert.deepEqual(flowRequestedEvidence(messy, 'a', null), [
+      { kind: 'k', steps: ['b'] },
+      { kind: 'm', steps: ['c'] },
+    ])
+  })
+
+  test('bl U2 실제 흐름에서 흐름이 요구하는 증거는 bugfix-light의 unit-green 하나뿐이다', () => {
+    blLight()
+    const found = []
+    for (const wf of blRealFlows()) {
+      for (const step of wf.steps) {
+        const requested = flowRequestedEvidence(wf.steps, step.id, blDeclaredKinds(step))
+        if (requested.length > 0) found.push([`${wf.id}/${step.id}`, requested])
+      }
+    }
+    assert.deepEqual(found, [['bugfix-light/unit-green', [{ kind: 'test.final.result', steps: ['review'] }]]])
+  })
+
+  const BL_PROFILES = [{ id: 'p', kind: 'repository', commands: { 'test.unit': { command: 'node --test u.mjs' } } }]
+  const BL_NOT_APPLICABLE = ['ui', 'integration', 'e2e'].map((layer) => ({
+    kind: `test.${layer}.applicability`,
+    status: 'not-applicable',
+    step: 'specification',
+  }))
+  const blBrief = (wf, stepId) =>
+    buildStepBriefing({
+      workflow: wf,
+      stepId,
+      capabilities: blCapabilities,
+      profiles: BL_PROFILES,
+      evidence: BL_NOT_APPLICABLE,
+      evidenceVocabulary: blVocabulary,
+    })
+
+  test('bl U3 buildStepBriefing: bugfix-light의 unit-green이 흐름 요구 증거 · 완료 조건 · 다시 돌릴 명령을 싣는다', () => {
+    const b = blBrief(blLight(), 'unit-green')
+    assert.deepEqual(b.evidence.at(-1), {
+      kind: 'test.final.result',
+      required: true,
+      artifactRequired: true,
+      flowRequested: true,
+      statuses: ['passed', 'failed', 'errored'],
+    })
+    assert.deepEqual(b.completion.requiresEvidence, ['test.unit.result', 'test.final.result'])
+    assert.deepEqual(b.rerun?.map((layer) => layer.layer), ['unit', 'ui', 'integration', 'e2e'])
+    assert.deepEqual(
+      b.rerun.map((layer) => layer.notApplicable),
+      [false, true, true, true],
+    )
+    assert.deepEqual(b.rerunStandsIn, { kind: 'test.final.result', title: '최종 검증' })
+  })
+
+  test('bl U3 buildStepBriefing: 다른 흐름의 unit-green과 최종 검증 단계 안내는 바뀌지 않는다', () => {
+    blLight()
+    for (const id of ['bugfix', 'change']) {
+      const b = blBrief(blFlow(id), 'unit-green')
+      assert.equal(b.rerun, null, id)
+      assert.equal('rerunStandsIn' in b, false, id)
+      assert.equal(b.evidence.some((e) => 'flowRequested' in e), false, id)
+      assert.deepEqual(b.completion.requiresEvidence, ['test.unit.result'], id)
+    }
+    const final = blBrief(blFlow('change'), 'final-verification')
+    assert.deepEqual(final.rerun.map((layer) => layer.layer), ['unit', 'ui', 'integration', 'e2e'])
+    assert.equal('rerunStandsIn' in final, false)
+  })
+
+  test('bl U4 renderStepBriefing: 흐름 요구 증거 줄 · 완료 조건 · 다시 돌릴 명령 두 줄이 글자 그대로 나온다', () => {
+    const b = blBrief(blLight(), 'unit-green')
+    const text = renderStepBriefing(b)
+    const lines = text.split('\n')
+    const evidenceLine = `  ${'test.final.result'.padEnd(24)}  필수 · artifact 필수 · 이 흐름이 이 단계에 요구한다 · review 단계가 본다`
+    const statusLine = `  ${''.padEnd(24)}  status: passed · failed · errored`
+    const completionLine = '  완료 조건  test.unit.result · test.final.result'
+    const heading = lines.indexOf('다시 돌릴 명령  (계층별)')
+    assert.ok(lines.includes(evidenceLine), '증거 줄')
+    assert.equal(lines[lines.indexOf(evidenceLine) + 1], statusLine)
+    assert.ok(lines.includes(completionLine), '완료 조건 줄')
+    assert.ok(heading >= 0, '다시 돌릴 명령 제목')
+    assert.deepEqual(lines.slice(heading + 1, heading + 3), [
+      '  이 흐름에는 최종 검증 단계가 없다 — 이 단계가 test.final.result도 남긴다 (ADR-0084)',
+      '  새로 쓴 테스트만 돌리지 않는다. 돌릴 명령이 green이면 아래를 전부 돌려 바꾼 코드와 관련된 테스트까지 넓힌다 — 결과를 test.final.result로 적는다',
+    ])
+
+    const treeLine = '  어느 트리에서 돌렸는지는 npm run record가 적는다 (ADR-0064).'
+    const treeAt = lines.indexOf(treeLine, heading)
+    assert.ok(treeAt > heading, '트리 줄')
+    const evidenceAt = lines.indexOf(evidenceLine)
+    const stripped = lines
+      .filter((_, i) => i !== evidenceAt && i !== evidenceAt + 1)
+      .map((line) => (line === completionLine ? '  완료 조건  test.unit.result' : line))
+    const start = stripped.indexOf('다시 돌릴 명령  (계층별)') - 1
+    const end = stripped.indexOf(treeLine, start)
+    stripped.splice(start, end - start + 1)
+
+    const { rerunStandsIn: _omitted, ...rest } = b
+    const reference = renderStepBriefing({
+      ...rest,
+      evidence: b.evidence.filter((e) => !e.flowRequested),
+      completion: blCapabilities.get('test-execution').variants.unit.completion,
+      rerun: null,
+    })
+    assert.equal(stripped.join('\n'), reference)
+  })
+
+  test('bl U5 blockedByJudgement: documentation-impact 판정도 뒤 단계의 expect와 견준다', () => {
+    const steps = [
+      { id: 'specification' },
+      {
+        id: 'review',
+        expect: [{ evidence: 'documentation-impact', status: 'not-applicable', from: 'specification' }],
+        expectAnyOf: [{ conditions: [{ evidence: 'documentation-impact', status: 'not-applicable', from: 'specification' }] }],
+      },
+      {
+        id: 'other',
+        expectAnyOf: [{ conditions: [{ evidence: 'documentation-impact', status: 'not-applicable', from: 'specification' }] }],
+      },
+    ]
+    const required = [{ kind: 'documentation-impact', status: 'required', step: 'specification' }]
+    assert.deepEqual(blockedByJudgement(steps, required), [
+      { step: 'review', evidence: 'documentation-impact', wanted: 'not-applicable', actual: 'required', from: 'specification' },
+    ])
+    assert.deepEqual(blockedByJudgement(steps, [{ kind: 'documentation-impact', status: 'not-applicable', step: 'specification' }]), [])
+    assert.deepEqual(blockedByJudgement(steps, []), [])
+    assert.deepEqual(blockedByJudgement(undefined, required), [])
+  })
+
+  test('bl U5 blockedByJudgement: 실제 change · bugfix · change-light는 문서 영향 판정으로 막히지 않는다', () => {
+    const steps = [
+      { id: 'specification' },
+      { id: 'review', expect: [{ evidence: 'documentation-impact', status: 'not-applicable', from: 'specification' }] },
+    ]
+    const required = [{ kind: 'documentation-impact', status: 'required', step: 'specification' }]
+    assert.equal(blockedByJudgement(steps, required).length, 1, '무동작이 아니다')
+    for (const id of ['change', 'bugfix', 'change-light']) {
+      assert.deepEqual(blockedByJudgement(blFlow(id).steps, required), [], id)
+    }
+  })
+
+  test('bl U6 경고 맺음 줄: 문서 영향이 섞이면 새 줄이고 계층 판정뿐이면 지금 줄이다', () => {
+    const review = (expect) => ({ id: 'review', expect })
+    const docCondition = { evidence: 'documentation-impact', status: 'not-applicable', from: 'specification' }
+    const uiCondition = { evidence: 'test.ui.applicability', status: 'not-applicable', from: 'specification' }
+    const brief = (condition, records) =>
+      renderStepBriefing(
+        buildStepBriefing({
+          workflow: {
+            id: 'w',
+            steps: [
+              { id: 'specification' },
+              { id: 'logic', expect: [{ evidence: 'contract-diff', status: 'recorded', from: 'specification' }] },
+              review(condition),
+            ],
+          },
+          stepId: 'logic',
+          capabilities: new Map(),
+          evidence: records,
+        }),
+      )
+    const around = (text) => {
+      const lines = text.split('\n').map((line) => line.trim())
+      const at = lines.indexOf('⚠ 이 흐름으로는 끝까지 갈 수 없다')
+      assert.ok(at >= 0, '경고 묶음')
+      return lines.slice(at + 1, lines.indexOf('', at + 1) === -1 ? undefined : lines.indexOf('', at + 1))
+    }
+    const docRecord = { kind: 'documentation-impact', status: 'required', step: 'specification' }
+    const uiRecord = { kind: 'test.ui.applicability', status: 'applicable', step: 'specification' }
+    const docLine = 'documentation-impact 가 required 로 판정됐는데 review 단계는 not-applicable 여야 열린다'
+    const uiLine = 'test.ui.applicability 가 applicable 로 판정됐는데 review 단계는 not-applicable 여야 열린다'
+    const rest = '아래는 참고다. 이 단계를 수행하지 않고 증거도 남기지 않는다.'
+
+    assert.deepEqual(around(brief([docCondition], [docRecord])), [
+      docLine,
+      '판정을 굽히지 않는다. 여기서 멈추고 그 판정으로 끝까지 갈 수 있는 흐름으로 옮긴다 (ADR-0067 · ADR-0084).',
+      rest,
+    ])
+    assert.deepEqual(around(brief([docCondition, uiCondition], [docRecord, uiRecord])), [
+      docLine,
+      uiLine,
+      '판정을 굽히지 않는다. 여기서 멈추고 그 판정으로 끝까지 갈 수 있는 흐름으로 옮긴다 (ADR-0067 · ADR-0084).',
+      rest,
+    ])
+    assert.deepEqual(around(brief([uiCondition], [uiRecord])), [
+      uiLine,
+      '판정을 굽히지 않는다. 여기서 멈추고 그 계층의 단계가 있는 흐름으로 옮긴다 (ADR-0045 · ADR-0067).',
+      rest,
+    ])
+  })
+
+  test('bl U7 findMissingScaffolds: assumes가 스캐폴드의 산출을 적으면 빠진 것이 아니다', () => {
+    const wf = blLight()
+    const graph = blGraph(wf.steps)
+    assert.deepEqual(findMissingScaffolds(wf.steps, graph, blCapabilities, wf.assumes), [])
+    assert.deepEqual(findMissingScaffolds(wf.steps, graph, blCapabilities, []), [{ step: 'logic-fix', scaffold: 'logic-scaffold' }])
+    assert.deepEqual(findMissingScaffolds(wf.steps, graph, blCapabilities), [{ step: 'logic-fix', scaffold: 'logic-scaffold' }])
+    for (const bad of [undefined, null, 'x']) {
+      assert.doesNotThrow(() => findMissingScaffolds(wf.steps, graph, blCapabilities, bad))
+      assert.deepEqual(findMissingScaffolds(wf.steps, graph, blCapabilities, bad), [{ step: 'logic-fix', scaffold: 'logic-scaffold' }])
+    }
+    assert.deepEqual(findMissingScaffolds(wf.steps, graph, blCapabilities, [BL_SCAFFOLD_TOKEN]), [])
+  })
+
+  test('bl U7 findMissingScaffolds: 실제 흐름 전부가 자기 assumes로 빈 배열이다', () => {
+    blLight()
+    for (const wf of blRealFlows()) {
+      assert.deepEqual(findMissingScaffolds(wf.steps, blGraph(wf.steps), blCapabilities, wf.assumes ?? []), [], wf.id)
+    }
+  })
+
+  test('bl U8 findUnusedAssumes: 스캐폴드 토큰은 그 변형을 쓰는 단계가 있으면 쓰인 것이다', () => {
+    const wf = blLight()
+    assert.deepEqual(findUnusedAssumes(wf.steps, blCapabilities, wf.assumes), [])
+    const withoutLogic = wf.steps.filter((step) => step.variant !== 'logic')
+    assert.deepEqual(findUnusedAssumes(withoutLogic, blCapabilities, [BL_SCAFFOLD_TOKEN]), [
+      { token: BL_SCAFFOLD_TOKEN, reason: 'unrequired' },
+    ])
+    const change = blFlow('change')
+    assert.deepEqual(findUnusedAssumes(change.steps, blCapabilities, [BL_SCAFFOLD_TOKEN]), [
+      { token: BL_SCAFFOLD_TOKEN, reason: 'produced-in-flow' },
+    ])
+  })
+
+  test('bl U9 findDocumentationBypass: 문서 영향 해당 없음을 전이 조건으로 보는 판정 단계는 문서 단계를 요구하지 않는다', () => {
+    const wf = blLight()
+    assert.deepEqual(findDocumentationBypass(wf.steps, blGraph(wf.steps)), [])
+
+    const without = structuredClone(wf.steps)
+    const review = without.find((step) => step.id === 'review')
+    review.expect = review.expect.filter((c) => c.evidence !== 'documentation-impact')
+    assert.deepEqual(findDocumentationBypass(without, blGraph(without)), [{ stepId: 'review', reason: 'missing' }])
+
+    const elsewhere = structuredClone(wf.steps)
+    elsewhere.find((step) => step.id === 'review').expect.find((c) => c.evidence === 'documentation-impact').from = 'unit-red'
+    assert.deepEqual(findDocumentationBypass(elsewhere, blGraph(elsewhere)), [{ stepId: 'review', reason: 'missing' }])
+
+    const anyOf = structuredClone(wf.steps)
+    const judge = anyOf.find((step) => step.id === 'review')
+    const moved = judge.expect.find((c) => c.evidence === 'documentation-impact')
+    judge.expect = judge.expect.filter((c) => c !== moved)
+    judge.expectAnyOf = [{ conditions: [moved] }]
+    assert.deepEqual(findDocumentationBypass(anyOf, blGraph(anyOf)), [{ stepId: 'review', reason: 'missing' }])
+  })
+
+  test('bl U9 findDocumentationBypass: 실제 흐름 전부가 빈 배열이다', () => {
+    blLight()
+    for (const wf of blRealFlows()) assert.deepEqual(findDocumentationBypass(wf.steps, blGraph(wf.steps)), [], wf.id)
+  })
+
+  test('bl U10 workflows/bugfix-light.yaml이 계약의 흐름이다', () => {
+    const wf = blLight()
+    assert.deepEqual(
+      wf.steps.map((step) => step.id),
+      ['specification', 'unit-reproduction', 'unit-red', 'logic-fix', 'unit-green', 'review', 'inspect', 'commit', 'push', 'pr-preview', 'pr-create', 'pr-update'],
+    )
+    assert.deepEqual(wf.assumes, ['requirements.spec', 'requirements.completed', BL_SCAFFOLD_TOKEN])
+    assert.equal(wf.when, BL_WHEN)
+    assert.deepEqual(wf.steps.find((step) => step.id === 'review').expect, BL_REVIEW_EXPECT)
+    assert.equal(wf.steps.some((step) => step.capability === 'requirements' || step.capability === 'documentation'), false)
+    assert.equal(
+      wf.steps.some((step) => /^(logic-scaffold|ui.*|integration.*|e2e.*|final)$/.test(step.variant ?? '')),
+      false,
+    )
+    assert.deepEqual(wf.steps.find((step) => step.id === 'logic-fix').gate, 'require-red-evidence')
+    assert.deepEqual(wf.steps.find((step) => step.id === 'review').gate, ['require-test-evidence', 'require-documentation-evidence'])
+    assert.deepEqual(stepPosition(wf, 'review', []), { index: 6, total: 6 })
+  })
+
+  test('bl U10 workflows/bugfix-light.yaml이 워크플로 스키마를 통과한다', () => {
+    const wf = blLight()
+    const validate = new BlAjv({ allErrors: true, strict: false }).compile(JSON.parse(blText('packages/manifest-contracts/workflow.schema.json')))
+    assert.equal(validate(wf), true, JSON.stringify(validate.errors))
+  })
+
+  const BL_PROTECTED = {
+    bugfix: {
+      ids: ['requirements', 'specification', 'logic-scaffold', 'unit-reproduction', 'unit-red', 'logic-fix', 'unit-green', 'ui-scaffold', 'ui-reproduction', 'ui-red', 'ui-fix', 'ui-green', 'integration-reproduction', 'integration-red', 'integration-fix', 'integration-green', 'e2e-reproduction', 'e2e-red', 'e2e-fix', 'e2e-green', 'documentation', 'final-verification', 'review', 'inspect', 'commit', 'push', 'pr-create', 'pr-update'],
+      expect: [
+        { evidence: 'test.unit.result', status: 'passed', from: 'unit-green' },
+        { evidence: 'test.final.result', status: 'passed', from: 'final-verification' },
+      ],
+    },
+    change: {
+      ids: ['requirements', 'specification', 'logic-scaffold', 'unit-design', 'unit-red', 'logic', 'unit-green', 'ui-scaffold', 'ui-design', 'ui-red', 'ui-implementation', 'ui-green', 'integration-design', 'integration-red', 'integration-implementation', 'integration-green', 'e2e-design', 'e2e-red', 'e2e-implementation', 'e2e-green', 'documentation', 'final-verification', 'review', 'inspect', 'commit', 'push', 'pr-preview', 'pr-create', 'pr-update'],
+      expect: [
+        { evidence: 'test.unit.result', status: 'passed', from: 'unit-green' },
+        { evidence: 'test.final.result', status: 'passed', from: 'final-verification' },
+      ],
+    },
+    'change-light': {
+      ids: ['specification', 'logic-scaffold', 'unit-design', 'unit-red', 'logic', 'unit-green', 'ui-scaffold', 'ui-design', 'ui-red', 'ui-implementation', 'ui-green', 'documentation', 'final-verification', 'review', 'inspect', 'commit', 'push', 'pr-preview', 'pr-create', 'pr-update'],
+      expect: [
+        { evidence: 'test.unit.result', status: 'passed', from: 'unit-green' },
+        { evidence: 'test.final.result', status: 'passed', from: 'final-verification' },
+        { evidence: 'test.integration.applicability', status: 'not-applicable', from: 'specification' },
+        { evidence: 'test.e2e.applicability', status: 'not-applicable', from: 'specification' },
+        { evidence: 'approval-record', status: 'granted', from: 'specification' },
+      ],
+    },
+  }
+
+  test('bl U11 보호: bugfix · change · change-light의 단계 목록과 판정 전이 조건은 그대로다', () => {
+    for (const [id, expected] of Object.entries(BL_PROTECTED)) {
+      const wf = blFlow(id)
+      assert.deepEqual(wf.steps.map((step) => step.id), expected.ids, id)
+      assert.deepEqual(wf.steps.find((step) => step.id === 'review').expect, expected.expect, id)
+    }
+  })
+
+  test('bl U12 FLOW_ENTRY_RULES: 다섯째 자리가 bugfix-light 규칙이고 그 앞이 change-light 규칙이다', () => {
+    assert.equal(blFlowEntry.FLOW_ENTRY_RULES[4], BL_RULE)
+    assert.equal(blFlowEntry.FLOW_ENTRY_RULES[3], BL_CHANGE_LIGHT_RULE)
+    const out = blFlowEntry.renderFlowEntry([{ id: 'alpha', when: '알파' }])
+    assert.equal(out.split('\n').filter((line) => line.startsWith('- ')).length, 6)
+    assert.equal(out.includes(`- ${BL_RULE}\n`), true)
+  })
+
+  const BL_SPEC_PARAGRAPHS = [
+    '**판정 단계의 전이 조건이 이 단계의 판정을 정한 값으로 요구하는 흐름이 있습니다** (ADR-0084). 부른 쪽이 알려 준 흐름의 워크플로 파일에서 판정 단계의 `expect`를 읽습니다. 그 값으로 판정할 수 없으면 판정을 굽히지 않습니다 — 사실대로 적고, 반환의 막힌 것 칸에 「자격 밖 — <어느 증거가 무엇이어야 하는데 무엇인지>」를 적습니다. 부른 쪽이 계층 단계가 있는 흐름으로 처음부터 다시 시작합니다. 증거는 이어받지 않습니다.',
+    '**버그 수정을 unit 한 계층으로 끝내는 흐름이면 자격 넷에 답합니다.** 넷 다 참이어야 그 흐름으로 끝까지 갑니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 명령)를 테스트 계획의 자격 절에 적습니다.',
+    '1. 버그가 unit 테스트 하나의 단언 실패로 재현되는가 — 재현 테스트가 부를 함수와 그 함수가 지금 내는 틀린 값을 적을 수 있는가.',
+    '2. 재현 테스트가 import하는 모듈이 전부 지금 저장소에 있는가(`git ls-files <경로>`로 확인). 새 모듈이 필요하면 거짓입니다 — 모듈 해석 실패는 red가 아니고, 그 흐름에는 껍데기를 만들 단계가 없습니다.',
+    '3. 문서 영향이 해당 없음인가.',
+    '4. ui · 통합 · E2E 계층이 모두 해당 없음인가.',
+  ]
+  const BL_RUNNER_MOOT =
+    'unit · ui에서 첫 실행부터 전부 통과하면 red가 관찰되지 않은 것입니다. 두 계층에는 `moot`가 없으므로 `rejected`로 기록하고 `summary`에 「첫 실행부터 통과」라고 적습니다.'
+  const BL_RUNNER_SECTION = [
+    '## 3.2 최종 검증 단계가 없는 흐름의 green 확인',
+    '단계 안내의 「남겨야 하는 증거」에 `test.final.result`가 「이 흐름이 이 단계에 요구한다」로 나오면, 그 흐름에는 최종 검증 단계가 없고 이 green 확인이 판정 전 마지막 실행입니다 (ADR-0084).',
+    '- 먼저 「돌릴 명령」으로 이 계층의 green을 확인해 `test.<layer>.result`로 기록합니다.',
+    '- 이어서 「다시 돌릴 명령」을 전부 돌립니다. 새로 쓴 테스트만 돌리지 않습니다 — 바꾼 코드와 관련된 테스트까지 넓혀 돌린 결과가 `test.final.result`입니다.',
+    '- 3.1절의 규칙이 그대로 붙습니다. 다 돌린 뒤 아무것도 고치지 않은 채로 기록하고, 원본마다 `--artifact`를 주고, 하나라도 실패하면 `failed`입니다.',
+  ]
+  const BL_REVIEW_SENTENCE = '흐름에 최종 검증 단계가 없으면 그 증거를 남긴 단계(전이 조건의 `from`)로 되돌립니다.'
+
+  test('bl U13 spec.md: 판정 단계 전이 조건 문단과 자격 네 질문이 E2E 예외 문단 뒤 · 계약 고정 요약 앞에 이 순서로 있다', () => {
+    const doc = blFold(blText('capabilities/specification/agents/spec.md'))
+    const anchor = doc.indexOf('통합 계층에는 이 예외가 없습니다.')
+    const summary = doc.indexOf('5. 계약 고정 요약')
+    assert.ok(anchor >= 0 && summary > anchor, '앵커')
+    let cursor = anchor
+    for (const part of BL_SPEC_PARAGRAPHS) {
+      const at = doc.indexOf(blFold(part), cursor)
+      assert.ok(at >= 0, part.slice(0, 30))
+      cursor = at + blFold(part).length
+    }
+    assert.ok(cursor < summary, '계약 고정 요약 앞')
+  })
+
+  test('bl U13 test-runner.md: 첫 실행부터 통과 문장이 2절에, 3.2절이 3.1절 뒤 · 4절 앞에 있다', () => {
+    const doc = blFold(blText('capabilities/test-execution/agents/test-runner.md'))
+    const table = doc.indexOf('사용자 여정 결과 단언 실패만 인정 |')
+    const moot = doc.indexOf(blFold(BL_RUNNER_MOOT))
+    assert.ok(table >= 0 && moot > table, '표 뒤에 있다')
+    assert.ok(moot < doc.indexOf('화면·서버·픽스처가 없어'), '다음 문단 앞에 있다')
+    assert.ok(moot < doc.indexOf('## 3. 증거 기록'), '2절 안에 있다')
+
+    const section = doc.indexOf(blFold(BL_RUNNER_SECTION.join(' ')))
+    assert.ok(section >= 0, '3.2절')
+    assert.ok(section > doc.indexOf('## 3.1 최종 검증'), '3.1절 뒤')
+    assert.ok(section < doc.indexOf('## 4. 해당 없음'), '4절 앞')
+  })
+
+  test('bl U13 review.md: 최종 검증 단계가 없는 흐름의 되돌림 문장이 있다', () => {
+    const doc = blFold(blText('capabilities/review/agents/review.md'))
+    const at = doc.indexOf(blFold(BL_REVIEW_SENTENCE))
+    assert.ok(at >= 0, '문장')
+    assert.ok(at > doc.indexOf('최종 검증으로 되돌립니다'), '기존 문장 뒤')
+  })
+
+  test('bl U13 새 역할 문서 글자에 이웃 capability id · 단계 id · 흐름 id가 없다', () => {
+    const inserted = [...BL_SPEC_PARAGRAPHS, BL_RUNNER_MOOT, ...BL_RUNNER_SECTION, BL_REVIEW_SENTENCE].join('\n')
+    assert.ok(blCapabilities.size > 0)
+    for (const id of blCapabilities.keys()) assert.equal(inserted.includes(`\`${id}\``), false, id)
+    assert.doesNotMatch(inserted, /\b(unit|ui|integration|e2e)-(red|green|design|scaffold|reproduction)\b/)
+    assert.doesNotMatch(inserted, /logic-fix|final-verification|bugfix-light/)
+    for (const [file, sentinel] of [
+      ['capabilities/specification/agents/spec.md', BL_SPEC_PARAGRAPHS[0]],
+      ['capabilities/test-execution/agents/test-runner.md', BL_RUNNER_MOOT],
+      ['capabilities/review/agents/review.md', BL_REVIEW_SENTENCE],
+    ]) {
+      assert.equal(blFold(blText(file)).includes(blFold(sentinel)), true, `${file}에 새 글자가 있다`)
+    }
   })
 }

@@ -11,6 +11,7 @@ import {
   approvalNoticeOf,
   applicabilityJudgeStep,
   recordSelectors,
+  flowRequestedEvidence,
 } from './step.mjs'
 import { TREE_KINDS, workingTreeSha, workingTreeChanges, headFacts } from './tree.mjs'
 import { exemptionTarget, findExemption } from './exemption.mjs'
@@ -92,10 +93,16 @@ const capabilities = loadCapabilities()
 const capability = step ? capabilities.get(step.capability) : null
 const variant = capability?.variants?.[step?.variant]
 const inserted = step ? null : insertedStep(workflow, stepId, profiles)
-const declared = step ? (variant?.evidence ?? capability?.evidence ?? []) : (inserted?.evidence ?? [])
+const ownDeclared = step ? (variant?.evidence ?? capability?.evidence ?? []) : (inserted?.evidence ?? [])
+const declaredKinds = ownDeclared.map((e) => e?.kind)
+// 뒤 단계의 전이 조건이 이 단계에서 찾는 증거는 이 흐름이 요구하는 선언으로 센다.
+const flowRequested = step ? flowRequestedEvidence(workflow.steps, stepId, declaredKinds) : []
+const declared = [
+  ...ownDeclared,
+  ...flowRequested.map(({ kind }) => ({ kind, required: true, artifactRequired: true })),
+]
 // 끼워 넣은 단계의 네임스페이스 토큰도 알림에서는 선언으로 센다.
 const expected = [...declared, ...(inserted?.produces ?? []).map((kind) => ({ kind }))]
-const declaredKinds = declared.map((e) => e?.kind)
 
 const base = evidenceRoot(profilePaths)
 // 어느 트리의 것인지 적어야 하는 증거는 도구가 직접 구해 적는다 (ADR-0064).

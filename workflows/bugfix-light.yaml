@@ -1,0 +1,108 @@
+id: bugfix-light
+title: 가벼운 버그 수정
+when: unit 한 계층에서 재현되고 새 모듈 · 문서 영향이 없는 작은 버그 수정
+description: >-
+  unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 재현 · red · 수정 · green · 판정 여섯 단계로 끝낸다.
+  시작 전에 계약 고정 역할 문서의 자격 네 질문에 답해 본다 (ADR-0084). 요구사항 · 스캐폴드 · 문서 ·
+  최종 검증 단계와 ui · 통합 · E2E 단계가 없다. 자격 넷 가운데 하나라도 벗어나면 판정으로 갈 수 없다 —
+  멈추고 bugfix를 요구사항 단계부터 다시 시작한다. 증거는 이어받지 않는다.
+
+# 요구사항 단계가 없다. 요청 자체가 완결된 요구사항이라는 것이 이 흐름의 전제다 (ADR-0045와 같다).
+# 스캐폴드 단계도 없다. 새 모듈이 없다는 것이 이 흐름의 전제이고, 스캐폴드의 산출을 흐름 밖에서
+# 충족된 전제로 적는다. 충족되지 않으면 되돌릴 곳이 흐름 안에 없다 — bugfix로 다시 시작한다 (ADR-0014 · ADR-0084).
+assumes:
+  - requirements.spec
+  - requirements.completed
+  - implementation.logic-scaffold.completed
+
+steps:
+  # 진입점이다. 계약 · 테스트 계획을 고정하고 자격 넷을 판정한다. 하나라도 벗어나면 여기서 멈춘다.
+  - id: specification
+    capability: specification
+    trigger: manual
+    produces: [specification.contract, specification.testids, specification.test-plan, specification.completed]
+
+  - id: unit-reproduction
+    capability: test-design
+    variant: unit
+    trigger: automatic
+    dependsOn: [specification]
+    expect:
+      - { evidence: contract-diff, status: recorded, from: specification }
+    produces: [test-design.unit.suite, test-design.unit.completed]
+
+  # 스캐폴드가 없으므로 재현 테스트가 아직 없는 모듈을 부르면 모듈 해석 실패로 rejected가 난다 —
+  # 자격 밖이다. 첫 실행부터 통과해도 rejected다 — unit에서 재현되지 않았다.
+  - id: unit-red
+    capability: test-execution
+    variant: unit
+    trigger: automatic
+    dependsOn: [unit-reproduction]
+    expect:
+      - { evidence: changed-files, status: recorded, from: unit-reproduction }
+    produces: [test.unit.red-confirmed]
+
+  - id: logic-fix
+    capability: implementation
+    variant: logic
+    gate: require-red-evidence
+    trigger: automatic
+    dependsOn: [unit-red]
+    expect:
+      - { evidence: test.unit.red-proof, status: confirmed, from: unit-red }
+    produces: [implementation.patch, implementation.summary, implementation.completed, implementation.logic.completed]
+
+  # 최종 검증 단계가 없다. 이 green 확인이 판정 전 마지막 실행이고, 바꾼 코드와 관련된 테스트를
+  # 넓혀 돌린 결과를 test.final.result로 함께 남긴다 — review의 전이 조건이 그것을 여기서 찾는다 (ADR-0043 · ADR-0084).
+  - id: unit-green
+    capability: test-execution
+    variant: unit
+    trigger: automatic
+    dependsOn: [logic-fix]
+    expect:
+      - { evidence: changed-files, status: recorded, from: logic-fix }
+    produces: [test.unit.completed]
+
+  # 자격 넷이 전이 조건이다. 하나라도 벗어나면 판정으로 갈 수 없다.
+  #   (가) unit 한 계층 재현 · (나) 새 모듈 없음 — red가 단언 실패로 확인됐다
+  #   (다) 문서 영향 해당 없음 · (라) ui · 통합 · E2E 해당 없음
+  # 통합 · E2E의 해당 없음에는 사람의 승인이 붙는다 (ADR-0066). 통합 계층에는 면제가 없어
+  # E2E 면제(ADR-0081)가 있어도 승인은 늘 필요하다.
+  - id: review
+    capability: review
+    gate: [require-test-evidence, require-documentation-evidence]
+    trigger: automatic
+    dependsOn: [unit-green]
+    expect:
+      - { evidence: test.unit.result, status: passed, from: unit-green }
+      - { evidence: test.final.result, status: passed, from: unit-green }
+      - { evidence: test.unit.red-proof, status: confirmed, from: unit-red }
+      - { evidence: documentation-impact, status: not-applicable, from: specification }
+      - { evidence: test.ui.applicability, status: not-applicable, from: specification }
+      - { evidence: test.integration.applicability, status: not-applicable, from: specification }
+      - { evidence: test.e2e.applicability, status: not-applicable, from: specification }
+      - { evidence: approval-record, status: granted, from: specification }
+    produces: [review.verdict, review.completed]
+
+  # Git 작업은 전부 수동이며 서로 연쇄하지 않는다.
+  - { id: inspect, capability: git-operations, variant: inspect, trigger: manual, produces: [git.inspection] }
+  - { id: commit, capability: git-operations, variant: commit, trigger: manual, produces: [git.commit-ref] }
+  - { id: push, capability: git-operations, variant: push, trigger: manual, produces: [git.push-ref] }
+  - { id: pr-preview, capability: git-operations, variant: pr-preview, trigger: manual, produces: [git.pr-preview] }
+  - id: pr-create
+    capability: git-operations
+    variant: pr-create
+    trigger: manual
+    dependsOn: [review]
+    # 실패 판정인 채 PR이 나가지 않게 한다 (ADR-0043).
+    expect:
+      - { evidence: review-verdict, status: passed, from: review }
+    produces: [git.pr-ref]
+  - id: pr-update
+    capability: git-operations
+    variant: pr-update
+    trigger: manual
+    dependsOn: [review]
+    expect:
+      - { evidence: review-verdict, status: passed, from: review }
+    produces: [git.pr-ref]

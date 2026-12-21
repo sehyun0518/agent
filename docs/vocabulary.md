@@ -118,7 +118,7 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | `test.e2e.human-check` | 러너가 있는 계층에서 러너가 판정하지 못해 사람이 확인한 잔여분 | `passed` · `failed` · `pending` |
 | `test.<layer>.applicability` | 이 변경에 그 계층이 해당되는지, 아니면 왜 아닌지 | `applicable` · `not-applicable` |
 | `documentation-impact` | 이 변경이 어떤 문서에 영향을 주는지, 없다면 왜 없는지 | `required` · `not-applicable` |
-| `test.final.result` | 판정 직전 트리에서 러너가 있는 계층을 전부 다시 돌린 결과 | `passed` · `failed` · `errored` |
+| `test.final.result` | 판정 직전 트리에서 러너가 있는 계층을 전부 다시 돌린 결과. 최종 검증 단계가 없는 흐름에서는 green 확인 단계가 남긴다 (ADR-0084) | `passed` · `failed` · `errored` |
 | `review-findings` | 지적 목록 + 우선순위 + 소유자 | `recorded` |
 | `review-verdict` | 최종 판정과 판정한 트리 | `passed` · `failed` |
 | `policy-decision` | 정책 판정 기록 (허용/거부 + 근거 정책 id) | `allowed` · `denied` |
@@ -238,8 +238,8 @@ evidence:
   `step`은 흐름의 **어디**인가(위치)다. 역할로는 단계를 못 가린다 — `test-execution#unit`이
   `unit-red`와 `unit-green` 둘 다이고, `change`·`bugfix`에서 여덟 곳이 그렇다. 게이트의
   `expect.from`이 찾는 것은 `step`이다 (ADR-0033).
-- **`workflow`는 기록 명령이 적는다.** 단계 id는 흐름끼리 겹친다 — `change`와 `change-light`의
-  `specification`이 그렇다. 이 값이 없으면 어느 흐름으로 돌리다 적은 레코드인지 기록만으로는
+- **`workflow`는 기록 명령이 적는다.** 단계 id는 흐름끼리 겹친다 — `change` · `change-light` · `bugfix` ·
+  `bugfix-light`의 `specification`이 그렇다. 이 값이 없으면 어느 흐름으로 돌리다 적은 레코드인지 기록만으로는
   알 수 없다. 전이 조건은 이 값을 보지 않고, 없는 레코드도 그대로 읽는다 (ADR-0071).
 - `status`는 워크플로 전이 조건이 대조하는 값이다. 상태 머신이 아니라 이 값이 전이를 결정한다.
 - 레코드는 `npm run record`로 적는다. 이 형식에 맞지 않으면 적지 않는다 (ADR-0052).
