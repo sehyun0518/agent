@@ -353,3 +353,59 @@ test('E20: 커밋된 테스트 작성 역할 본문이 쓰기 경계 예외와 �
   assert.ok(read('.codex/agents/tester.md').includes(source))
   assert.ok(read('.codex/agents/tester.toml').includes(source))
 })
+
+const RETURN_CAP_ROLES = [
+  ['decision-facilitator', 'capabilities/decision/agents/decision-facilitator.md'],
+  ['documentation', 'capabilities/documentation/agents/documentation.md'],
+  ['implementation', 'capabilities/implementation/agents/implementation.md'],
+  ['incident-responder', 'capabilities/incident/agents/incident-responder.md'],
+  ['investigator', 'capabilities/investigation/agents/investigator.md'],
+  ['performance-analyst', 'capabilities/performance/agents/performance-analyst.md'],
+  ['spec', 'capabilities/specification/agents/spec.md'],
+  ['tester', 'capabilities/test-design/agents/tester.md'],
+]
+
+const RETURN_CAP_FIRST =
+  '**반환은 1,200바이트를 넘기지 않습니다** (ADR-0083). 한글 한 글자는 3바이트라 한글로만 쓰면 400자 남짓입니다. 넘칠 내용은 줄여 버리지 않고 실행 폴더(`.harness/runs/<runId>/`)의 원본 파일에 적고, 반환에는 그 경로를 적습니다. 원본 파일은 이 문서가 실행 폴더 안에 정한 파일이 있으면 그 파일이고, 없으면 `<단계 id>-report.md`입니다. 같은 이름이 이미 있으면 덮어쓰지 않고 `-2`부터 번호를 붙입니다. 증거 레코드가 상한 안에 다 들어가지 않으면 원본 파일의 「증거」 절에 적고, 반환의 증거 칸에는 그 절과 건수만 적습니다. 파일 쓰기가 거부돼 원본을 쓰지 못했으면 이 상한을 따르지 않고 넘칠 내용을 반환에 그대로 두고, 막힌 것 칸에 쓰지 못했다고 적습니다.'
+const RETURN_CAP_SHAPE =
+  '반환의 꼴은 아래 다섯 칸입니다. 위 넷 가운데 파일 경로는 바꾼 파일과 원본 두 칸으로 나누고, 넷째는 막힌 것 칸에 적습니다.'
+const RETURN_CAP_LINES = [
+  '결과       됐다 — <한 줄>',
+  '바꾼 파일  <경로> · <경로>',
+  '원본       .harness/runs/<runId>/<파일>',
+  '증거       <kind> <status> — <summary> · <artifact>',
+  '막힌 것    없음',
+]
+const RETURN_CAP_LAST =
+  '증거 칸은 한 건에 한 줄이라, 여러 건이면 그 칸이 여러 줄이 됩니다. 바꾼 파일 · 원본 · 막힌 것은 없으면 「없음」이라고 적습니다 — 원본이 「없음」이면 넘칠 내용이 없었다는 뜻입니다. 실행 id를 받지 못했으면 지어내지 않습니다. 이 문서가 그때 할 일을 따로 정했으면 그것을 따르고, 아니면 원본을 쓰지 않고 넘칠 내용을 반환에 그대로 둔 채 막힌 것 줄에 「원본 없음 — 실행 id를 받지 못했다」를 적습니다.'
+
+test('E21: 커밋된 쓰기 역할 여덟이 반환 상한 문단 · 다섯 줄 꼴을 순서대로 담고 읽기 전용 역할에는 상한이 없다', () => {
+  for (const [name, source] of RETURN_CAP_ROLES) {
+    const text = read(`.claude/agents/${name}.md`)
+    const starts = inOrder(text, [
+      '넣지 않는 것:',
+      RETURN_CAP_FIRST,
+      RETURN_CAP_SHAPE,
+      ...RETURN_CAP_LINES,
+      RETURN_CAP_LAST,
+    ])
+    assert.equal(starts.length, 9, name)
+    assert.ok(read(`.codex/agents/${name}.md`).includes(source), `${name} codex md`)
+    assert.ok(read(`.codex/agents/${name}.toml`).includes(source), `${name} codex toml`)
+  }
+  for (const name of ['review', 'test-runner', 'discussion', 'git-operator', 'rollout-operator']) {
+    const text = read(`.claude/agents/${name}.md`)
+    assert.ok(!text.includes('1,200바이트'), `${name}: 1,200바이트`)
+    assert.ok(!text.includes('ADR-0083'), `${name}: ADR-0083`)
+  }
+})
+
+test('E22: 커밋된 /record 명령이 --and 사용법을 담고 설명에 한 건이 없다', () => {
+  const text = read('.claude/commands/record.md')
+  assert.ok(text.includes('[--and <kind> <status> ...]...'))
+  assert.ok(text.includes('[--artifact <경로>]...'))
+  const description = text.split('\n').find((line) => line.startsWith('description:'))
+  assert.ok(description, 'description 줄')
+  assert.ok(description.includes('--and'))
+  assert.ok(!description.includes('한 건'))
+})

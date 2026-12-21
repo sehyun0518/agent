@@ -148,6 +148,109 @@ const REFUSAL = {
     () => '이 파일 끝에는 덧붙일 수 없다 — 목록이 한 줄 모양이거나 evidence: 뒤에 다른 키가 있다',
 }
 
+/**
+ * 기록 명령의 인자를 건으로 나눈다. `used`의 자리(프로파일 인자)는 건너뛴다.
+ * @param {string[]} args process.argv.slice(2)
+ * @param {Set<number>} [used]
+ * @returns {{workflowId: string, stepId: string, entries: Array<{kind: string, status: string, summary?: string, artifacts: string[], producedBy?: string}>, run?: string, dryRun: boolean}
+ *   | {error: 'missing-value', flag: string} | {error: 'unknown-flag', flag: string} | {error: 'usage'}}
+ */
+export function parseRecordArgs(args, used) {
+  const list = Array.isArray(args) ? args : []
+  const skipped = used instanceof Set ? used : new Set()
+  const VALUE_FLAGS = ['--summary', '--artifact', '--produced-by', '--run']
+
+  for (let i = 0; i < list.length; i += 1) {
+    if (skipped.has(i) || !VALUE_FLAGS.includes(list[i])) continue
+    const value = list[i + 1]
+    if (value === undefined || value.startsWith('--')) return { error: 'missing-value', flag: list[i] }
+    i += 1
+  }
+
+  const segments = [{ places: [], artifacts: [] }]
+  let run
+  let dryRun = false
+  for (let i = 0; i < list.length; i += 1) {
+    if (skipped.has(i)) continue
+    const arg = list[i]
+    const segment = segments[segments.length - 1]
+    if (VALUE_FLAGS.includes(arg)) {
+      const value = list[i + 1]
+      i += 1
+      if (arg === '--artifact') segment.artifacts.push(value)
+      else if (arg === '--run') run = value
+      else if (arg === '--summary') segment.summary = value
+      else segment.producedBy = value
+    } else if (arg === '--and') segments.push({ places: [], artifacts: [] })
+    else if (arg === '--dry-run') dryRun = true
+    else if (arg.startsWith('--')) return { error: 'unknown-flag', flag: arg }
+    else segment.places.push(arg)
+  }
+
+  const [first, ...later] = segments
+  const shaped = first.places.length === 4 && later.every((s) => s.places.length === 2)
+  if (!shaped || segments.some((s) => s.places.includes(''))) return { error: 'usage' }
+
+  const [workflowId, stepId, ...firstPair] = first.places
+  const entries = [[firstPair, first], ...later.map((s) => [s.places, s])].map(([[kind, status], s]) => ({
+    kind,
+    status,
+    ...(s.summary !== undefined && { summary: s.summary }),
+    artifacts: s.artifacts,
+    ...(s.producedBy !== undefined && { producedBy: s.producedBy }),
+  }))
+  return { workflowId, stepId, entries, ...(run !== undefined && { run }), dryRun }
+}
+
+/**
+ * 레코드 여럿을 차례로 덧붙인 본문. 한 건마다 appendRecord와 같은 확인을 거친다.
+ * @param {string|null} text
+ * @param {object[]} records
+ * @param {(text: string) => unknown} parse
+ * @returns {{text: string, count: number} | {error: string, detail?: string, index?: number}}
+ */
+export function appendRecords(text, records, parse) {
+  if (!Array.isArray(records) || records.length === 0) return { error: 'no-records' }
+  let current = text
+  let count = 0
+  for (const [i, record] of records.entries()) {
+    const result = appendRecord(current, record, parse)
+    if (result.error) return { ...result, index: i + 1 }
+    current = result.text
+    count = result.count
+  }
+  return { text: current, count }
+}
+
+/** @param {{shown: string, records: object[], count: number}} input @returns {string[]} */
+export function batchWrittenLines({ shown, records, count }) {
+  const total = records.length
+  return [
+    `적었다 — ${shown}  ${total}건 (${count - total + 1} – ${count}번째)`,
+    ...records.map((r) => `  ${r.kind} ${r.status}`),
+  ]
+}
+
+/** @param {{shown: string, records: object[]}} input @returns {string[]} */
+export function batchDryRunLines({ shown, records }) {
+  return [
+    `적지 않았다 (--dry-run). ${shown}에 ${records.length}건이 이렇게 덧붙는다:`,
+    '',
+    ...records.flatMap((r) => renderRecord(r).trimEnd().split('\n')),
+  ]
+}
+
+/** @param {{total: number, refused: Array<{index: number, kind: string, status: string, problems: Array<{problem: string, detail?: string}>}>}} input @returns {string[]} */
+export function batchRefusalLines({ total, refused }) {
+  return [
+    `적지 않았다 — ${total}건 가운데 ${refused.length}건이 맞지 않아 아무것도 적지 않았다.`,
+    ...refused.flatMap((r) => [
+      `  ${r.index}번째  ${r.kind} ${r.status}`,
+      ...r.problems.map((p) => `    ${describeRefusal(p)}`),
+    ]),
+  ]
+}
+
 export function describeRefusal({ problem, error, detail }) {
   const key = problem ?? error
   return (REFUSAL[key] ?? (() => key))(detail)

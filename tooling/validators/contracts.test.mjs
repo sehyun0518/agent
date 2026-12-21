@@ -11479,3 +11479,648 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     })
   })
 }
+
+// ---------------------------------------------------------------- 넘어가는 단계 묶음 · 여러 건 기록 · 쓰기 역할의 반환 상한
+{
+  const stepMod = await import('../briefing/step.mjs')
+  const recordMod = await import('../briefing/record.mjs')
+  const { stepsAfter, bundleRoleOf, passThroughNoticeLines, passThroughBundleOf, renderPassThroughBundle, recordSelectors } = stepMod
+  const { parseRecordArgs, appendRecords, batchWrittenLines, batchDryRunLines, batchRefusalLines, appendRecord, renderRecord, buildRecord } = recordMod
+  const { renderExemptionNotice, exemptLine, findExemption } = await import('../briefing/exemption.mjs')
+  const { loadCapabilities } = await import('../briefing/load.mjs')
+  const { readFileSync } = await import('node:fs')
+  const { fileURLToPath } = await import('node:url')
+
+  const realCaps = loadCapabilities()
+  const flowOf = (id) => parseYaml(readFileSync(new URL(`../../workflows/${id}.yaml`, import.meta.url), 'utf8'))
+  const rec = (kind, status, step = 'specification') => ({ kind, status, step })
+  const naOf = (layer) => rec(`test.${layer}.applicability`, 'not-applicable')
+  const okOf = (layer) => rec(`test.${layer}.applicability`, 'applicable')
+  const GRANTED = rec('approval-record', 'granted')
+  const briefOf = (wfId, stepId, evidence, profiles = []) =>
+    buildStepBriefing({ workflow: flowOf(wfId), stepId, capabilities: realCaps, profiles, evidence })
+  const bundleFrom = (wfId, start, evidence, profiles = []) => {
+    const first = briefOf(wfId, start, evidence, profiles)
+    const following = stepsAfter(flowOf(wfId), start, profiles).map((id) => briefOf(wfId, id, evidence, profiles))
+    return passThroughBundleOf(first, following)
+  }
+  const shape = (bundle) => bundle && { steps: bundle.steps.map((s) => s.step), next: bundle.next }
+  const nonEmpty = (lines) => lines.filter((line) => line !== '')
+  const inOrder = (lines, wanted) => {
+    let at = 0
+    for (const line of wanted) {
+      const found = lines.indexOf(line, at)
+      if (found === -1) return false
+      at = found + 1
+    }
+    return true
+  }
+
+  const APPROVED_LINE = '  ✓ 사람의 승인 기록이 있다 (approval-record = granted)'
+  const PROFILE_FILE = '.agent-harness/profile.yaml'
+  const PATTERNS_ = ['docs/**', 'README.md']
+  const exemptionOf = (files) => ({
+    patterns: PATTERNS_,
+    profileFiles: [PROFILE_FILE],
+    changes: { files },
+    head: { topLevel: true, committed: [PROFILE_FILE] },
+  })
+  const passBrief = (reason, layer, extra = {}) => ({ step: 's', workflow: 'change', passThrough: { reason, layer }, approval: null, ...extra })
+  const STOP_TEXT = {
+    blocked: '판정이 이 흐름의 뒤 단계와 어긋난다 (ADR-0067)',
+    approval: '사람의 승인 기록이 없다 (ADR-0066)',
+    deviation: '승인되지 않은 계약 이탈 기록이 있다 (ADR-0078)',
+    stale: '앞 단계를 다시 한 뒤로 이 단계의 근거가 낡았을 수 있다 (ADR-0080)',
+  }
+
+  test('lean U1 stepsAfter: 진행 순서에서 이 단계 뒤의 id만 낸다', () => {
+    const change = flowOf('change')
+    assert.deepEqual(stepsAfter(change, 'ui-scaffold', []), [
+      'ui-design', 'ui-red', 'ui-implementation', 'ui-green',
+      'integration-design', 'integration-red', 'integration-implementation', 'integration-green',
+      'e2e-design', 'e2e-red', 'e2e-implementation', 'e2e-green',
+      'documentation', 'final-verification', 'review',
+    ])
+    assert.deepEqual(stepsAfter(change, 'review', []), [])
+    assert.deepEqual(stepsAfter(change, 'commit', []), [])
+    assert.deepEqual(stepsAfter(change, 'no-such-step', []), [])
+  })
+
+  test('lean U1 stepsAfter: 팩이 끼운 단계는 제 자리에 든다', () => {
+    const profiles = [
+      { id: 'p', workflowExtensions: [{ workflow: '*', insert: [{ id: 'audit', runner: 'auditor', mode: 'before', anchorCapability: 'documentation' }] }] },
+    ]
+    const after = stepsAfter(flowOf('change'), 'e2e-implementation', profiles)
+    assert.deepEqual(after, ['e2e-green', 'audit', 'documentation', 'final-verification', 'review'])
+  })
+
+  test('lean U2 bundleRoleOf: 안내의 자리를 work · pass · stop으로 가른다', () => {
+    const WORK = { role: 'work' }
+    const PASS = { role: 'pass' }
+    const stop = (...reasons) => ({ role: 'stop', reasons })
+    const EXEMPT_OK = exemptionOf(['docs/a.md', 'README.md'])
+    const EXEMPT_NO = exemptionOf(['src/x.js'])
+    const dev = (approval) => ({ records: [{ step: 'logic', summary: 's', artifact: 'a.md' }], approval })
+    const cases = [
+      ['null', null, WORK],
+      ['undefined', undefined, WORK],
+      ['빈 객체', {}, WORK],
+      ['passThrough null', { passThrough: null }, WORK],
+      ['moot', passBrief('moot', 'integration'), PASS],
+      ['ui 해당 없음', passBrief('not-applicable', 'ui'), PASS],
+      ['승인 있음', passBrief('not-applicable', 'integration', { approval: 'granted' }), PASS],
+      ['승인 없음', passBrief('not-applicable', 'integration', { approval: 'missing' }), stop('approval')],
+      ['e2e 승인 없음 면제', passBrief('not-applicable', 'e2e', { approval: 'missing', exemption: EXEMPT_OK }), PASS],
+      ['e2e 승인 없음 면제 불성립', passBrief('not-applicable', 'e2e', { approval: 'missing', exemption: EXEMPT_NO }), stop('approval')],
+      ['e2e 승인 있음 면제 불성립', passBrief('not-applicable', 'e2e', { approval: 'granted', exemption: EXEMPT_NO }), PASS],
+      ['이탈 승인 없음', passBrief('moot', 'integration', { deviationNotice: dev('missing') }), stop('deviation')],
+      ['이탈 승인 있음', passBrief('moot', 'integration', { deviationNotice: dev('granted') }), PASS],
+      ['풀린 이탈만', passBrief('moot', 'integration', { deviationNotice: { records: [], resolved: [{ deviation: 1, refreeze: 2 }], approval: 'missing' } }), PASS],
+      ['낡은 근거', passBrief('moot', 'integration', { staleNotice: { rerun: ['specification'], judge: false } }), stop('stale')],
+      [
+        '여럿',
+        passBrief('not-applicable', 'integration', { approval: 'missing', blocked: [{ evidence: 'x', actual: 'y', step: 'z', wanted: 'w' }], staleNotice: { rerun: ['specification'] } }),
+        stop('blocked', 'approval', 'stale'),
+      ],
+    ]
+    for (const [label, input, expected] of cases) assert.deepEqual(bundleRoleOf(input), expected, label)
+  })
+
+  test('lean U3 passThroughNoticeLines: 그 단계를 따로 부른 안내의 같은 줄이다', () => {
+    const base = [okOf('ui'), naOf('integration')]
+    const quiet = briefOf('change', 'integration-implementation', [
+      naOf('ui'), okOf('integration'), okOf('e2e'), rec('test.integration.red-proof', 'moot', 'integration-red'), rec('test.integration.result', 'passed', 'integration-red'),
+    ])
+    assert.equal(quiet.passThrough?.reason, 'moot')
+    assert.deepEqual(passThroughNoticeLines(quiet), [])
+
+    const approved = briefOf('change', 'integration-design', [...base, GRANTED])
+    assert.deepEqual(passThroughNoticeLines(approved), [APPROVED_LINE])
+    assert.equal(inOrder(renderStepBriefing(approved).split('\n'), passThroughNoticeLines(approved)), true)
+
+    const exempt = { ...briefOf('change', 'e2e-design', [naOf('e2e')]), exemption: exemptionOf(['docs/a.md', 'README.md']) }
+    const finding = findExemption(exempt.exemption)
+    const expectedExempt = [...nonEmpty(renderExemptionNotice(finding, false)), `  ${exemptLine(finding)}`]
+    assert.equal(expectedExempt.length, 5)
+    assert.deepEqual(passThroughNoticeLines(exempt), expectedExempt)
+    assert.equal(inOrder(renderStepBriefing(exempt).split('\n'), expectedExempt), true)
+
+    const deviated = briefOf('change', 'integration-design', [
+      ...base, GRANTED, { kind: 'contract-deviation', status: 'recorded', step: 'logic', summary: '모양을 바꿈', artifact: 'dev.md' },
+    ])
+    const expectedDeviation = [...nonEmpty(stepMod.renderDeviationNotice(deviated.deviationNotice, 'change', recordSelectors(deviated))), APPROVED_LINE]
+    assert.equal(expectedDeviation.length, 5)
+    assert.deepEqual(passThroughNoticeLines(deviated), expectedDeviation)
+    assert.equal(inOrder(renderStepBriefing(deviated).split('\n'), expectedDeviation), true)
+  })
+
+  test('lean U3 passThroughNoticeLines: 넘어가지 않는 안내는 알림 구간만 낸다', () => {
+    const work = briefOf('change', 'specification', [])
+    assert.deepEqual(passThroughNoticeLines(work), [])
+    assert.deepEqual(passThroughNoticeLines(null), [])
+  })
+
+  test('lean U4 passThroughBundleOf: 첫 pass가 아닌 안내에서 묶기를 멈춘다', () => {
+    const pass = (id, extra = {}) => ({ step: id, workflow: 'change', passThrough: { reason: 'not-applicable', layer: 'ui' }, approval: null, ...extra })
+    const entry = (id, extra = {}) => ({ step: id, reason: 'not-applicable', layer: 'ui', notices: [], ...extra })
+    const work = (id) => ({ step: id, workflow: 'change' })
+    const stopper = (id) => pass(id, { passThrough: { reason: 'not-applicable', layer: 'integration' }, approval: 'missing' })
+    const start = pass('a')
+
+    assert.equal(passThroughBundleOf(work('w'), [pass('b')]), null)
+    assert.equal(passThroughBundleOf(stopper('s'), [pass('b')]), null)
+    assert.deepEqual(passThroughBundleOf(start, [pass('b'), pass('c'), work('d')]), {
+      steps: [entry('b'), entry('c')],
+      next: { step: 'd', stop: null },
+    })
+    assert.deepEqual(passThroughBundleOf(start, [pass('b'), stopper('s')]), {
+      steps: [entry('b')],
+      next: { step: 's', stop: ['approval'] },
+    })
+    assert.deepEqual(passThroughBundleOf(start, []), { steps: [], next: null })
+    assert.deepEqual(passThroughBundleOf(start, [pass('b'), pass('c')]), { steps: [entry('b'), entry('c')], next: null })
+    assert.deepEqual(passThroughBundleOf(start, undefined), { steps: [], next: null })
+    assert.deepEqual(passThroughBundleOf(start, [work('w'), pass('b')]), { steps: [], next: { step: 'w', stop: null } })
+    const moot = pass('m', { passThrough: { reason: 'moot', layer: 'integration' } })
+    assert.deepEqual(passThroughBundleOf(start, [moot, work('d')]), {
+      steps: [{ step: 'm', reason: 'moot', layer: 'integration', notices: [] }],
+      next: { step: 'd', stop: null },
+    })
+    const granted = pass('g', { passThrough: { reason: 'not-applicable', layer: 'integration' }, approval: 'granted' })
+    assert.deepEqual(passThroughBundleOf(start, [granted, work('d')]), {
+      steps: [{ step: 'g', reason: 'not-applicable', layer: 'integration', notices: [APPROVED_LINE] }],
+      next: { step: 'd', stop: null },
+    })
+  })
+
+  test('lean U4 passThroughBundleOf: 입력을 바꾸지 않는다', () => {
+    const start = passBrief('moot', 'integration')
+    const following = [passBrief('moot', 'integration', { step: 'b' }), { step: 'w', workflow: 'change' }]
+    const before = structuredClone([start, following])
+    const result = passThroughBundleOf(start, following)
+    assert.deepEqual([start, following], before)
+    assert.deepEqual(result, {
+      steps: [{ step: 'b', reason: 'moot', layer: 'integration', notices: [] }],
+      next: { step: 'w', stop: null },
+    })
+  })
+
+  test('lean U5 renderPassThroughBundle: 묶음과 다음 단계 줄의 글자', () => {
+    const quiet = (id, layer) => ({ step: id, reason: 'not-applicable', layer, notices: [] })
+    const approved = (id) => ({ step: id, reason: 'not-applicable', layer: 'integration', notices: [APPROVED_LINE] })
+    const bundle = {
+      steps: [
+        quiet('ui-design', 'ui'), quiet('ui-red', 'ui'), quiet('ui-implementation', 'ui'), quiet('ui-green', 'ui'),
+        approved('integration-design'), approved('integration-red'), approved('integration-implementation'), approved('integration-green'),
+      ],
+      next: { step: 'e2e-design', stop: null },
+    }
+    const notApplicable = (id, layer) => `  ${id} — ${layer} 계층 해당 없음 (ADR-0038)`
+    assert.deepEqual(renderPassThroughBundle(bundle, 'change', ' --profile p --run r1'), [
+      '',
+      '이어서 넘어가는 단계  (8개)',
+      notApplicable('ui-design', 'ui'),
+      notApplicable('ui-red', 'ui'),
+      notApplicable('ui-implementation', 'ui'),
+      notApplicable('ui-green', 'ui'),
+      notApplicable('integration-design', 'integration'),
+      `    ${APPROVED_LINE}`,
+      notApplicable('integration-red', 'integration'),
+      `    ${APPROVED_LINE}`,
+      notApplicable('integration-implementation', 'integration'),
+      `    ${APPROVED_LINE}`,
+      notApplicable('integration-green', 'integration'),
+      `    ${APPROVED_LINE}`,
+      '다음 단계  e2e-design — 할 일이 있다',
+      '  npm run step -- change e2e-design --profile p --run r1',
+    ])
+  })
+
+  test('lean U5 renderPassThroughBundle: 단계 없이 멈출 단계만 가리킨다', () => {
+    assert.deepEqual(renderPassThroughBundle({ steps: [], next: { step: 'integration-design', stop: ['approval'] } }, 'change', ' --profile p --run r1'), [
+      '',
+      `다음 단계  integration-design — 넘어가는 단계이지만 여기서 멈춘다: ${STOP_TEXT.approval}`,
+      '  npm run step -- change integration-design --profile p --run r1',
+    ])
+  })
+
+  test('lean U5 renderPassThroughBundle: 멈춤 까닭이 여럿이면 가운뎃점으로 잇고 선택자는 비어도 된다', () => {
+    const all = ['blocked', 'approval', 'deviation', 'stale']
+    assert.deepEqual(renderPassThroughBundle({ steps: [], next: { step: 'x', stop: all } }, 'change'), [
+      '',
+      `다음 단계  x — 넘어가는 단계이지만 여기서 멈춘다: ${all.map((r) => STOP_TEXT[r]).join(' · ')}`,
+      '  npm run step -- change x',
+    ])
+  })
+
+  test('lean U5 renderPassThroughBundle: 다음이 없으면 여는 명령 줄이 없다', () => {
+    const END = '다음 단계  없다 — 진행 순서가 여기서 끝난다. Git 단계는 따로 부른다'
+    assert.deepEqual(renderPassThroughBundle({ steps: [], next: null }, 'change', ' --run r1'), ['', END])
+    const moot = { step: 'integration-green', reason: 'moot', layer: 'integration', notices: [] }
+    assert.deepEqual(renderPassThroughBundle({ steps: [moot], next: null }, 'change', ' --run r1'), [
+      '',
+      '이어서 넘어가는 단계  (1개)',
+      '  integration-green — integration 계층의 테스트가 처음부터 통과했다 (ADR-0056)',
+      END,
+    ])
+  })
+
+  test('lean U5 renderPassThroughBundle: 묶음이 객체가 아니면 빈 배열이다', () => {
+    assert.deepEqual(renderPassThroughBundle(null, 'change', ' --run r1'), [])
+    assert.deepEqual(renderPassThroughBundle(undefined, 'change'), [])
+  })
+
+  test('lean U6 renderStepBriefing: 묶음 줄은 넘어간다 구간 바로 뒤에 놓이고 키가 없으면 출력이 같다', () => {
+    const b = briefOf('change', 'ui-scaffold', [naOf('ui'), okOf('integration'), okOf('e2e')])
+    const plain = renderStepBriefing(b)
+    const bundle = {
+      steps: [{ step: 'ui-design', reason: 'not-applicable', layer: 'ui', notices: [] }],
+      next: { step: 'integration-design', stop: null },
+    }
+    const lines = renderPassThroughBundle(bundle, b.workflow, recordSelectors(b))
+    assert.equal(lines.length > 0, true)
+    const withBundle = renderStepBriefing({ ...b, passThroughBundle: bundle })
+    assert.equal(withBundle.replace(`\n${lines.join('\n')}`, ''), plain)
+    const out = withBundle.split('\n')
+    const at = out.indexOf('이어서 넘어가는 단계  (1개)')
+    assert.equal(at > 1, true)
+    assert.equal(out[at - 1], '')
+    assert.match(out[at - 2], /역할을 부르지 않고 증거도 남기지 않는다/)
+    assert.equal(plain.includes('이어서 넘어가는 단계'), false)
+  })
+
+  test('lean U7 실제 흐름: change에서 해당 없음 계층을 묶고 할 일이 있는 단계를 가리킨다', () => {
+    const ev = [naOf('ui'), naOf('integration'), okOf('e2e'), GRANTED]
+    assert.deepEqual(shape(bundleFrom('change', 'ui-scaffold', ev)), {
+      steps: ['ui-design', 'ui-red', 'ui-implementation', 'ui-green', 'integration-design', 'integration-red', 'integration-implementation', 'integration-green'],
+      next: { step: 'e2e-design', stop: null },
+    })
+    assert.deepEqual(shape(bundleFrom('change', 'ui-scaffold', [naOf('ui'), naOf('integration'), okOf('e2e')])), {
+      steps: ['ui-design', 'ui-red', 'ui-implementation', 'ui-green'],
+      next: { step: 'integration-design', stop: ['approval'] },
+    })
+  })
+
+  test('lean U7 실제 흐름: 묶인 단계의 까닭과 계층이 안내와 같다', () => {
+    const bundle = bundleFrom('change', 'ui-scaffold', [naOf('ui'), naOf('integration'), okOf('e2e'), GRANTED])
+    assert.deepEqual(
+      bundle?.steps.map((s) => [s.reason, s.layer]),
+      [...Array(4).fill(['not-applicable', 'ui']), ...Array(4).fill(['not-applicable', 'integration'])],
+    )
+    assert.deepEqual(bundle?.steps.map((s) => s.notices), [...Array(4).fill([]), ...Array(4).fill([APPROVED_LINE])])
+  })
+
+  test('lean U7 실제 흐름: bugfix · change-light', () => {
+    const ev = [naOf('ui'), naOf('integration'), okOf('e2e'), GRANTED]
+    assert.deepEqual(shape(bundleFrom('bugfix', 'ui-scaffold', ev)), {
+      steps: [
+        'ui-reproduction', 'ui-red', 'ui-fix', 'ui-green',
+        'integration-reproduction', 'integration-red', 'integration-fix', 'integration-green',
+      ],
+      next: { step: 'e2e-reproduction', stop: null },
+    })
+    assert.deepEqual(shape(bundleFrom('change-light', 'ui-scaffold', [naOf('ui')])), {
+      steps: ['ui-design', 'ui-red', 'ui-implementation', 'ui-green'],
+      next: { step: 'documentation', stop: null },
+    })
+  })
+
+  test('lean U8 경계 사례: 해당 없음과 moot가 함께면 승인 대기가 먼저다', () => {
+    const b = briefOf('change', 'integration-implementation', [
+      okOf('ui'), naOf('integration'), okOf('e2e'),
+      rec('test.integration.red-proof', 'moot', 'integration-red'), rec('test.integration.result', 'passed', 'integration-red'),
+    ])
+    assert.equal(b?.passThrough?.reason, 'not-applicable')
+    assert.deepEqual(bundleRoleOf(b), { role: 'stop', reasons: ['approval'] })
+  })
+
+  test('lean U9 parseRecordArgs: 첫 건과 --and로 이은 건을 나눈다', () => {
+    assert.deepEqual(parseRecordArgs(['change', 'unit-red', 'test.unit.red-proof', 'confirmed', '--summary', 's', '--artifact', 'a.txt']), {
+      workflowId: 'change',
+      stepId: 'unit-red',
+      entries: [{ kind: 'test.unit.red-proof', status: 'confirmed', summary: 's', artifacts: ['a.txt'] }],
+      dryRun: false,
+    })
+    assert.deepEqual(
+      parseRecordArgs(
+        ['change', 'specification', 'k1', 's1', '--artifact', 'a', '--and', 'k2', 's2', '--summary', 't', '--artifact', 'b', '--artifact', 'c', '--and', 'k3', 's3', '--produced-by', 'user', '--run', 'r1', '--dry-run'],
+      ),
+      {
+        workflowId: 'change',
+        stepId: 'specification',
+        entries: [
+          { kind: 'k1', status: 's1', artifacts: ['a'] },
+          { kind: 'k2', status: 's2', summary: 't', artifacts: ['b', 'c'] },
+          { kind: 'k3', status: 's3', artifacts: [], producedBy: 'user' },
+        ],
+        run: 'r1',
+        dryRun: true,
+      },
+    )
+  })
+
+  test('lean U9 parseRecordArgs: 호출 전체의 옵션은 어느 구간에 있어도 되고 구간의 옵션은 마지막 값이다', () => {
+    assert.deepEqual(parseRecordArgs(['--run', 'r1', 'change', 's', 'k', 'st', '--and', 'k2', 's2', '--run', 'r2']), {
+      workflowId: 'change',
+      stepId: 's',
+      entries: [{ kind: 'k', status: 'st', artifacts: [] }, { kind: 'k2', status: 's2', artifacts: [] }],
+      run: 'r2',
+      dryRun: false,
+    })
+    assert.deepEqual(parseRecordArgs(['change', 's', 'k', 'st', '--summary', 'a', '--summary', 'b', '--and', 'k2', 's2', '--dry-run']), {
+      workflowId: 'change',
+      stepId: 's',
+      entries: [{ kind: 'k', status: 'st', summary: 'b', artifacts: [] }, { kind: 'k2', status: 's2', artifacts: [] }],
+      dryRun: true,
+    })
+  })
+
+  test('lean U9 parseRecordArgs: used의 자리는 건너뛴다', () => {
+    assert.deepEqual(parseRecordArgs(['--profile', 'p', 'change', 's', 'k', 'st', '--and', 'k2', 's2'], new Set([0, 1])), {
+      workflowId: 'change',
+      stepId: 's',
+      entries: [{ kind: 'k', status: 'st', artifacts: [] }, { kind: 'k2', status: 's2', artifacts: [] }],
+      dryRun: false,
+    })
+  })
+
+  test('lean U9 parseRecordArgs: 오류를 지금의 순서로 가린다', () => {
+    assert.deepEqual(parseRecordArgs(['change', 's', 'k', 'st', '--summary']), { error: 'missing-value', flag: '--summary' })
+    assert.deepEqual(parseRecordArgs(['change', 's', 'k', 'st', '--artifact', '--and', 'k2', 's2']), { error: 'missing-value', flag: '--artifact' })
+    assert.deepEqual(parseRecordArgs(['change', 's', 'k', 'st', '--run']), { error: 'missing-value', flag: '--run' })
+    assert.deepEqual(parseRecordArgs(['change', 's', 'k', 'st', '--bogus', '--summary']), { error: 'missing-value', flag: '--summary' })
+    assert.deepEqual(parseRecordArgs(['change', 's', 'k', 'st', '--artifact', '--summary', 'x']), { error: 'missing-value', flag: '--artifact' })
+    assert.deepEqual(parseRecordArgs(['change', 's', 'k', 'st', '--bogus']), { error: 'unknown-flag', flag: '--bogus' })
+    assert.deepEqual(parseRecordArgs(['change', 's', '--bogus']), { error: 'unknown-flag', flag: '--bogus' })
+    for (const args of [
+      ['change', 's', 'k'],
+      ['change', 's', 'k', 'st', 'extra'],
+      ['change', 's', 'k', 'st', '--and', 'k2'],
+      ['change', 's', 'k', 'st', '--and'],
+      ['change', 's', 'k', 'st', '--and', 'k2', 's2', 'x'],
+      ['change', 's', '', 'st'],
+    ]) {
+      assert.deepEqual(parseRecordArgs(args), { error: 'usage' }, args.join(' '))
+    }
+  })
+
+  test('lean U10 appendRecords: 한 건씩 덧붙인 것과 바이트로 같다', () => {
+    const a = buildRecord({ kind: 'k1', status: 's1', step: 'specification', workflow: 'change', summary: '하나', artifact: 'a.md' })
+    const b = buildRecord({ kind: 'k2', status: 's2', step: 'specification', workflow: 'change', artifact: ['b.md', 'c.md'] })
+    assert.deepEqual(appendRecords(null, [a, b], parseYaml), { text: renderRecord(a) + renderRecord(b), count: 2 })
+
+    const indented = 'evidence:\n  - kind: k0\n    status: s0\n    step: specification\n'
+    const one = appendRecord(indented, a, parseYaml)
+    const two = appendRecord(one.text, b, parseYaml)
+    assert.deepEqual(appendRecords(indented, [a, b], parseYaml), { text: two.text, count: two.count })
+    assert.equal(two.count, 3)
+  })
+
+  test('lean U10 appendRecords: 오류는 몇 번째 건인지와 함께 돌려준다', () => {
+    const a = buildRecord({ kind: 'k1', status: 's1', step: 'specification' })
+    const b = buildRecord({ kind: 'k2', status: 's2', step: 'specification' })
+    const broken = 'a: ['
+    assert.equal(appendRecord(broken, a, parseYaml).error, 'unreadable')
+    assert.deepEqual(appendRecords(broken, [a, b], parseYaml), { ...appendRecord(broken, a, parseYaml), index: 1 })
+    assert.deepEqual(appendRecords(null, [], parseYaml), { error: 'no-records' })
+    assert.deepEqual(appendRecords(null, undefined, parseYaml), { error: 'no-records' })
+
+    let calls = 0
+    const flaky = (text) => (++calls >= 3 ? [] : parseYaml(text))
+    assert.deepEqual(appendRecords(null, [a, b], flaky), { error: 'cannot-append', index: 2 })
+  })
+
+  test('lean U11 batchWrittenLines · batchDryRunLines: 적은 건수와 각 건의 kind · status', () => {
+    const records = [
+      { kind: 'test.ui.applicability', status: 'not-applicable', step: 'specification', workflow: 'change' },
+      { kind: 'test.integration.applicability', status: 'applicable', step: 'specification', workflow: 'change' },
+      { kind: 'approval-record', status: 'granted', step: 'specification', workflow: 'change' },
+    ]
+    const shown = '.harness/runs/r1/evidence.yaml'
+    assert.deepEqual(batchWrittenLines({ shown, records, count: 7 }), [
+      '적었다 — .harness/runs/r1/evidence.yaml  3건 (5 – 7번째)',
+      '  test.ui.applicability not-applicable',
+      '  test.integration.applicability applicable',
+      '  approval-record granted',
+    ])
+    assert.deepEqual(batchDryRunLines({ shown, records }), [
+      '적지 않았다 (--dry-run). .harness/runs/r1/evidence.yaml에 3건이 이렇게 덧붙는다:',
+      '',
+      ...records.flatMap((r) => renderRecord(r).trimEnd().split('\n')),
+    ])
+  })
+
+  test('lean U11 batchRefusalLines: 거절된 건마다 번호와 사유', () => {
+    assert.deepEqual(
+      batchRefusalLines({
+        total: 3,
+        refused: [
+          {
+            index: 2,
+            kind: 'test.integration.applicability',
+            status: 'nope',
+            problems: [{ problem: 'status-not-allowed', detail: 'test.integration.applicability: nope (허용: applicable · not-applicable)' }],
+          },
+          { index: 3, kind: 'changed-files', status: 'recorded', problems: [{ problem: 'artifact-required', detail: 'changed-files' }] },
+        ],
+      }),
+      [
+        '적지 않았다 — 3건 가운데 2건이 맞지 않아 아무것도 적지 않았다.',
+        '  2번째  test.integration.applicability nope',
+        '    허용되지 않는 status — test.integration.applicability: nope (허용: applicable · not-applicable)',
+        '  3번째  changed-files recorded',
+        '    changed-files 는 원본 경로가 필수다 — --artifact <경로>',
+      ],
+    )
+  })
+
+  test('lean U11 batchRefusalLines: 한 건에 사유가 둘이면 사유마다 줄이 있다', () => {
+    assert.deepEqual(
+      batchRefusalLines({
+        total: 2,
+        refused: [{ index: 1, kind: 'k', status: 's', problems: [{ problem: 'missing-step' }, { problem: 'artifact-empty' }] }],
+      }),
+      [
+        '적지 않았다 — 2건 가운데 1건이 맞지 않아 아무것도 적지 않았다.',
+        '  1번째  k s',
+        '    step이 없다',
+        '    --artifact 값이 비어 있다 — 여럿을 줄 때 빈 값을 섞지 않는다',
+      ],
+    )
+  })
+
+  const MANY = (artifact, selectors = ' [--profile <경로>] [--run <runId>]') =>
+    `  여러 건    npm run record -- flow-x s <kind> <status> --summary "<한 줄>" ${artifact} --and <kind> <status> --summary "<한 줄>" ${artifact}${selectors}`
+  const manyFlow = { id: 'flow-x', steps: [{ id: 's', capability: 'c' }, { id: 't', capability: 'solo' }] }
+  const manyCaps = (kinds) =>
+    new Map([
+      ['c', { evidence: kinds }],
+      ['solo', { evidence: [{ kind: 'only', required: true, artifactRequired: true }] }],
+    ])
+  const manyLines = (kinds, stepId = 's') =>
+    renderStepBriefing(buildStepBriefing({ workflow: manyFlow, stepId, capabilities: manyCaps(kinds) })).split('\n')
+  const HOWTO_PREFIX = '  적는 법    npm run record -- '
+
+  test('lean U12 renderStepBriefing: kind가 둘이면 적는 법 줄 바로 위에 여러 건 줄이 있다', () => {
+    const both = [
+      { kind: 'k1', required: true, artifactRequired: true },
+      { kind: 'k2', required: true, artifactRequired: true },
+    ]
+    const lines = manyLines(both)
+    const at = lines.findIndex((l) => l.startsWith(HOWTO_PREFIX))
+    assert.equal(lines[at - 1], MANY('--artifact <경로>'))
+    assert.equal(lines.filter((l) => l.startsWith('  여러 건    ')).length, 1)
+
+    const mixed = [{ kind: 'k1', required: true, artifactRequired: true }, { kind: 'k2', required: true }]
+    const mixedLines = manyLines(mixed)
+    assert.equal(mixedLines[mixedLines.findIndex((l) => l.startsWith(HOWTO_PREFIX)) - 1], MANY('[--artifact <경로>]'))
+  })
+
+  test('lean U12 renderStepBriefing: kind가 하나거나 같은 kind뿐이거나 넘어가는 안내에는 줄이 없다', () => {
+    const has = (lines) => lines.some((l) => l.startsWith('  여러 건    '))
+    assert.equal(has(manyLines([{ kind: 'k1', required: true }])), false)
+    assert.equal(has(manyLines([{ kind: 'k1', required: true }, { kind: 'k1', required: false }])), false)
+    assert.equal(has(manyLines([], 't')), false)
+    const passing = renderStepBriefing(briefOf('change', 'ui-design', [naOf('ui')])).split('\n')
+    assert.equal(has(passing), false)
+    assert.equal(passing.some((l) => l.startsWith(HOWTO_PREFIX)), false)
+  })
+
+  test('lean U12 renderStepBriefing: 선택자를 고르면 두 줄 모두 같은 꼬리다', () => {
+    const kinds = [{ kind: 'k1', required: true, artifactRequired: true }, { kind: 'k2', required: true, artifactRequired: true }]
+    const b = { ...buildStepBriefing({ workflow: manyFlow, stepId: 's', capabilities: manyCaps(kinds) }), profilePaths: ['p.yaml'], runId: 'r1' }
+    const lines = renderStepBriefing(b).split('\n')
+    const at = lines.findIndex((l) => l.startsWith(HOWTO_PREFIX))
+    assert.equal(lines[at - 1], MANY('--artifact <경로>', ' --profile p.yaml --run r1'))
+    assert.equal(lines[at].endsWith(' --profile p.yaml --run r1'), true)
+  })
+
+  test('lean U13 실제 선언: specification에는 여러 건 줄이 있고 kind가 하나인 단계에는 없다', () => {
+    const lines = renderStepBriefing(buildStepBriefing({ workflow: flowOf('change'), stepId: 'specification', capabilities: realCaps })).split('\n')
+    const at = lines.findIndex((l) => l.startsWith(HOWTO_PREFIX))
+    assert.equal(at > 0, true)
+    assert.equal(
+      lines[at - 1],
+      '  여러 건    npm run record -- change specification <kind> <status> --summary "<한 줄>" --artifact <경로> --and <kind> <status> --summary "<한 줄>" --artifact <경로> [--profile <경로>] [--run <runId>]',
+    )
+    for (const [wf, step] of [['change', 'documentation'], ['change', 'final-verification'], ['decide', 'options']]) {
+      const other = renderStepBriefing(buildStepBriefing({ workflow: flowOf(wf), stepId: step, capabilities: realCaps })).split('\n')
+      assert.equal(other.some((l) => l.startsWith('  여러 건    ')), false, `${wf}/${step}`)
+    }
+  })
+
+  const WRITE_ROLES = [
+    'decision/agents/decision-facilitator.md',
+    'documentation/agents/documentation.md',
+    'implementation/agents/implementation.md',
+    'incident/agents/incident-responder.md',
+    'investigation/agents/investigator.md',
+    'performance/agents/performance-analyst.md',
+    'specification/agents/spec.md',
+    'test-design/agents/tester.md',
+  ]
+  const READ_ROLES = [
+    'requirements/agents/discussion.md',
+    'review/agents/review.md',
+    'test-execution/agents/test-runner.md',
+    'git-operations/agents/git-operator.md',
+    'rollout/agents/rollout-operator.md',
+  ]
+  const roleDoc = (key) => readFileSync(new URL(`../../capabilities/${key}`, import.meta.url), 'utf8')
+  const foldText = (text) => text.replace(/\s+/g, ' ').trim()
+
+  const CAP_P1 =
+    '**반환은 1,200바이트를 넘기지 않습니다** (ADR-0083). 한글 한 글자는 3바이트라 한글로만 쓰면 400자 남짓입니다. 넘칠 내용은 줄여 버리지 않고 실행 폴더(`.harness/runs/<runId>/`)의 원본 파일에 적고, 반환에는 그 경로를 적습니다. 원본 파일은 이 문서가 실행 폴더 안에 정한 파일이 있으면 그 파일이고, 없으면 `<단계 id>-report.md`입니다. 같은 이름이 이미 있으면 덮어쓰지 않고 `-2`부터 번호를 붙입니다. 증거 레코드가 상한 안에 다 들어가지 않으면 원본 파일의 「증거」 절에 적고, 반환의 증거 칸에는 그 절과 건수만 적습니다. 파일 쓰기가 거부돼 원본을 쓰지 못했으면 이 상한을 따르지 않고 넘칠 내용을 반환에 그대로 두고, 막힌 것 칸에 쓰지 못했다고 적습니다.'
+  const CAP_P2 = '반환의 꼴은 아래 다섯 칸입니다. 위 넷 가운데 파일 경로는 바꾼 파일과 원본 두 칸으로 나누고, 넷째는 막힌 것 칸에 적습니다.'
+  const CAP_CODE = [
+    '```text',
+    '결과       됐다 — <한 줄>',
+    '바꾼 파일  <경로> · <경로>',
+    '원본       .harness/runs/<runId>/<파일>',
+    '증거       <kind> <status> — <summary> · <artifact>',
+    '막힌 것    없음',
+    '```',
+  ].join('\n')
+  const CAP_P3 =
+    '증거 칸은 한 건에 한 줄이라, 여러 건이면 그 칸이 여러 줄이 됩니다. 바꾼 파일 · 원본 · 막힌 것은 없으면 「없음」이라고 적습니다 — 원본이 「없음」이면 넘칠 내용이 없었다는 뜻입니다. 실행 id를 받지 못했으면 지어내지 않습니다. 이 문서가 그때 할 일을 따로 정했으면 그것을 따르고, 아니면 원본을 쓰지 않고 넘칠 내용을 반환에 그대로 둔 채 막힌 것 줄에 「원본 없음 — 실행 id를 받지 못했다」를 적습니다.'
+
+  const returnSection = (text) => {
+    const start = text.search(/^## 반환 — .*\(ADR-0047\)\r?$/m)
+    if (start === -1) return ''
+    const rest = text.slice(start)
+    const next = rest.slice(3).search(/^## /m)
+    return next === -1 ? rest : rest.slice(0, next + 3)
+  }
+
+  test('lean U14 쓰기 도구를 선언한 역할의 문서 집합이 여덟이다', () => {
+    const docs = []
+    for (const [id, cap] of realCaps) {
+      for (const agent of cap?.entrypoints?.agents ?? []) {
+        if ((agent.tools ?? []).some((tool) => tool === 'Write' || tool === 'Edit')) docs.push(`${id}/${agent.file}`)
+      }
+    }
+    assert.deepEqual(docs.sort(), [...WRITE_ROLES].sort())
+  })
+
+  test('lean U14 쓰기 역할 문서의 반환 절 끝에 상한 · 원본 · 다섯 줄 꼴이 이 순서로 있다', () => {
+    const problems = []
+    for (const key of WRITE_ROLES) {
+      const section = returnSection(roleDoc(key))
+      const paragraphs = section.split(/\n\s*\n/)
+      const at = paragraphs.findIndex((p) => p.startsWith('넣지 않는 것:'))
+      const tail = foldText(paragraphs.slice(at + 1).join('\n\n'))
+      const wanted = [CAP_P1, CAP_P2, CAP_CODE, CAP_P3].map(foldText)
+      let from = 0
+      let ordered = at !== -1
+      for (const piece of wanted) {
+        const found = tail.indexOf(piece, from)
+        if (found === -1 || (from === 0 && found !== 0)) ordered = false
+        from = found === -1 ? from : found + piece.length
+      }
+      if (!ordered) problems.push(`${key}: 상한 문단이 순서대로 없다`)
+      if (!section.includes(`${CAP_CODE}\n`)) problems.push(`${key}: 다섯 줄 코드 블록이 그대로가 아니다`)
+    }
+    assert.deepEqual(problems, [])
+  })
+
+  test('lean U15 읽기 전용 · 도구 없는 역할에는 상한이 없고 선언도 그대로다', () => {
+    const problems = []
+    for (const key of READ_ROLES) {
+      const text = roleDoc(key)
+      if (text.includes('1,200바이트') || text.includes('ADR-0083')) problems.push(key)
+    }
+    assert.deepEqual(problems, [])
+    const toolsOf = (capability, agentId) => realCaps.get(capability)?.entrypoints?.agents?.find((a) => a.id === agentId)
+    for (const [capability, agentId] of [['test-execution', 'test-runner'], ['review', 'review']]) {
+      const tools = toolsOf(capability, agentId)?.tools ?? []
+      assert.equal(tools.length > 0, true, agentId)
+      assert.equal(tools.includes('Write') || tools.includes('Edit'), false, agentId)
+    }
+    assert.equal(toolsOf('test-execution', 'test-runner')?.readonly, true)
+    assert.deepEqual(toolsOf('requirements', 'discussion')?.tools, [])
+  })
+
+  test('lean U16 상한 글자에 capability id와 단계 id가 없고 상한을 검사하는 코드가 없다', () => {
+    const text = [CAP_P1, CAP_P2, CAP_CODE, CAP_P3].join('\n')
+    for (const id of realCaps.keys()) assert.equal(text.includes(`\`${id}\``), false, id)
+    assert.doesNotMatch(text, /\b(unit|ui|integration|e2e)-(red|green|design|scaffold)\b/)
+    const root = fileURLToPath(new URL('../', import.meta.url))
+    const sources = walk(root, (path) => path.endsWith('.mjs') && !/\.test\.mjs$/.test(path))
+    assert.equal(sources.length > 0, true)
+    const hits = sources.flatMap((path) =>
+      readFileSync(path, 'utf8')
+        .split('\n')
+        .filter((line) => /1,200|1200/.test(line))
+        .map((line) => `${require_relative(root, path)}: ${line.trim()}`),
+    )
+    assert.deepEqual(hits, [])
+  })
+
+  test('lean U17 TOOL_COMMANDS record: 사용법이 --and를 받고 설명에 한 건이 없다', () => {
+    const record = TOOL_COMMANDS.find((c) => c.name === 'record')
+    assert.equal(String(record?.script).includes('[--and <kind> <status> ...]...'), true)
+    assert.equal(String(record?.script).includes('[--artifact <경로>]...'), true)
+    assert.equal(String(record?.description).includes('한 건'), false)
+    assert.equal(String(record?.description).includes('--and'), true)
+  })
+}

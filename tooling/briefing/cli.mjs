@@ -5,7 +5,16 @@ import { TREE_KINDS, workingTreeSha, workingTreeChanges, headFacts } from './tre
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join, basename, relative, resolve, sep } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { buildStepBriefing, renderStepBriefing, stepIds, knownStepIds, missingEvidenceLine } from './step.mjs'
+import {
+  buildStepBriefing,
+  renderStepBriefing,
+  stepIds,
+  knownStepIds,
+  missingEvidenceLine,
+  stepsAfter,
+  bundleRoleOf,
+  passThroughBundleOf,
+} from './step.mjs'
 import { readEvidenceRecords, recordPositions, lintEvidenceRecords, describeEvidenceProblem } from './evidence.mjs'
 import {
   ROOT,
@@ -85,16 +94,22 @@ const evidence = loadEvidence(run.runId, evidenceBase)
 const profiles = loadProfiles(profilePaths)
 const evidenceVocabulary = loadEvidenceVocabulary()
 
-const briefing = buildStepBriefing({
-  workflow,
-  stepId,
-  capabilities: loadCapabilities(),
-  profiles,
-  gates: loadGates(),
-  evidence: evidence?.records,
-  evidencePositions: evidence && !evidence.missing && !evidence.broken ? recordPositions(evidence.doc) : undefined,
-  evidenceVocabulary,
-})
+const capabilities = loadCapabilities()
+const gates = loadGates()
+const evidencePositions = evidence && !evidence.missing && !evidence.broken ? recordPositions(evidence.doc) : undefined
+const briefingOf = (id) =>
+  buildStepBriefing({
+    workflow,
+    stepId: id,
+    capabilities,
+    profiles,
+    gates,
+    evidence: evidence?.records,
+    evidencePositions,
+    evidenceVocabulary,
+  })
+
+const briefing = briefingOf(stepId)
 
 if (!briefing) {
   console.error(`'${workflowId}'에 단계 '${stepId}'가 없다.\n`)
@@ -123,11 +138,31 @@ if (treeRecords.length > 0) {
 
 if (briefing.crossCheck) briefing.crossCheck.changes = workingTreeChanges(evidenceBase)
 
-if (briefing.exemption) {
-  const profileFiles = profilePaths.map((path) => relative(evidenceBase, resolve(path)).split(sep).join('/'))
-  briefing.exemption.profileFiles = profileFiles
-  briefing.exemption.changes = briefing.crossCheck?.changes ?? workingTreeChanges(evidenceBase)
-  briefing.exemption.head = headFacts(evidenceBase, profileFiles)
+const profileFiles = profilePaths.map((path) => relative(evidenceBase, resolve(path)).split(sep).join('/'))
+let treeChanges
+let headOf
+const changesOnce = () => (treeChanges ??= workingTreeChanges(evidenceBase))
+const headOnce = () => (headOf ??= headFacts(evidenceBase, profileFiles))
+const fillExemption = (target) => {
+  if (!target.exemption) return
+  target.exemption.profileFiles = profileFiles
+  target.exemption.changes = target.crossCheck?.changes ?? changesOnce()
+  target.exemption.head = headOnce()
+}
+fillExemption(briefing)
+
+if (bundleRoleOf(briefing).role === 'pass') {
+  const following = []
+  for (const id of stepsAfter(workflow, stepId, profiles)) {
+    const next = briefingOf(id)
+    if (!next) break
+    next.profilePaths = profilePaths
+    if (run.runId) next.runId = run.runId
+    fillExemption(next)
+    following.push(next)
+    if (bundleRoleOf(next).role !== 'pass') break
+  }
+  briefing.passThroughBundle = passThroughBundleOf(briefing, following)
 }
 
 console.log(renderStepBriefing(briefing))

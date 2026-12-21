@@ -2905,3 +2905,360 @@ test('I109: bugfix 흐름에서도 이탈 뒤의 다시 고정은 풀린 줄과 
     assert.equal(lines.some((l) => l.startsWith(SD_UNRESOLVED_TITLE)), false, r.stdout)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+const LEAN_BUNDLE_TITLE = (n) => `이어서 넘어가는 단계  (${n}개)`
+const LEAN_NEXT_PREFIX = /^다음 단계 {2}/m
+const LEAN_UI_PASS = [
+  PASS_TITLE,
+  '  ui 계층이 이 변경에 해당 없다고 판정됐다 (ADR-0038)',
+  '  역할을 부르지 않고 증거도 남기지 않는다. 다음 단계로 간다.',
+]
+const LEAN_INT_PASS = LEAN_UI_PASS.map((l) => l.replace('ui 계층이', 'integration 계층이'))
+const LEAN_NA = (layer) => `${layer} 계층 해당 없음 (ADR-0038)`
+const LEAN_UI_NA = { kind: 'test.ui.applicability', status: 'not-applicable' }
+const LEAN_INT_NA = { kind: 'test.integration.applicability', status: 'not-applicable' }
+const LEAN_INT_APPLICABLE = { kind: 'test.integration.applicability', status: 'applicable' }
+const LEAN_E2E_APPLICABLE = { kind: 'test.e2e.applicability', status: 'applicable' }
+const LEAN_MOOT = [
+  { kind: 'test.integration.result', status: 'passed', step: 'integration-red' },
+  { kind: 'test.integration.red-proof', status: 'moot', step: 'integration-red' },
+]
+const LEAN_STOP_APPROVAL = '넘어가는 단계이지만 여기서 멈춘다: 사람의 승인 기록이 없다 (ADR-0066)'
+const LEAN_GRANTED = { kind: 'approval-record', status: 'granted' }
+
+/** steps는 [단계 id, 까닭, 알림 줄들]. 알림 줄은 앞에 공백 네 칸이 붙는다. */
+function leanBundle(dir, steps, next) {
+  const [nextId, nextText] = next
+  return [
+    '',
+    ...(steps.length > 0 ? [LEAN_BUNDLE_TITLE(steps.length)] : []),
+    ...steps.flatMap(([id, why, notices = []]) => [`  ${id} — ${why}`, ...notices.map((n) => `    ${n}`)]),
+    `다음 단계  ${nextId} — ${nextText}`,
+    `  npm run step -- change ${nextId}${selectorsOf(dir)}`,
+  ]
+}
+
+/** 묶음의 첫 빈 줄부터 expected가 이어지는지. 묶음이 없으면 단언 실패다. */
+function assertLeanBundle(stdout, expected) {
+  const lines = stdout.split('\n')
+  const at = lines.indexOf(expected[1])
+  assert.notEqual(at, -1, stdout)
+  assert.deepEqual(lines.slice(at - 1, at - 1 + expected.length), expected, stdout)
+}
+
+function assertNoLeanBundle(stdout, label = '') {
+  assert.equal(stdout.includes('이어서 넘어가는 단계'), false, `${label}\n${stdout}`)
+  assert.doesNotMatch(stdout, LEAN_NEXT_PREFIX, label)
+}
+
+test('lean I104: 증거 ui · integration 해당 없음 + 승인이면 change ui-scaffold가 넘어가는 단계 여덟을 묶고 e2e-design을 가리킨다', () => {
+  const dir = evidenceRepo({ records: [LEAN_UI_NA, LEAN_INT_NA, LEAN_E2E_APPLICABLE, LEAN_GRANTED] })
+  try {
+    const before = readFileSync(evidenceFileOf(dir))
+    const ui = ['ui-design', 'ui-red', 'ui-implementation', 'ui-green'].map((id) => [id, LEAN_NA('ui')])
+    const integration = ['integration-design', 'integration-red', 'integration-implementation', 'integration-green']
+      .map((id) => [id, LEAN_NA('integration'), [GRANTED_LINE]])
+    const expected = leanBundle(dir, [...ui, ...integration], ['e2e-design', '할 일이 있다'])
+    for (const extra of [[], ['--strict']]) {
+      const r = stepAt(dir, root, 'change', 'ui-scaffold', ...extra)
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      assert.equal(r.stderr, '')
+      assert.deepEqual(blockFrom(r.stdout, PASS_TITLE, 3), LEAN_UI_PASS)
+      assert.equal(lineAt(r.stdout, PASS_TITLE, 3), '')
+      assertLeanBundle(r.stdout, expected)
+    }
+    assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('lean I105: 승인이 없으면 묶기가 승인이 필요한 단계 앞에서 멈추고, 그 단계를 부르면 묶음 없이 지금의 승인 없음 줄로 끝난다', () => {
+  const dir = evidenceRepo({ records: [LEAN_UI_NA, LEAN_INT_NA, LEAN_E2E_APPLICABLE] })
+  try {
+    const ui = ['ui-design', 'ui-red', 'ui-implementation', 'ui-green'].map((id) => [id, LEAN_NA('ui')])
+    const first = stepAt(dir, root, 'change', 'ui-scaffold')
+    assert.equal(first.status, 0, first.stdout + first.stderr)
+    assertLeanBundle(first.stdout, leanBundle(dir, ui, ['integration-design', LEAN_STOP_APPROVAL]))
+
+    const second = stepAt(dir, root, 'change', 'integration-design')
+    assert.equal(second.status, 0, second.stdout + second.stderr)
+    assert.deepEqual(blockFrom(second.stdout, PASS_TITLE, 5), [...LEAN_INT_PASS, PASS_MISSING, howToOf(dir)])
+    assertNoLeanBundle(second.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('lean I106: 면제가 성립하면 묶인 e2e 단계마다 면제 묶음과 면제 줄이 그 단계를 따로 부른 출력과 같은 글자로 나오고 승인 글자는 없다', () => {
+  const { top, dir } = exemptRepo()
+  try {
+    changeInside(top)
+    const ids = ['e2e-red', 'e2e-implementation', 'e2e-green']
+    const steps = ids.map((id) => {
+      const own = briefAt(dir, 'change', id)
+      const notices = [...blockFrom(own, EXEMPT_TITLE, 4), lineAt(own, PASS_TITLE, 3)]
+      assert.equal(notices[4], exemptLineOf(2), own)
+      return [id, LEAN_NA('e2e'), notices]
+    })
+    const r = stepAt(dir, root, 'change', 'e2e-design')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assertLeanBundle(r.stdout, leanBundle(dir, steps, ['documentation', '할 일이 있다']))
+    assert.equal(r.stdout.includes('사람의 승인 기록'), false, r.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('lean I107: 승인된 계약 이탈은 묶인 단계마다 이탈 묶음이 그대로 나오고, 승인이 없으면 묶음 없이 이탈 경고와 넘어간다 구간만 있다', () => {
+  const base = [LEAN_UI_NA, LEAN_INT_APPLICABLE, LEAN_E2E_APPLICABLE, DEVIATION]
+  const granted = evidenceRepo({ records: [...base, LEAN_GRANTED] })
+  const missing = evidenceRepo({ records: base })
+  try {
+    const ids = ['ui-design', 'ui-red', 'ui-implementation', 'ui-green']
+    const steps = ids.map((id) => {
+      const own = stepAt(granted, root, 'change', id)
+      assert.equal(own.status, 0, own.stdout + own.stderr)
+      return [id, LEAN_NA('ui'), blockFrom(own.stdout, DEVIATION_TITLE, 4)]
+    })
+    assert.deepEqual(steps[0][2], [DEVIATION_TITLE, DEVIATION_RECORD_LINE, DEVIATION_RULE, GRANTED_LINE])
+    const a = stepAt(granted, root, 'change', 'ui-scaffold')
+    assert.equal(a.status, 0, a.stdout + a.stderr)
+    assertLeanBundle(a.stdout, leanBundle(granted, steps, ['integration-design', '할 일이 있다']))
+
+    const b = stepAt(missing, root, 'change', 'ui-scaffold')
+    assert.equal(b.status, 0, b.stdout + b.stderr)
+    assertNoLeanBundle(b.stdout)
+    const lines = b.stdout.split('\n')
+    assert.ok(lines.includes(DEVIATION_MISSING), b.stdout)
+    assert.ok(lines.includes(DEVIATION_HOW(missing)), b.stdout)
+    assert.ok(lines.includes(PASS_TITLE), b.stdout)
+  } finally {
+    rmSync(granted, { recursive: true, force: true })
+    rmSync(missing, { recursive: true, force: true })
+  }
+})
+
+test('lean I108: moot로 넘어가는 integration-implementation 안내가 integration-green을 묶고 e2e-design을 가리킨다', () => {
+  const dir = evidenceRepo({ records: [LEAN_UI_NA, LEAN_INT_APPLICABLE, LEAN_E2E_APPLICABLE, ...LEAN_MOOT] })
+  try {
+    const r = stepAt(dir, root, 'change', 'integration-implementation')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assertLeanBundle(r.stdout, leanBundle(dir,
+      [['integration-green', 'integration 계층의 테스트가 처음부터 통과했다 (ADR-0056)']], ['e2e-design', '할 일이 있다']))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('lean I109: 해당 없음과 moot가 함께 있고 승인이 없으면 해당 없음이 먼저라 묶음 없이 승인 없음 줄이 나온다', () => {
+  const dir = evidenceRepo({ records: [LEAN_UI_NA, LEAN_INT_NA, LEAN_E2E_APPLICABLE, ...LEAN_MOOT] })
+  try {
+    const r = stepAt(dir, root, 'change', 'integration-implementation')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.deepEqual(blockFrom(r.stdout, PASS_TITLE, 4), [...LEAN_INT_PASS, PASS_MISSING])
+    assertNoLeanBundle(r.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('lean I110: 묶을 단계가 없으면 빈 줄과 다음 단계 줄과 여는 명령만 낸다', () => {
+  const dir = evidenceRepo({
+    records: [
+      { kind: 'test.e2e.applicability', status: 'not-applicable', workflow: 'review' },
+      { kind: 'approval-record', status: 'granted', step: 'e2e', workflow: 'review' },
+    ],
+  })
+  try {
+    const r = stepAt(dir, root, 'review', 'e2e')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(r.stdout.includes('이어서 넘어가는 단계'), false, r.stdout)
+    assertLeanBundle(r.stdout, ['', '다음 단계  review — 할 일이 있다', `  npm run step -- review review${selectorsOf(dir)}`])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('lean I111: 넘어가지 않는 단계와 증거를 대조하지 않은 안내에는 묶음도 다음 단계 줄도 없다', () => {
+  const dir = evidenceRepo({ records: [] })
+  const many = evidenceRepo({ records: [LEAN_UI_NA, LEAN_INT_NA, LEAN_E2E_APPLICABLE, LEAN_GRANTED] })
+  try {
+    for (const stepId of ['unit-red', 'specification', 'review']) {
+      const r = stepAt(dir, root, 'change', stepId)
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      assert.ok(r.stdout.length > 0, stepId)
+      assertNoLeanBundle(r.stdout, stepId)
+    }
+    mkdirSync(join(many, '.harness/runs/r2'), { recursive: true })
+    const r = spawnSync(process.execPath,
+      [join(root, 'tooling/briefing/cli.mjs'), 'change', 'ui-scaffold', '--profile', profileOf(many)],
+      { cwd: root, encoding: 'utf8', env: CLI_ENV })
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.ok(r.stdout.includes('흐름이 여럿이라 증거를 대조하지 않았다'), r.stdout)
+    assertNoLeanBundle(r.stdout)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(many, { recursive: true, force: true })
+  }
+})
+
+const LEAN_FIRST = ['test.ui.applicability', 'not-applicable', '--summary', '화면 없음', '--artifact', 'a.md']
+const LEAN_BAD_STATUS = ['--and', 'test.integration.applicability', 'nope', '--summary', '경계', '--artifact', 'a.md']
+const LEAN_OK_SECOND = ['--and', 'test.integration.applicability', 'applicable', '--summary', '경계', '--artifact', 'a.md']
+const LEAN_THIRD = ['--and', 'approval-record', 'granted', '--summary', '사람', '--artifact', 'b.md']
+
+test('lean I112: --and로 이은 세 건을 한 번에 적으면 건수와 건마다 한 줄을 보이고 파일은 한 건씩 적은 것과 같다', () => {
+  const batch = evidenceRepo({ records: [] })
+  const single = evidenceRepo({ records: [] })
+  try {
+    const r = recordAt(batch, 'r1', 'change', 'specification', ...LEAN_FIRST, ...LEAN_OK_SECOND, ...LEAN_THIRD)
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.deepEqual(r.stdout.split('\n').slice(0, 4), [
+      '적었다 — .harness/runs/r1/evidence.yaml  3건 (1 – 3번째)',
+      '  test.ui.applicability not-applicable',
+      '  test.integration.applicability applicable',
+      '  approval-record granted',
+    ])
+    for (const call of [
+      LEAN_FIRST,
+      LEAN_OK_SECOND.slice(1),
+      LEAN_THIRD.slice(1),
+    ]) {
+      const w = recordAt(single, 'r1', 'change', 'specification', ...call)
+      assert.equal(w.status, 0, w.stdout + w.stderr)
+    }
+    assert.deepEqual(readFileSync(evidenceFileOf(batch)), readFileSync(evidenceFileOf(single)))
+  } finally {
+    rmSync(batch, { recursive: true, force: true })
+    rmSync(single, { recursive: true, force: true })
+  }
+})
+
+test('lean I113: 한 건이라도 거절되면 아무것도 적지 않고 거절된 건마다 몇 번째인지와 사유를 표준 오류에 낸다', () => {
+  const noArtifact = ['--and', 'changed-files', 'recorded']
+  const withFile = evidenceRepo({ records: [LEAN_E2E_APPLICABLE] })
+  const withoutFile = evidenceRepo({ records: null })
+  try {
+    for (const [dir, call, refused] of [
+      [withFile, [...LEAN_FIRST, ...LEAN_BAD_STATUS, ...LEAN_THIRD], [2]],
+      [withFile, [...LEAN_FIRST, ...LEAN_BAD_STATUS, ...noArtifact], [2, 3]],
+      [withoutFile, [...LEAN_FIRST, ...LEAN_BAD_STATUS, ...LEAN_THIRD], [2]],
+    ]) {
+      const had = existsSync(evidenceFileOf(dir))
+      const before = had ? readFileSync(evidenceFileOf(dir)) : null
+      const r = recordAt(dir, 'r1', 'change', 'specification', ...call)
+      assert.equal(r.status, 1, r.stdout + r.stderr)
+      assert.equal(existsSync(evidenceFileOf(dir)), had)
+      if (had) assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+      const lines = r.stderr.split('\n')
+      assert.equal(lines[0], `적지 않았다 — 3건 가운데 ${refused.length}건이 맞지 않아 아무것도 적지 않았다.`)
+      assert.ok(lines.includes('  2번째  test.integration.applicability nope'), r.stderr)
+      assert.ok(lines.some((l) => l.startsWith('    허용되지 않는 status')), r.stderr)
+      assert.equal(lines.includes('  3번째  changed-files recorded'), refused.includes(3), r.stderr)
+      if (refused.includes(3)) assert.ok(lines.includes('    changed-files 는 원본 경로가 필수다 — --artifact <경로>'), r.stderr)
+      assert.equal(lines.some((l) => l.startsWith('  1번째')), false, r.stderr)
+      assert.equal(lines.filter((l) => l.startsWith('specification 단계가 남기는 증거')).length, 1, r.stderr)
+      assert.equal(r.stdout.includes('적었다'), false, r.stdout)
+    }
+  } finally {
+    rmSync(withFile, { recursive: true, force: true })
+    rmSync(withoutFile, { recursive: true, force: true })
+  }
+})
+
+test('lean I114: 한 건 호출은 출력 · 종료 코드가 전과 같다 — 건수 줄 없이 번째만 보인다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const args = ['change', 'specification', 'approval-record', 'granted', '--summary', '확인', '--artifact', 'x.md']
+    const dry = recordAt(dir, 'r1', ...args, '--dry-run')
+    assert.equal(dry.status, 0, dry.stdout + dry.stderr)
+    assert.ok(dry.stdout.startsWith('적지 않았다 (--dry-run). .harness/runs/r1/evidence.yaml에 이렇게 덧붙는다:\n\n'), dry.stdout)
+    assert.equal(existsSync(evidenceFileOf(dir)), false)
+
+    const ok = recordAt(dir, 'r1', ...args)
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr)
+    assert.equal(ok.stdout, `적었다 — .harness/runs/r1/evidence.yaml  (1번째)\n${readFileSync(evidenceFileOf(dir), 'utf8')}`)
+    assert.doesNotMatch(ok.stdout + dry.stdout, /건 \(/)
+
+    const status = recordAt(dir, 'r1', 'change', 'specification', 'approval-record', 'nope', '--summary', '확인', '--artifact', 'x.md')
+    assert.equal(status.status, 1, status.stderr)
+    assert.equal(status.stderr.split('\n')[0], '적지 않았다.')
+    const noFile = recordAt(dir, 'r1', 'change', 'specification', 'approval-record', 'granted', '--summary', '확인')
+    assert.equal(noFile.status, 1, noFile.stderr)
+    assert.equal(noFile.stderr.split('\n')[0], '적지 않았다.')
+
+    const five = recordAt(dir, 'r1', 'change', 'specification', 'approval-record', 'granted', 'extra')
+    assert.equal(five.status, 2, five.stderr)
+    assert.ok(five.stderr.startsWith('사용법:'), five.stderr)
+    const noValue = recordAt(dir, 'r1', 'change', 'specification', 'approval-record', 'granted', '--summary')
+    assert.equal(noValue.status, 2, noValue.stderr)
+    assert.equal(noValue.stderr.split('\n')[0], '--summary 뒤에 값이 없다.')
+    const unknown = recordAt(dir, 'r1', 'change', 'specification', 'approval-record', 'granted', '--bogus')
+    assert.equal(unknown.status, 2, unknown.stderr)
+    assert.equal(unknown.stderr.split('\n')[0], '모르는 옵션: --bogus')
+    assert.equal(parseYaml(readFileSync(evidenceFileOf(dir), 'utf8')).length, 1)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const LEAN_MANY_PREFIX = '  여러 건    '
+const LEAN_HOW_PREFIX = '  적는 법    npm run record -- '
+
+test('lean I115: change specification 안내는 적는 법 줄 바로 위에 여러 건 줄을 내고 kind가 하나인 단계에는 없다', () => {
+  const dir = evidenceRepo({ records: [] })
+  try {
+    const lines = briefAt(dir, 'change', 'specification').split('\n')
+    const at = lines.findIndex((l) => l.startsWith(LEAN_HOW_PREFIX))
+    assert.notEqual(at, -1, lines.join('\n'))
+    assert.equal(lines[at - 1],
+      `${LEAN_MANY_PREFIX}npm run record -- change specification <kind> <status> --summary "<한 줄>" --artifact <경로> --and <kind> <status> --summary "<한 줄>" --artifact <경로>${selectorsOf(dir)}`)
+    for (const stepId of ['documentation', 'final-verification']) {
+      const own = briefAt(dir, 'change', stepId)
+      assert.equal(own.split('\n').some((l) => l.startsWith(LEAN_MANY_PREFIX)), false, stepId)
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('lean I116: 안내가 찍은 여러 건 줄의 자리표를 채워 그대로 치면 두 건이 같은 단계의 증거로 적힌다', () => {
+  const dir = evidenceRepo({ records: [] })
+  try {
+    const guide = briefAt(dir, 'change', 'specification').split('\n').find((l) => l.startsWith(LEAN_MANY_PREFIX))
+    assert.ok(guide, '여러 건 줄이 있어야 한다')
+    const typed = guide.slice(LEAN_MANY_PREFIX.length).replace(/^npm run record -- /, '')
+      .replace('<kind> <status>', 'test.ui.applicability not-applicable')
+      .replace('<kind> <status>', 'test.e2e.applicability applicable')
+      .replaceAll('"<한 줄>"', '요약')
+      .replaceAll('<경로>', 'x.md')
+      .split(' ')
+    const wrote = spawnSync(process.execPath, [join(root, 'tooling/briefing/record-cli.mjs'), ...typed],
+      { cwd: root, encoding: 'utf8', env: CLI_ENV })
+    assert.equal(wrote.status, 0, wrote.stdout + wrote.stderr)
+    const records = parseYaml(readFileSync(evidenceFileOf(dir), 'utf8'))
+    assert.ok(Array.isArray(records), wrote.stdout)
+    assert.deepEqual(records.map((x) => [x.kind, x.status, x.step, x.workflow]), [
+      ['test.ui.applicability', 'not-applicable', 'specification', 'change'],
+      ['test.e2e.applicability', 'applicable', 'specification', 'change'],
+    ])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const leanGrantedNotice = (layer) => [
+  '',
+  `알림: ${layer} 계층의 해당 없음은 사람의 승인 기록(approval-record = granted)이 있어야 판정을 통과한다 (ADR-0066).`,
+]
+
+test('lean I117: 해당 없음 두 건의 알림은 건마다 하나씩 순서대로 나오고 승인은 덧붙인 뒤의 본문으로 가린다', () => {
+  const dir = evidenceRepo({ records: null })
+  const approved = evidenceRepo({ records: null })
+  try {
+    const both = ['change', 'specification',
+      'test.integration.applicability', 'not-applicable', '--summary', '통합', '--artifact', 'x.md',
+      '--and', 'test.e2e.applicability', 'not-applicable', '--summary', '화면', '--artifact', 'x.md']
+    const a = recordAt(dir, 'r1', ...both)
+    assert.equal(a.status, 0, a.stdout + a.stderr)
+    const integrationAt = a.stdout.indexOf(recordNotice('integration', dir).join('\n'))
+    const e2eAt = a.stdout.indexOf(recordNotice('e2e', dir).join('\n'))
+    assert.notEqual(integrationAt, -1, a.stdout)
+    assert.ok(e2eAt > integrationAt, a.stdout)
+    assert.equal(a.stdout.split(recordNotice('e2e', dir)[1]).length, 2, a.stdout)
+
+    const b = recordAt(approved, 'r1', ...both, '--and', 'approval-record', 'granted', '--summary', '사람', '--artifact', 'y.md')
+    assert.equal(b.status, 0, b.stdout + b.stderr)
+    const chunk = (layer) => [...leanGrantedNotice(layer), RECORD_GRANTED].join('\n')
+    const bi = b.stdout.indexOf(chunk('integration'))
+    assert.notEqual(bi, -1, b.stdout)
+    assert.ok(b.stdout.indexOf(chunk('e2e')) > bi, b.stdout)
+    assert.equal(b.stdout.includes('승인 기록이 아직 없다'), false, b.stdout)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(approved, { recursive: true, force: true })
+  }
+})
