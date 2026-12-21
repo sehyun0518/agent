@@ -13,6 +13,7 @@ import {
   recordSelectors,
   flowRequestedEvidence,
 } from './step.mjs'
+import { nextGuidanceLines } from './step-output.mjs'
 import { TREE_KINDS, workingTreeSha, workingTreeChanges, headFacts } from './tree.mjs'
 import { exemptionTarget, findExemption } from './exemption.mjs'
 import { readEvidenceRecords } from './evidence.mjs'
@@ -48,7 +49,7 @@ import {
 const USAGE =
   '사용법: npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]... [--produced-by <capability[#variant]>]\n' +
   '        [--and <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]... [--produced-by <capability[#variant]>]]...\n' +
-  '        [--profile <경로>] [--run <runId>] [--dry-run]'
+  '        [--profile <경로>] [--run <runId>] [--dry-run] [--next]'
 
 const NOTICE_KINDS = ['test.integration.applicability', 'test.e2e.applicability']
 
@@ -70,6 +71,7 @@ if (parsed.error) {
   process.exit(2)
 }
 const { workflowId, stepId, entries, dryRun } = parsed
+const wantNext = parsed.next === true
 
 const path = workflowPath(workflowId)
 if (!path) {
@@ -253,4 +255,19 @@ for (const { entry } of items) {
     })
   }
   for (const line of applicabilityRecordNotice({ kind, status, approval, howTo, finding })) console.log(line)
+}
+
+if (wantNext && !dryRun) {
+  try {
+    const lines = nextGuidanceLines({
+      workflowId,
+      stepId,
+      profilePaths,
+      runId: run.runId,
+      initCwd: process.env.INIT_CWD || process.cwd(),
+    })
+    for (const line of lines) console.log(line)
+  } catch (error) {
+    console.log(`\n다음 단계 안내를 내지 못했다 — ${String(error?.message ?? error).split('\n')[0]}. npm run step으로 연다`)
+  }
 }

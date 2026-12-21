@@ -18,7 +18,7 @@ export const FLOW_ENTRY_RULES = [
 ]
 
 export const CODEX_FLOW_NOTE =
-  'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 `workflows/<흐름 id>.yaml`을 읽고 그 순서대로 진행한다.'
+  'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 그 흐름의 첫 단계부터 `npm run step -- <흐름 id> <단계 id>`로 단계 안내를 열어 진행한다. 순서의 단일 출처는 `workflows/<흐름 id>.yaml`이지만 전이 조건과 게이트가 볼 것은 안내가 모아 보이므로 그 파일과 게이트 문서를 따로 읽지 않는다. 증거를 적을 때 `--next`를 붙이면 다음 단계 안내가 이어서 나온다.'
 
 const nonEmpty = (value) => typeof value === 'string' && value.trim().length > 0
 
@@ -51,14 +51,25 @@ export function codexFlowNote(harnessPath) {
   return CODEX_FLOW_NOTE.replace('`workflows/<흐름 id>.yaml`', `\`${harnessPath}/workflows/<흐름 id>.yaml\``)
 }
 
+/** @param {Array<{id: string, step: string|null}>} entries @returns {string} */
+export function codexFirstStepsLine(entries) {
+  const known = (Array.isArray(entries) ? entries : []).filter((e) => nonEmpty(e?.id) && nonEmpty(e?.step))
+  if (known.length === 0) return ''
+  return `첫 단계 — ${known.map((e) => `\`${e.id}\` ${e.step}`).join(' · ')}`
+}
+
 /**
  * @param {FlowChoice[]} choices
  * @param {string|null} [harnessPath] 소비 저장소 기준 하네스 경로
+ * @param {Array<{id: string, step: string|null}>} [firstSteps]
  */
-export function renderCodexFlowSection(choices, harnessPath) {
+export function renderCodexFlowSection(choices, harnessPath, firstSteps) {
   const entry = renderFlowEntry(choices)
   if (entry === '') return ''
-  return `## 흐름 고르기\n\n${entry}\n${codexFlowNote(harnessPath)}\n\n`
+  const list = Array.isArray(firstSteps) ? firstSteps : []
+  const ordered = (Array.isArray(choices) ? choices : []).flatMap((c) => list.filter((f) => f?.id === c.id).slice(0, 1))
+  const line = codexFirstStepsLine(ordered)
+  return `## 흐름 고르기\n\n${entry}\n${codexFlowNote(harnessPath)}\n\n${line === '' ? '' : `${line}\n\n`}`
 }
 
 /** @returns {Array<{name: 'work', kind: 'entry', title: string, description: string, choices: FlowChoice[]}>} */

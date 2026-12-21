@@ -35,8 +35,12 @@ import {
   harnessPathFrom,
   toolScript,
   findDuplicateCommands,
-  stepCountLine,
   transitionParagraph,
+  firstStepOf,
+  flowLeadLine,
+  FLOW_RECORD_NEXT_PARAGRAPH,
+  FLOW_ROLE_HANDOFF_PARAGRAPH,
+  FLOW_MANUAL_PARAGRAPH,
   commandDescription,
 } from './commands.mjs'
 import { collectExecutors, withForkFrontmatter } from './executors.mjs'
@@ -342,13 +346,13 @@ function renderCommand(command) {
     const source = `workflows/${command.workflow}.yaml`
     return (
       `---\n${stringifyYaml(front, { lineWidth: 0 })}---\n\n` +
-      `\`${source}\`를 읽고 그 순서대로 진행한다. ${stepCountLine(command)}\n\n` +
+      `${flowLeadLine(command)}\n\n` +
       transitionParagraph(command) +
-      `순서를 여기 옮겨 적지 않는다. 워크플로 파일이 단일 출처다.\n\n` +
+      `순서를 여기 옮겨 적지 않는다. 워크플로 파일(\`${source}\`)이 단일 출처다.\n\n` +
       renderInsertionNotice(command.insertions, CATALOG_LABEL) +
-      `**자동이 아닌 것.** 이 저장소에는 워크플로 실행 엔진도 증거 저장소도 없다\n` +
-      `(ADR-0002). 단계 호출과 증거 기록은 사람 또는 메인 에이전트가 한다. 게이트가\n` +
-      `증거를 본다고 돼 있으면 그 증거를 실제로 남겼는지 직접 확인해야 한다.\n\n` +
+      `${FLOW_RECORD_NEXT_PARAGRAPH}\n\n` +
+      `${FLOW_ROLE_HANDOFF_PARAGRAPH}\n\n` +
+      `${FLOW_MANUAL_PARAGRAPH}\n\n` +
       `Git 작업은 이 흐름에 자동으로 붙지 않는다. \`/git-commit\`처럼 따로 부른다.\n`
     )
   }
@@ -417,7 +421,11 @@ function renderCodexEntry({ capabilities, workflows, profiles }) {
   return (
     `# Codex Agent Harness\n\n` +
     `**이 파일은 생성물이다. 직접 편집하지 않는다.** 소스를 고치고 \`npm run generate\`를 돌린다.\n\n` +
-    renderCodexFlowSection(flowChoices(workflows), HARNESS_PATH) +
+    renderCodexFlowSection(
+      flowChoices(workflows),
+      HARNESS_PATH,
+      workflows.map((w) => ({ id: w.id, step: firstStepOf(w) })),
+    ) +
     `## 단일 출처\n\n` +
     `| 영역 | 위치 |\n|---|---|\n` +
     `| 작업 계약 | \`capabilities/<id>/capability.yaml\` |\n` +
