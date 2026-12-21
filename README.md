@@ -59,7 +59,7 @@ Git 작업은 위 흐름에 자동으로 연결하지 않습니다. 상태 확�
 | 1 | [Requirements](capabilities/requirements/README.md) | 사용자 발화를 실행 가능한 요구사항으로 정리합니다. | 저장소나 외부 자료를 조사하지 않습니다. |
 | 2 | [Specification](capabilities/specification/README.md) | 계약과 계층별 테스트 계획을 고정합니다. | 제품 코드나 테스트를 구현하지 않습니다. |
 | 3 | [Test Design](capabilities/test-design/README.md) | 계층별 테스트를 작성합니다. | 테스트를 실행하거나 제품 코드를 수정하지 않습니다. |
-| 4 | [Test Execution](capabilities/test-execution/README.md) | 테스트를 실행하고 red 또는 green 증거를 남깁니다. | 테스트나 제품 코드를 수정하지 않습니다. |
+| 4 | [Test Execution](capabilities/test-execution/README.md) | 테스트를 실행하고 red 또는 green 증거를 남기며, 첫 구현 전에 기준선의 실패 목록을 남깁니다. | 테스트나 제품 코드를 수정하지 않습니다. |
 | 5 | [Implementation](capabilities/implementation/README.md) | 확인된 red를 같은 계층의 구현으로 green으로 만듭니다. 계약 스캐폴드는 예외로 red 앞에 옵니다. | 인수 기준 테스트를 새로 작성하지 않습니다. |
 | 6 | [Documentation](capabilities/documentation/README.md) | 변경 때문에 낡은 문서를 갱신하고 근거를 남깁니다. | 문서 영향 범위를 스스로 판정하거나 제품 코드를 수정하지 않습니다. |
 | 7 | [Review](capabilities/review/README.md) | 계약과 테스트·문서 증거를 읽고 최종 판정을 내립니다. | 테스트를 다시 실행하거나 코드를 수정하지 않습니다. |
@@ -303,6 +303,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0082](docs/adr/0082-role-return-transcription.md) | 쓰기 도구가 없는 역할의 반환은 부른 쪽이 정해진 모양(첫 줄 · 본문 그대로 · 끝의 「덧붙인 것」 절 · `return-<단계 id>.md`)으로 옮겨 적고, 테스트 실행 역할의 원본은 `npm run exec`의 실행 출력으로 충분합니다. 모양은 검사하지 않습니다. |
 | [ADR-0083](docs/adr/0083-lean-briefing-record-returns.md) | 넘어가는 단계의 안내가 뒤이어 넘어가는 단계를 묶어 보이고 승인이 없는 단계에서 멈춥니다. 기록 명령이 같은 단계의 여러 건을 `--and`로 한 번에 받고 하나라도 맞지 않으면 아무것도 적지 않습니다. 쓰기 도구를 선언한 역할의 반환은 1,200바이트 안이고 넘칠 내용은 원본 파일에 둡니다. |
 | [ADR-0084](docs/adr/0084-bugfix-light-workflow.md) | 작은 버그 수정용 6단계 흐름 `bugfix-light`를 둡니다. 자격 넷(unit 한 계층 재현 · 새 모듈 없음 · 문서 영향 해당 없음 · ui · 통합 · E2E 해당 없음)을 판정 단계의 전이 조건으로 보고, `unit-green`이 최종 검증 증거를 함께 남깁니다. 자격 밖이면 `bugfix`를 처음부터 다시 시작합니다. |
+| [ADR-0085](docs/adr/0085-baseline-failures-and-red-after-refreeze.md) | 계층 단계가 있는 네 흐름이 계약 고정 바로 뒤 `baseline` 단계에서 최종 검증과 같은 명령을 한 번 돌려 실패 목록을 남깁니다. 뒤의 실패가 전부 그 목록과 같으면(명령 키 · 대상 · 실패 종류 · 테스트 이름) `baseline-only`로 적고 판정이 열립니다. 계약을 다시 고정한 뒤 남은 구현 때문에 red가 `rejected`면 구현을 패치로 남기고 스캐폴드 단계로 되돌립니다. 스캐폴드가 없는 `bugfix-light`는 자격 밖입니다. |
 | [ADR-0069](docs/adr/0069-unattended-run-gaps.md) | 사람 없는 실행이 헛도는 안내 넷을 고칩니다. 프로파일이 선언한 사실은 추론이 아닙니다. |
 | [ADR-0068](docs/adr/0068-briefing-counts-without-git.md) | 단계 안내의 번호는 Git 단계를 빼고 팩이 끼운 단계를 넣어 셉니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |

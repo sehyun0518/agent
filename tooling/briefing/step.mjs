@@ -2,7 +2,9 @@
 
 import { extensionApplies, anchoredAt } from '../generators/commands.mjs'
 import { matchExpectations, artifactsOf } from './evidence.mjs'
-import { compareTree } from './tree.mjs'
+import { compareTree, TREE_KINDS } from './tree.mjs'
+import { BASELINE_KIND, BASELINE_ONLY, baselineOf, compareWithBaseline } from './baseline.mjs'
+import { refreezeRedNoticeOf } from './refreeze.mjs'
 import { execInvocation, artifactStem, artifactFileName } from './exec.mjs'
 import { crossCheckTarget, findCrossCheck, renderCrossCheck } from './cross-check.mjs'
 import { exemptionTarget, findExemption, exemptLine, refusalLine, renderExemptionNotice } from './exemption.mjs'
@@ -315,7 +317,7 @@ export function staleMarkOf(input) {
   if (!Array.isArray(order) || !Array.isArray(evidence)) return null
   if (declared === null || typeof declared !== 'object' || found === null || typeof found !== 'object') return null
   const i = evidence.lastIndexOf(found)
-  if (i === -1 || typeof found.step !== 'string') return null
+  if (i === -1 || typeof found.step !== 'string' || found.kind === BASELINE_KIND) return null
   const p = order.indexOf(found.step)
   if (p === -1) return null
   const redone = new Set()
@@ -327,7 +329,7 @@ export function staleMarkOf(input) {
     if (key === null) continue
     const again = seen.has(key)
     seen.add(key)
-    if (j <= i || !again || r.kind === 'approval-record') continue
+    if (j <= i || !again || r.kind === 'approval-record' || r.kind === BASELINE_KIND) continue
     const q = order.indexOf(r.step)
     if (q < 0 || q >= p) continue
     if (!Array.isArray(declared[r.step]) || !declared[r.step].includes(r.kind)) continue
@@ -551,6 +553,97 @@ function rerunFor(capability, variant, profiles, evidence) {
 }
 
 const WRITE_TOOLS = ['Write', 'Edit', 'NotebookEdit']
+
+const BASELINE_ENTRY_LIMIT = 20
+
+/** 테스트 실행 단계(기준선 단계 제외)에 보일 기준선의 실패. 쓸 수 있는 기준선이 없으면 null. */
+function baselineFailuresFor(steps, step, capability, evidence) {
+  if (capability !== 'test-execution' || step.variant === 'baseline' || !Array.isArray(evidence)) return null
+  const base = baselineOf(steps, evidence)
+  if (!base.ok) return null
+  return {
+    step: base.step,
+    entries: base.failures.slice(0, BASELINE_ENTRY_LIMIT).map((f) => f.text),
+    total: base.failures.length,
+    artifact: typeof base.record.artifact === 'string' && base.record.artifact !== '' ? base.record.artifact : null,
+  }
+}
+
+/** 이 단계의 조건이 찾은 `baseline-only` 기록마다 실패를 기준선과 견준 줄. 없으면 null. */
+function baselineComparisonsFor(steps, matches, anyOfMatches, evidence) {
+  if (!Array.isArray(evidence)) return null
+  const found = [...(Array.isArray(matches) ? matches : []), ...(Array.isArray(anyOfMatches) ? anyOfMatches.flat() : [])]
+    .filter((m) => m?.found?.status === BASELINE_ONLY)
+    .filter((m, at, list) => list.findIndex((o) => o.found === m.found) === at)
+  if (found.length === 0) return null
+  const base = baselineOf(steps, evidence)
+  return found.map((m) => {
+    const { matched } = compareWithBaseline(m.found, base)
+    const pool = [...matched]
+    const rows = (Array.isArray(m.found.failures) ? m.found.failures : []).map((text) => {
+      const at = pool.indexOf(text)
+      if (at >= 0) pool.splice(at, 1)
+      return { text, matched: at >= 0 }
+    })
+    return { evidence: m.found.kind, from: m.expectation?.from ?? m.found.step, rows }
+  })
+}
+
+/** 성립한 묶음의 기록 하나에 대한 트리 대조 글자. 대조할 것이 없으면 null. */
+function treeCheckText(found, b) {
+  if (!found || !TREE_KINDS.includes(found.kind)) return null
+  const tree = compareTree(found, b.currentTree)
+  if (tree === 'same') return '✓ 지금 작업 트리에서 나온 것이다'
+  if (tree === 'different') return '⚠ 지금 작업 트리와 다른 트리에서 나왔다 — 그 뒤에 무엇인가 바뀌었다. 그 단계부터 다시 한다 (ADR-0043)'
+  if (tree === 'missing') return '⚠ tree가 없다 — 어느 트리의 것인지 대조할 수 없다'
+  if (found.tree && b.currentTreeError) return `⚠ 지금 작업 트리를 구하지 못해 대조하지 않았다 — ${b.currentTreeError}`
+  return null
+}
+
+/** 다시 고정한 뒤의 red 알림 줄. */
+function renderRefreezeRedNotice(notice) {
+  if (!notice) return []
+  const lines = [
+    `· ${notice.implementationStep} 의 구현이 작업 트리에 남아 있으면 테스트가 첫 실행부터 통과한다 — 그것은 red가 아니다`,
+    ...(notice.scaffoldStep
+      ? [
+          `· 남은 구현 때문에 rejected면 테스트 설계로 되돌리지 않는다. ${notice.scaffoldStep} 단계를 다시 돌려 껍데기로 돌린 뒤 이 단계를 다시 한다 (ADR-0085)`,
+          '· 절차는 docs/operations.md 1.4.1에 있다 — 구현을 실행 폴더에 패치로 남기고, 껍데기로 되돌리고, red를 확인하고, 패치를 계약과 견주어 다시 적용한다',
+        ]
+      : ['· 이 흐름에는 구현을 껍데기로 되돌릴 단계가 없다 — 자격 밖이다. 스캐폴드 단계가 있는 흐름으로 처음부터 다시 시작한다 (ADR-0085)']),
+  ]
+  return ['', '⚠ 계약을 다시 고정한 뒤의 red다', bullet(lines)]
+}
+
+/** 기준선의 실패 묶음 줄. */
+function renderBaselineFailures(found) {
+  if (!found) return []
+  const lines = [
+    ...found.entries.map((e) => `· ${e}`),
+    ...(found.total > found.entries.length
+      ? [`· … 외 ${found.total - found.entries.length}건${found.artifact ? ` — ${found.artifact}` : ''}`]
+      : []),
+    '· 테스트 이름과 실패 종류가 둘 다 같은 실패만 기준선의 실패다 (ADR-0085)',
+    '· red 판정에서 이 실패는 빼고 본다',
+    '· 실패가 전부 이 목록에 있으면 결과를 baseline-only로 적고, 실패마다 --failure "<명령 키>[#<대상>] <실패 종류> <테스트 이름>"을 붙인다',
+    '· 이 목록에 없는 실패가 하나라도 있으면 failed다',
+  ]
+  return ['', `기준선의 실패  (from: ${found.step} · ${found.total}건)`, bullet(lines)]
+}
+
+/** 기준선과 견준 결과 묶음 줄. */
+function renderBaselineComparisons(list, judge) {
+  if (!Array.isArray(list) || list.length === 0) return []
+  const out = ['', '기준선과 견준 결과']
+  for (const c of list) {
+    out.push(bullet([`· ${c.evidence}${c.from ? ` (from: ${c.from})` : ''} — 실패 ${c.rows.length}건`]))
+    for (const row of c.rows) out.push(bullet([row.matched ? `        ✓ ${row.text}` : `        ⚠ 기준선에 없다 — ${row.text}`]))
+  }
+  if (judge) {
+    out.push(bullet(['· ⚠가 있거나 원본에 여기 없는 실패가 있으면 판정은 failed다. 기준선의 실패는 후속 항목으로 싣는다 (ADR-0085)']))
+  }
+  return out
+}
 
 const REQUIREMENTS_CAPABILITY = 'requirements'
 
@@ -788,6 +881,11 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     ...(deviationNotice ? { deviationNotice: { ...deviationNotice, recordStep } } : {}),
     ...(staleNotice ? { staleNotice } : {}),
     ...(mootCandidates ? { mootCandidates } : {}),
+    baselineFailures: baselineFailuresFor(steps, step, step.capability, evidence),
+    baselineComparisons: baselineComparisonsFor(steps, matches, anyOfMatches, evidence),
+    refreezeRedNotice: Array.isArray(evidence)
+      ? refreezeRedNoticeOf({ steps, stepId: step.id, capabilities, evidence })
+      : null,
     rerun: standIn ? rerunFor(capability, standIn.sibling, profiles, evidence) : ownRerun,
     ...(standIn ? { rerunStandsIn: { kind: standIn.kind, title: standIn.sibling.title } } : {}),
     testLayer: testLayerFor(step.variant, profiles),
@@ -1298,6 +1396,7 @@ export function renderStepBriefing(b) {
   }
 
   out.push(...noticeLinesOf(b))
+  out.push(...renderRefreezeRedNotice(b.refreezeRedNotice))
 
   if (b.passThrough) {
     const why =
@@ -1389,8 +1488,17 @@ export function renderStepBriefing(b) {
       }
       for (const line of execInvocations(layer, b, layer.layer)) out.push(bullet([`${''.padEnd(12)} 돌리는 법  ${line}`]))
     }
-    out.push(bullet(['어느 트리에서 돌렸는지는 npm run record가 적는다 (ADR-0064).']))
+    if (b.variant === 'baseline') {
+      out.push(
+        bullet([
+          '· 첫 구현보다 먼저 기록한다 — 다음 단계의 기록이 생긴 뒤에는 기록 명령이 거절한다 (ADR-0085)',
+          '· 실패가 있으면 failed로 적고 실패마다 --failure "<명령 키>[#<대상>] <실패 종류> <테스트 이름>"을 붙인다',
+        ]),
+      )
+    } else out.push(bullet(['어느 트리에서 돌렸는지는 npm run record가 적는다 (ADR-0064).']))
   }
+
+  out.push(...renderBaselineFailures(b.baselineFailures))
 
   if (b.testLayer && !b.passThrough) {
     out.push('', b.testLayer.suggested ? '이 계층의 규약  (제안)' : '이 계층의 규약')
@@ -1462,6 +1570,12 @@ export function renderStepBriefing(b) {
               ? ''
               : '  ⚠'
         out.push(bullet([`      · ${conditions}${mark}`]))
+        if (mark === '  ✓') {
+          for (const m of groupMatches) {
+            const checked = treeCheckText(m.found, b)
+            if (checked) out.push(bullet([`          ${m.expectation.evidence} — ${checked}`]))
+          }
+        }
         for (const [c, m] of (groupMatches ?? []).entries()) {
           const staleMark = b.staleNotice?.anyOf?.[gi]?.[c]
           if (staleMark) out.push(bullet([`          ${m.expectation.evidence} — ${renderStaleMark(staleMark)}`]))
@@ -1475,6 +1589,8 @@ export function renderStepBriefing(b) {
       }
     }
   }
+
+  out.push(...renderBaselineComparisons(b.baselineComparisons, b.capability === 'review'))
 
   if (b.external?.length) {
     out.push('', '흐름 밖에서 오는 증거  (역할이 만들지 않는다 — 사람이 주거나 다른 흐름이 남긴다)')

@@ -165,13 +165,13 @@ function headline(packs, flow, stepId) {
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
-test('I5: 화면 팩을 고르면 documentation의 머리줄이 끼운 단계를 센 24개 중 22번째다', () => {
-  assert.equal(headline('ui', 'change', 'documentation'), '단계  documentation   (change 22/24)')
+test('I5: 화면 팩을 고르면 documentation의 머리줄이 끼운 단계를 센 25개 중 23번째다', () => {
+  assert.equal(headline('ui', 'change', 'documentation'), '단계  documentation   (change 23/25)')
 })
 
 test('I6: 화면 팩이 끼운 accessibility의 머리줄이 자기 번호와 끼운 자리를 보여 준다', () => {
   assert.equal(headline('ui', 'change', 'accessibility'),
-    '단계  accessibility   (change 21/24 · 팩이 끼운 단계 — documentation 앞)')
+    '단계  accessibility   (change 22/25 · 팩이 끼운 단계 — documentation 앞)')
 })
 
 test('I7: Git 단계의 머리줄은 번호 없이 Git 단계라고 적는다', () => {
@@ -179,7 +179,7 @@ test('I7: Git 단계의 머리줄은 번호 없이 Git 단계라고 적는다', 
 })
 
 test('I8: 팩이 없으면 끼운 단계가 개수에 들지 않는다', () => {
-  assert.equal(headline('', 'change', 'documentation'), '단계  documentation   (change 21/23)')
+  assert.equal(headline('', 'change', 'documentation'), '단계  documentation   (change 22/24)')
 })
 
 // 문장의 글자는 고정이고 줄바꿈 위치는 고정이 아니다. 낱말 사이는 공백 덩어리로 본다.
@@ -1525,6 +1525,8 @@ test('I58: 여럿을 주면서 빈 값을 섞으면 새 문장으로 1로 끝나
 const MULTI_DEVIATION_TITLE = '계약 이탈 기록  (1건)'
 const MULTI_DEVIATION_LINE = '  logic — 반환 모양을 배열로 택함  (원본 .harness/runs/r1/d1.md 외 1개)'
 const MULTI_STEP_IDS = ['logic', 'unit-green', 'review']
+const REVIEW_PASSED_GROUP =
+  '        · test.unit.result = passed (from: unit-green)  그리고  test.final.result = passed (from: final-verification)  ✓'
 
 function treeRepo() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'harness-multi-artifact-')))
@@ -1581,8 +1583,7 @@ function assertMultiBriefings(dir) {
     assert.ok(lines.includes(MULTI_DEVIATION_LINE), `${stepId}\n${shown[stepId]}`)
   }
   const review = shown.review.split('\n')
-  assert.ok(review.some((l) => l.endsWith('✓ 있다 — 단위 통과')), shown.review)
-  assert.ok(review.some((l) => l.endsWith('✓ 있다 — 최종 통과')), shown.review)
+  assert.ok(review.includes(REVIEW_PASSED_GROUP), shown.review)
   assert.ok(review.some((l) => l.endsWith('✓ 지금 작업 트리에서 나온 것이다')), shown.review)
   assert.ok(shown['integration-red'].split('\n').some((l) => l.includes('changed-files = recorded') && l.includes('✓')), shown['integration-red'])
 }
@@ -1741,9 +1742,9 @@ test('I63: 앞 단계를 다시 한 뒤의 review 안내가 조건 아래 낡음
         [staleTitle(2), '  unit-green · final-verification', STALE_RULE, STALE_JUDGE],
       )
       assert.equal(lineAt(out, staleTitle(2), -1), '')
-      assert.equal(lineAt(out, UNIT_OK), `          ${staleMark('logic', 'unit-green')}`)
-      assert.match(lineAt(out, FINAL_OK), /^ {10}⚠ tree가 없다/)
-      assert.equal(lineAt(out, FINAL_OK, 2), `          ${staleMark('logic', 'final-verification')}`)
+      assert.match(lineAt(out, REVIEW_PASSED_GROUP), /^ {12}test\.final\.result — ⚠ tree가 없다/)
+      assert.equal(lineAt(out, REVIEW_PASSED_GROUP, 2), `            test.unit.result — ${staleMark('logic', 'unit-green')}`)
+      assert.equal(lineAt(out, REVIEW_PASSED_GROUP, 3), `            test.final.result — ${staleMark('logic', 'final-verification')}`)
     }
     assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
   } finally { rmSync(dir, { recursive: true, force: true }) }
@@ -1784,8 +1785,8 @@ test('I66: 일부만 다시 돌렸으면 묶음에 남은 단계만 있고 다�
   try {
     const out = redoStep(dir, 'review')
     assert.deepEqual(blockFrom(out, staleTitle(1), 4), [staleTitle(1), '  final-verification', STALE_RULE, STALE_JUDGE])
-    assert.equal(lineAt(out, UNIT_OK).includes('다시 기록됐다'), false)
-    assert.equal(lineAt(out, FINAL_OK, 2), `          ${staleMark('logic · unit-green', 'final-verification')}`)
+    assert.equal(out.includes(`test.unit.result — ${staleMark('logic', 'unit-green')}`), false)
+    assert.equal(lineAt(out, REVIEW_PASSED_GROUP, 2), `            test.final.result — ${staleMark('logic · unit-green', 'final-verification')}`)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -1795,7 +1796,10 @@ test('I67: 낡은 것이 없는 증거의 안내는 낡은 증거의 안내에�
     const withStale = redoStep(dir, 'review').split('\n')
     const at = withStale.indexOf(staleTitle(2))
     assert.notEqual(at, -1)
-    const marks = [`          ${staleMark('logic', 'unit-green')}`, `          ${staleMark('logic', 'final-verification')}`]
+    const marks = [
+      `            test.unit.result — ${staleMark('logic', 'unit-green')}`,
+      `            test.final.result — ${staleMark('logic', 'final-verification')}`,
+    ]
     const stripped = withStale.filter((l, i) => !(i >= at - 1 && i <= at + 3) && !marks.includes(l))
     assert.equal(stripped.length, withStale.length - 7)
 
@@ -1812,8 +1816,9 @@ test('I68: 트리 대조 줄과 낡음 줄이 둘 다 해당하면 트리 줄이
     assert.ok(text.includes(TREE_ZERO))
     writeFileSync(evidenceFileOf(dir), text)
     const out = redoStep(dir, 'review')
-    assert.match(lineAt(out, FINAL_OK), /^ {10}⚠ 지금 작업 트리와 다른 트리에서 나왔다/)
-    assert.equal(lineAt(out, FINAL_OK, 2), `          ${staleMark('logic', 'final-verification')}`)
+    assert.match(lineAt(out, REVIEW_PASSED_GROUP), /^ {12}test\.final\.result — ⚠ 지금 작업 트리와 다른 트리에서 나왔다/)
+    assert.equal(lineAt(out, REVIEW_PASSED_GROUP, 2), `            test.unit.result — ${staleMark('logic', 'unit-green')}`)
+    assert.equal(lineAt(out, REVIEW_PASSED_GROUP, 3), `            test.final.result — ${staleMark('logic', 'final-verification')}`)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -3278,7 +3283,9 @@ const Q_ALL = blRecords([
 ])
 const OK_PREFIX = '          ✓ 있다'
 const expectLine = (evidence, status, from) => `  expect  ${evidence} = ${status}  (from: ${from})`
-const EXPECT_COUNT = 8
+const EXPECT_COUNT = 6
+const BL_PASSED_GROUP =
+  '        · test.unit.result = passed (from: unit-green)  그리고  test.final.result = passed (from: unit-green)  ✓'
 const BLOCKED_TITLE = '⚠ 이 흐름으로는 끝까지 갈 수 없다'
 const CLOSING_LAYER = '  판정을 굽히지 않는다. 여기서 멈추고 그 계층의 단계가 있는 흐름으로 옮긴다 (ADR-0045 · ADR-0067).'
 const CLOSING_DOC = '  판정을 굽히지 않는다. 여기서 멈추고 그 판정으로 끝까지 갈 수 있는 흐름으로 옮긴다 (ADR-0067 · ADR-0084).'
@@ -3289,11 +3296,12 @@ function expectFollowers(stdout) {
   return lines.flatMap((l, i) => (l.startsWith('  expect  ') ? [{ line: l, next: lines[i + 1] }] : []))
 }
 
-test('bl I1: 자격 넷이 모두 충족된 증거에서 bugfix-light review 안내는 여덟 조건 줄이 전부 있다고 말하고 막힘 경고가 없다', () => {
+test('bl I1: 자격 넷이 모두 충족된 증거에서 bugfix-light review 안내는 expect 여섯 줄과 통과 묶음이 전부 있다고 말하고 막힘 경고가 없다', () => {
   const dir = evidenceRepo({ records: Q_ALL })
   try {
     const r = stepAt(dir, root, BL, 'review')
     assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.ok(r.stdout.split('\n').includes(BL_PASSED_GROUP), r.stdout)
     const found = expectFollowers(r.stdout)
     assert.equal(found.length, EXPECT_COUNT, r.stdout)
     for (const { line, next } of found) assert.ok(next?.startsWith(OK_PREFIX), `${line}\n${next}`)
@@ -3436,7 +3444,7 @@ test('bl I3: bugfix-light에서 E2E 해당 없음을 적으면 면제 알림이,
 const PROFILE_UNIT = 'id: demo\nkind: repository\npacks: []\ncommands:\n  test.unit:\n    command: "node --test u.mjs"\n'
 const FINAL_EVIDENCE_LINES = [
   `  ${'test.final.result'.padEnd(26)}필수 · artifact 필수 · 이 흐름이 이 단계에 요구한다 · review 단계가 본다`,
-  `${' '.repeat(28)}status: passed · failed · errored`,
+  `${' '.repeat(28)}status: passed · failed · errored · baseline-only`,
 ]
 const STANDS_IN = [
   '  이 흐름에는 최종 검증 단계가 없다 — 이 단계가 test.final.result도 남긴다 (ADR-0084)',
@@ -3502,13 +3510,238 @@ test('bl I6: 임시 저장소로 낸 bugfix-light 명령과 /work 표에 단계 
     const text = readGenerated(dir, '.claude/commands/bugfix-light.md')
     const description = text.match(/^description: (.*)$/m)?.[1]
     assert.ok(description, 'description 줄이 있어야 한다')
-    assert.ok(description.startsWith('unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 재현 · red · 수정 · green · 판정 여섯 단계로 끝낸다.'), description)
-    assert.ok(text.includes('`workflows/bugfix-light.yaml`를 읽고 그 순서대로 진행한다. 단계 6개다. 수동인 Git 단계 6개는 순서에 들지 않는다.'), text)
+    assert.ok(description.startsWith('unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 기준선 · 재현 · red · 수정 · green · 판정 일곱 단계로 끝낸다.'), description)
+    assert.ok(text.includes('`workflows/bugfix-light.yaml`를 읽고 그 순서대로 진행한다. 단계 7개다. 수동인 Git 단계 6개는 순서에 들지 않는다.'), text)
     assert.ok(text.includes('계층은 전부 필수다'), text)
     assert.equal(text.includes('워크플로 파일에 없는 단계'), false, text)
 
     const { body } = workParts(readGenerated(dir, '.claude/commands/work.md'))
     const rows = [...body.matchAll(/^\| `([^`]+)` \| (.+) \|$/gm)].map((m) => `${m[1]}\t${m[2]}`)
     assert.ok(rows.includes(`${BL}\tunit 한 계층에서 재현되고 새 모듈 · 문서 영향이 없는 작은 버그 수정`), rows.join('\n'))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const BR_A = 'test.unit assertion a > b'
+const BR_B = 'test.e2e TypeError c'
+const BR_BASELINE = ['change', 'baseline', 'test.baseline.result', 'failed']
+const brFailures = (...list) => list.flatMap((f) => ['--failure', f])
+const brRecord = (dir, flow, step, kind, status, ...extra) =>
+  recordAt(dir, 'r1', flow, step, kind, status, '--summary', '기록', '--artifact', 'x.txt', ...extra)
+const brBaselineFailed = (dir, ...list) => {
+  const r = brRecord(dir, 'change', 'baseline', 'test.baseline.result', 'failed', ...brFailures(...list))
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+}
+const brGroup = (unit, final) =>
+  `        · test.unit.result = ${unit} (from: unit-green)  그리고  test.final.result = ${final} (from: final-verification)`
+const BR_COMPARED_TITLE = '기준선과 견준 결과'
+const BR_REVIEW_TAIL =
+  '  · ⚠가 있거나 원본에 여기 없는 실패가 있으면 판정은 failed다. 기준선의 실패는 후속 항목으로 싣는다 (ADR-0085)'
+const BR_BASELINE_TITLE = (n) => `기준선의 실패  (from: baseline · ${n}건)`
+const BR_BASELINE_RULES = [
+  '  · 테스트 이름과 실패 종류가 둘 다 같은 실패만 기준선의 실패다 (ADR-0085)',
+  '  · red 판정에서 이 실패는 빼고 본다',
+  '  · 실패가 전부 이 목록에 있으면 결과를 baseline-only로 적고, 실패마다 --failure "<명령 키>[#<대상>] <실패 종류> <테스트 이름>"을 붙인다',
+  '  · 이 목록에 없는 실패가 하나라도 있으면 failed다',
+]
+const BR_RERUN_LINES = [
+  '  · 첫 구현보다 먼저 기록한다 — 다음 단계의 기록이 생긴 뒤에는 기록 명령이 거절한다 (ADR-0085)',
+  '  · 실패가 있으면 failed로 적고 실패마다 --failure "<명령 키>[#<대상>] <실패 종류> <테스트 이름>"을 붙인다',
+]
+
+test('br I1: 기준선 failed 뒤 같은 실패로 적은 최종 검증 baseline-only가 review 안내의 묶음을 성립시키고 견준 결과를 보인다', () => {
+  const dir = treeRepo()
+  try {
+    brBaselineFailed(dir, BR_A, BR_B)
+    const unit = brRecord(dir, 'change', 'unit-green', 'test.unit.result', 'passed')
+    assert.equal(unit.status, 0, unit.stdout + unit.stderr)
+    const final = brRecord(dir, 'change', 'final-verification', 'test.final.result', 'baseline-only', ...brFailures(BR_A, BR_B))
+    assert.equal(final.status, 0, final.stdout + final.stderr)
+    const records = parseYaml(readFileSync(evidenceFileOf(dir), 'utf8'))
+    assert.deepEqual(records.map((r) => [r.kind, r.status]), [
+      ['test.baseline.result', 'failed'],
+      ['test.unit.result', 'passed'],
+      ['test.final.result', 'baseline-only'],
+    ])
+    assert.deepEqual(records[2].failures, [BR_A, BR_B])
+
+    const r = stepAt(dir, root, 'change', 'review')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const lines = r.stdout.split('\n')
+    assert.ok(lines.some((l) => l.includes('expectAnyOf') && l.endsWith('성립했다')), r.stdout)
+    const group = `${brGroup('passed', 'baseline-only')}  ✓`
+    const at = lines.indexOf(group)
+    assert.notEqual(at, -1, r.stdout)
+    assert.ok(lines.slice(at + 1, at + 4).includes('            test.final.result — ✓ 지금 작업 트리에서 나온 것이다'), r.stdout)
+    assert.deepEqual(blockFrom(r.stdout, BR_COMPARED_TITLE, 5), [
+      BR_COMPARED_TITLE,
+      '  · test.final.result (from: final-verification) — 실패 2건',
+      `          ✓ ${BR_A}`,
+      `          ✓ ${BR_B}`,
+      BR_REVIEW_TAIL,
+    ])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('br I2: 기준선에 없는 실패 · 쓸 수 없는 기준선 · 늦은 기준선은 기록 명령이 거절하고 파일을 그대로 두며 최종 검증 failed는 판정이 막힌다', () => {
+  const dir = treeRepo()
+  try {
+    brBaselineFailed(dir, BR_A)
+    const before = readFileSync(evidenceFileOf(dir))
+    const extra = brRecord(dir, 'change', 'final-verification', 'test.final.result', 'baseline-only', ...brFailures(BR_A, BR_B))
+    assert.equal(extra.status, 1, extra.stdout + extra.stderr)
+    assert.ok(extra.stderr.includes(`기준선에 없는 실패가 있다 — ${BR_B}. failed로 적는다`), extra.stderr)
+    assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+
+    const failed = brRecord(dir, 'change', 'final-verification', 'test.final.result', 'failed', ...brFailures(BR_A, BR_B))
+    assert.equal(failed.status, 0, failed.stdout + failed.stderr)
+    const unit = brRecord(dir, 'change', 'unit-green', 'test.unit.result', 'passed')
+    assert.equal(unit.status, 0, unit.stdout + unit.stderr)
+    const review = stepAt(dir, root, 'change', 'review')
+    assert.equal(review.status, 0, review.stdout + review.stderr)
+    assert.ok(review.stdout.includes('아직 성립한 묶음이 없다'), review.stdout)
+    assert.equal(review.stdout.split('\n').some((l) => l.startsWith('        · test.') && l.endsWith('✓')), false, review.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+
+  const none = treeRepo()
+  try {
+    const r = brRecord(none, 'change', 'final-verification', 'test.final.result', 'baseline-only', ...brFailures(BR_A))
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.ok(r.stderr.includes('기준선과 견줄 수 없다 — 기준선 기록이 없다. 실패를 failed로 적는다'), r.stderr)
+    assert.equal(existsSync(evidenceFileOf(none)), false)
+  } finally { rmSync(none, { recursive: true, force: true }) }
+
+  const passed = treeRepo()
+  try {
+    const base = brRecord(passed, 'change', 'baseline', 'test.baseline.result', 'passed')
+    assert.equal(base.status, 0, base.stdout + base.stderr)
+    const before = readFileSync(evidenceFileOf(passed))
+    const r = brRecord(passed, 'change', 'final-verification', 'test.final.result', 'baseline-only', ...brFailures(BR_A))
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.ok(r.stderr.includes('기준선과 견줄 수 없다 — 기준선이 failed가 아니다 (passed). 실패를 failed로 적는다'), r.stderr)
+    assert.deepEqual(readFileSync(evidenceFileOf(passed)), before)
+  } finally { rmSync(passed, { recursive: true, force: true }) }
+
+  const late = treeRepo()
+  try {
+    writeFileSync(evidenceFileOf(late), evidenceText([{ kind: 'changed-files', status: 'recorded', step: 'logic-scaffold' }]))
+    const before = readFileSync(evidenceFileOf(late))
+    const r = brRecord(late, ...BR_BASELINE, ...brFailures(BR_A))
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.ok(r.stderr.includes('기준선은 다음 단계의 기록보다 먼저 있어야 한다 — 이미 logic-scaffold 단계의 기록이 있다'), r.stderr)
+    assert.deepEqual(readFileSync(evidenceFileOf(late)), before)
+  } finally { rmSync(late, { recursive: true, force: true }) }
+})
+
+test('br I3: 네 흐름의 기준선 단계가 자리를 갖고 안내가 다시 돌릴 명령과 기록 규칙을 보이며 뒤 단계 안내가 기준선의 실패를 싣는다', () => {
+  assert.equal(headline('', 'change', 'baseline'), '단계  baseline   (change 3/24)')
+  assert.equal(headline('', 'bugfix', 'baseline'), '단계  baseline   (bugfix 3/24)')
+  assert.equal(headline('', 'change-light', 'baseline'), '단계  baseline   (change-light 2/15)')
+  assert.equal(headline('', 'bugfix-light', 'baseline'), '단계  baseline   (bugfix-light 2/7)')
+
+  const dir = evidenceRepo({ records: null })
+  try {
+    writeFileSync(profileOf(dir), PROFILE_UNIT)
+    const r = stepAt(dir, root, 'change', 'baseline')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const lines = r.stdout.split('\n')
+    assert.ok(lines.some((l) => l.startsWith(`  ${'unit'.padEnd(12)} node --test u.mjs`)), r.stdout)
+    for (const line of BR_RERUN_LINES) assert.ok(lines.includes(line), `${line}\n${r.stdout}`)
+    assert.equal(r.stdout.includes('어느 트리에서 돌렸는지는'), false, r.stdout)
+    assert.equal(r.stdout.includes('기준선의 실패  ('), false, r.stdout)
+
+    const final = stepAt(dir, root, 'change', 'final-verification')
+    assert.equal(final.status, 0, final.stdout + final.stderr)
+    for (const line of BR_RERUN_LINES) assert.equal(final.stdout.split('\n').includes(line), false, line)
+
+    writeFileSync(evidenceFileOf(dir), evidenceText([]))
+    brBaselineFailed(dir, BR_A, BR_B)
+    const red = stepAt(dir, root, 'change', 'unit-red')
+    assert.equal(red.status, 0, red.stdout + red.stderr)
+    assert.deepEqual(blockFrom(red.stdout, BR_BASELINE_TITLE(2), 7), [
+      BR_BASELINE_TITLE(2),
+      `  · ${BR_A}`,
+      `  · ${BR_B}`,
+      ...BR_BASELINE_RULES,
+    ])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('br I4: 기준선이 없는 옛 기록으로도 review 안내는 지금처럼 성립하고 옛 failed는 막히며 기록 명령은 다른 kind를 거절하지 않는다', () => {
+  const ok = evidenceRepo({ records: [unitPassed, finalPassed] })
+  try {
+    const out = redoStep(ok, 'review')
+    assert.ok(out.split('\n').includes(`${brGroup('passed', 'passed')}  ✓`), out)
+    assert.equal(out.includes(BR_COMPARED_TITLE), false, out)
+  } finally { rmSync(ok, { recursive: true, force: true }) }
+
+  const blocked = evidenceRepo({ records: [unitPassed, { ...finalPassed, status: 'failed' }] })
+  try {
+    const out = redoStep(blocked, 'review')
+    assert.ok(out.includes('아직 성립한 묶음이 없다'), out)
+    assert.equal(out.split('\n').some((l) => l.startsWith('        · test.') && l.endsWith('✓')), false, out)
+  } finally { rmSync(blocked, { recursive: true, force: true }) }
+
+  const dir = treeRepo()
+  try {
+    for (const [step, kind, status] of [
+      ['unit-green', 'test.unit.result', 'passed'],
+      ['final-verification', 'test.final.result', 'failed'],
+    ]) {
+      const r = brRecord(dir, 'change', step, kind, status)
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+    }
+    const records = parseYaml(readFileSync(evidenceFileOf(dir), 'utf8'))
+    assert.equal(records.length, 2)
+    for (const record of records) assert.equal(Object.hasOwn(record, 'failures'), false, JSON.stringify(record))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const BR_REFROZEN_TITLE = '⚠ 계약을 다시 고정한 뒤의 red다'
+const BR_CD = { kind: 'contract-diff', status: 'recorded', step: 'specification' }
+const BR_RED = (flow, step) => ({ kind: 'test.unit.red-proof', status: 'confirmed', step, workflow: flow })
+const BR_PROCEDURE =
+  '  · 절차는 docs/operations.md 1.4.1에 있다 — 구현을 실행 폴더에 패치로 남기고, 껍데기로 되돌리고, red를 확인하고, 패치를 계약과 견주어 다시 적용한다'
+const brFirst = (implementation) =>
+  `  · ${implementation} 의 구현이 작업 트리에 남아 있으면 테스트가 첫 실행부터 통과한다 — 그것은 red가 아니다`
+
+test('br I5: 다시 고정 뒤 red 안내는 흐름에 스캐폴드 단계가 있으면 그 이름을, 없으면 자격 밖을 말하고 새 confirmed 뒤에 사라진다', () => {
+  const dir = evidenceRepo({ records: [BR_CD, BR_RED('change', 'unit-red'), BR_CD] })
+  try {
+    const out = redoStep(dir, 'unit-red')
+    assert.deepEqual(blockFrom(out, BR_REFROZEN_TITLE, 4), [
+      BR_REFROZEN_TITLE,
+      brFirst('logic'),
+      '  · 남은 구현 때문에 rejected면 테스트 설계로 되돌리지 않는다. logic-scaffold 단계를 다시 돌려 껍데기로 돌린 뒤 이 단계를 다시 한다 (ADR-0085)',
+      BR_PROCEDURE,
+    ])
+    assert.equal(lineAt(out, BR_REFROZEN_TITLE, -1), '')
+
+    writeFileSync(evidenceFileOf(dir), evidenceText([BR_CD, BR_RED('change', 'unit-red'), BR_CD, BR_RED('change', 'unit-red')]))
+    assert.equal(redoStep(dir, 'unit-red').includes(BR_REFROZEN_TITLE), false)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+
+  const light = evidenceRepo({ records: blRecords([BR_CD, BR_RED(BL, 'unit-red'), BR_CD]) })
+  try {
+    const r = stepAt(light, root, BL, 'unit-red')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.deepEqual(blockFrom(r.stdout, BR_REFROZEN_TITLE, 3), [
+      BR_REFROZEN_TITLE,
+      brFirst('logic-fix'),
+      '  · 이 흐름에는 구현을 껍데기로 되돌릴 단계가 없다 — 자격 밖이다. 스캐폴드 단계가 있는 흐름으로 처음부터 다시 시작한다 (ADR-0085)',
+    ])
+    assert.equal(r.stdout.includes('단계를 다시 돌려 껍데기로'), false, r.stdout)
+  } finally { rmSync(light, { recursive: true, force: true }) }
+})
+
+test('br I6: 기준선 뒤 계약을 다시 고정해도 logic-scaffold 안내의 기준선 조건 아래에는 무효 표시가 없다', () => {
+  const baseline = { kind: 'test.baseline.result', status: 'failed', step: 'baseline' }
+  const dir = evidenceRepo({ records: [BR_CD, baseline, BR_CD] })
+  try {
+    const out = redoStep(dir, 'logic-scaffold')
+    const at = out.split('\n').findIndex((l) => l.includes('test.baseline.result = failed (from: baseline)'))
+    assert.notEqual(at, -1, out)
+    assert.ok(out.split('\n')[at].endsWith('✓'), out)
+    assert.equal(out.includes('test.baseline.result — ⚠ 이 증거 뒤에'), false, out)
+    assert.equal(out.includes('baseline 단계를 다시 돌려'), false, out)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
