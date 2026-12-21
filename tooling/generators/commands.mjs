@@ -121,9 +121,9 @@ export const TOOL_COMMANDS = [
     name: 'record',
     kind: 'tool',
     script:
-      'npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]... [--and <kind> <status> ...]... [--profile <경로>] [--run <runId>]',
+      'npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]... [--and <kind> <status> ...]... [--next] [--profile <경로>] [--run <runId>]',
     description:
-      '증거 레코드를 모양을 확인한 뒤 그 흐름의 증거 파일 끝에 덧붙인다. --and로 같은 단계의 여러 건을 한 번에 받고, 하나라도 맞지 않으면 아무것도 적지 않는다.',
+      '증거 레코드를 모양을 확인한 뒤 그 흐름의 증거 파일 끝에 덧붙인다. --and로 같은 단계의 여러 건을 한 번에 받고, 하나라도 맞지 않으면 아무것도 적지 않는다. --next를 주면 적은 뒤 다음에 할 일이 있는 단계의 안내를 이어서 찍는다.',
     note:
       '**판정하지 않는다** — 없는 단계 · 어휘에 없는 kind · 허용되지 않는 status · 빠진 원본 경로만 거절한다. 증거가 옳은지는 게이트와 사람이 본다 (ADR-0052).',
   },
@@ -178,6 +178,7 @@ export function commandsFromWorkflows(workflows, profiles = []) {
     // 진행 순서에 들지 않는 수동 Git 단계 수. 단계 안내의 번호는 이것을 뺀 개수다 (ADR-0068).
     gitStepCount: (w.steps ?? []).filter((step) => step?.capability === 'git-operations').length,
     readsApplicability: readsApplicability(w),
+    firstStep: firstStepOf(w),
     insertions: insertionsForWorkflow(w, profiles),
   }))
 }
@@ -249,7 +250,9 @@ export function renderInsertionNotice(insertions, catalogLabel) {
 export function transitionParagraph(command) {
   const head =
     `각 step의 \`expect\`·\`expectAnyOf\`가 전이 조건이고, \`gate\`가 가리키는\n` +
-    `\`workflows/gates/*.md\`가 무엇을 봐야 하는지 정한다.`
+    `\`workflows/gates/*.md\`가 무엇을 봐야 하는지 정한다. 단계 안내가 둘을 호출 시점에\n` +
+    `모아 보이므로 워크플로 파일은 따로 읽지 않는다. 게이트 문서는 안내에 \`gate\` 줄이 있는\n` +
+    `단계에서 그 게이트의 것만 연다 — 통과 조건의 확인 항목은 안내에 없고 게이트 문서에 있다.`
   if (command?.readsApplicability !== true) return `${head}\n\n`
   return (
     `${head} 계층은 전부 필수다 —\n` +
@@ -257,6 +260,33 @@ export function transitionParagraph(command) {
     `\`not-applicable\`일 때 넘어간다 (ADR-0038).\n\n`
   )
 }
+
+/** 워크플로 파일 순서로 첫 단계 가운데 Git 단계가 아닌 것의 id. 없거나 모양이 틀리면 null. */
+export function firstStepOf(workflow) {
+  const steps = Array.isArray(workflow?.steps) ? workflow.steps : []
+  for (const step of steps) {
+    if (step?.capability === 'git-operations') continue
+    if (typeof step?.id === 'string' && step.id !== '') return step.id
+  }
+  return null
+}
+
+/** 흐름 명령 본문의 첫 줄. */
+export function flowLeadLine(command) {
+  const lead = '단계마다 단계 안내(`/step` · `npm run step`)를 열어 진행한다.'
+  const first = command?.firstStep
+  if (typeof first === 'string' && first !== '') return `${lead} 첫 단계는 \`${first}\` 단계다. ${stepCountLine(command)}`
+  return `${lead} ${stepCountLine(command)}`
+}
+
+export const FLOW_RECORD_NEXT_PARAGRAPH =
+  '**다음 단계 안내.** 증거를 `npm run record`로 적을 때 `--next`를 붙이면 적은 뒤 다음에 할 일이 있는 단계의 안내가 이어서 나온다. 그 안내를 따로 열지 않는다. `--next`는 한 단계의 증거를 다 적는 마지막 기록에 붙인다.'
+
+export const FLOW_ROLE_HANDOFF_PARAGRAPH =
+  '**역할에게 넘기는 것.** 셸을 쓰는 역할(capability가 선언한 `tools`에 `Bash`가 있거나 `tools`를 선언하지 않은 역할)에게는 단계 안내 전문을 붙이지 않는다. 흐름 id · 단계 id · 실행 id · 프로파일 경로와 안내를 여는 명령 한 줄을 넘기고, 역할이 그 명령으로 자기 단계의 안내를 직접 연다. 도구가 없는 역할(`tools`가 비었거나 `Bash`가 없는 역할)에게는 안내를 글로 붙여 넘긴다. 어느 쪽이든 사람의 답처럼 안내에 없는 것은 함께 넘긴다.'
+
+export const FLOW_MANUAL_PARAGRAPH =
+  '**자동이 아닌 것.** 이 저장소에는 워크플로 실행 엔진도 증거 저장소도 없다\n(ADR-0002). 단계 호출과 증거 기록은 사람 또는 메인 에이전트가 한다. 증거를\n실제로 남겼는지는 다음 단계 안내의 「먼저 있어야 하는 것」이 ✓ · ⚠로 보인다.'
 
 /** 명령 본문의 단계 수. 단계 안내의 번호와 같은 수를 말한다 — Git 단계를 뺀다 (ADR-0068 · ADR-0070). */
 export function stepCountLine(command) {
