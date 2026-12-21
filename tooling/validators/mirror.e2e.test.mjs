@@ -77,6 +77,7 @@ const RULES = [
   '둘 이상에 걸치거나 어느 것에도 맞지 않으면 고르지 않고 사용자에게 묻는다. 후보와 갈리는 점을 함께 말한다.',
   '코드를 바꾸기 전에 사용자가 정해야 하는 것이 있으면 `decide`가 먼저다. 원인을 모르면 `investigate`가 먼저다 — 다만 출시된 것에서 지금 나고 있는 문제는 `incident`가 먼저다.',
   '`change-light`는 그 흐름의 설명에 적힌 시작 조건에 답한 뒤에만 고른다. 망설여지면 `change`다.',
+  '`bugfix-light`는 그 흐름의 설명에 적힌 자격 네 질문에 답한 뒤에만 고른다. 망설여지면 `bugfix`다.',
   '고른 뒤의 순서는 여기 옮겨 적지 않는다. 그 흐름의 명령과 워크플로 파일이 단일 출처다.',
 ]
 
@@ -398,6 +399,112 @@ test('E21: 커밋된 쓰기 역할 여덟이 반환 상한 문단 · 다섯 줄 
     assert.ok(!text.includes('1,200바이트'), `${name}: 1,200바이트`)
     assert.ok(!text.includes('ADR-0083'), `${name}: ADR-0083`)
   }
+})
+
+const BUGFIX_LIGHT_WHEN = 'unit 한 계층에서 재현되고 새 모듈 · 문서 영향이 없는 작은 버그 수정'
+const BUGFIX_LIGHT_DESCRIPTION_SENTENCES = [
+  'unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 재현 · red · 수정 · green · 판정 여섯 단계로 끝낸다.',
+  '시작 전에 계약 고정 역할 문서의 자격 네 질문에 답해 본다 (ADR-0084).',
+]
+const BUGFIX_LIGHT_RULE = RULES[4]
+
+test('bl E1: 커밋된 /bugfix-light 명령이 있고 설명 · 단계 수 · 계층 문단을 담고 앞머리 키가 /bugfix와 같다', () => {
+  assert.ok(exists('.claude/commands/bugfix-light.md'), '.claude/commands/bugfix-light.md가 있다')
+  const text = read('.claude/commands/bugfix-light.md')
+  const description = text.match(/^description:\s*(.*)$/m)
+  assert.ok(description, 'frontmatter에 description이 있다')
+  for (const sentence of BUGFIX_LIGHT_DESCRIPTION_SENTENCES) assert.match(description[1], phrase(sentence))
+  assert.match(
+    text,
+    phrase('`workflows/bugfix-light.yaml`를 읽고 그 순서대로 진행한다. 단계 6개다. 수동인 Git 단계 6개는 순서에 들지 않는다.'),
+  )
+  assert.ok(text.includes('계층은 전부 필수다'))
+  assert.doesNotMatch(text, /워크플로 파일에 없는 단계/)
+  const keys = (name) => frontmatterLines(read(`.claude/commands/${name}.md`)).map((l) => l.split(':')[0])
+  assert.deepEqual(keys('bugfix-light'), keys('bugfix'))
+})
+
+test('bl E2: 커밋된 /work 표와 Codex 진입 문서가 bugfix-light 행 · 규칙 · 목록 줄을 담는다', () => {
+  assert.ok(exists('.claude/commands/work.md'), '.claude/commands/work.md가 있다')
+  assert.ok(exists('.codex/AGENTS.md'), '.codex/AGENTS.md가 있다')
+  const work = read('.claude/commands/work.md')
+  assert.deepEqual(
+    tableRows(work).find(([id]) => id === 'bugfix-light'),
+    ['bugfix-light', BUGFIX_LIGHT_WHEN],
+  )
+  assert.match(work, phrase(`- ${BUGFIX_LIGHT_RULE}`))
+
+  const codex = read('.codex/AGENTS.md')
+  const start = codex.indexOf('## 흐름 고르기')
+  assert.ok(start >= 0, '## 흐름 고르기 절이 있다')
+  const next = codex.indexOf('\n## ', start + 1)
+  const section = codex.slice(start, next < 0 ? undefined : next)
+  assert.deepEqual(
+    tableRows(section).find(([id]) => id === 'bugfix-light'),
+    ['bugfix-light', BUGFIX_LIGHT_WHEN],
+  )
+  assert.match(codex, phrase(`- ${BUGFIX_LIGHT_RULE}`))
+  assert.ok(codex.includes('- `bugfix-light` — 가벼운 버그 수정'))
+})
+
+const SPEC_QUALIFICATION_PARAGRAPHS = [
+  '**판정 단계의 전이 조건이 이 단계의 판정을 정한 값으로 요구하는 흐름이 있습니다** (ADR-0084). 부른 쪽이 알려 준 흐름의 워크플로 파일에서 판정 단계의 `expect`를 읽습니다. 그 값으로 판정할 수 없으면 판정을 굽히지 않습니다 — 사실대로 적고, 반환의 막힌 것 칸에 「자격 밖 — <어느 증거가 무엇이어야 하는데 무엇인지>」를 적습니다. 부른 쪽이 계층 단계가 있는 흐름으로 처음부터 다시 시작합니다. 증거는 이어받지 않습니다.',
+  '**버그 수정을 unit 한 계층으로 끝내는 흐름이면 자격 넷에 답합니다.** 넷 다 참이어야 그 흐름으로 끝까지 갑니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 명령)를 테스트 계획의 자격 절에 적습니다.',
+  '1. 버그가 unit 테스트 하나의 단언 실패로 재현되는가 — 재현 테스트가 부를 함수와 그 함수가 지금 내는 틀린 값을 적을 수 있는가.',
+  '2. 재현 테스트가 import하는 저장소의 모듈이 전부 지금 저장소에 있는가(`git ls-files <경로>`로 확인 — 런타임 내장 모듈과 설치된 의존성은 이 확인에서 뺍니다). 새 모듈이 필요하면 거짓입니다 — 모듈 해석 실패는 red가 아니고, 그 흐름에는 껍데기를 만들 단계가 없습니다.',
+  '3. 문서 영향이 해당 없음인가.',
+  '4. ui · 통합 · E2E 계층이 모두 해당 없음인가.',
+]
+const RUNNER_FIRST_PASS_SENTENCE =
+  'unit · ui에서 첫 실행부터 전부 통과하면 red가 관찰되지 않은 것입니다. 두 계층에는 `moot`가 없으므로 `rejected`로 기록하고 `summary`에 「첫 실행부터 통과」라고 적습니다.'
+const RUNNER_NO_FINAL_SECTION = [
+  '## 3.2 최종 검증 단계가 없는 흐름의 green 확인',
+  '단계 안내의 「남겨야 하는 증거」에 `test.final.result`가 「이 흐름이 이 단계에 요구한다」로 나오면, 그 흐름에는 최종 검증 단계가 없고 이 green 확인이 판정 전 마지막 실행입니다 (ADR-0084).',
+  '- 먼저 「돌릴 명령」으로 이 계층의 green을 확인해 `test.<layer>.result`로 기록합니다.',
+  '- 이어서 「다시 돌릴 명령」을 전부 돌립니다. 새로 쓴 테스트만 돌리지 않습니다 — 바꾼 코드와 관련된 테스트까지 넓혀 돌린 결과가 `test.final.result`입니다.',
+  '- 3.1절의 규칙이 그대로 붙습니다. 다 돌린 뒤 아무것도 고치지 않은 채로 기록하고, 원본마다 `--artifact`를 주고, 하나라도 실패하면 `failed`입니다.',
+]
+const REVIEW_NO_FINAL_SENTENCE = '흐름에 최종 검증 단계가 없으면 그 증거를 남긴 단계(전이 조건의 `from`)로 되돌립니다.'
+
+test('bl E3: 커밋된 역할 정의 셋이 자격 문단 · 첫 실행 통과 문장 · 3.2절 · 판정 문장을 정해진 자리에 담는다', () => {
+  const spec = read('.claude/agents/spec.md')
+  inOrder(spec, [E2E_EXCEPTION_FIRST, ...SPEC_QUALIFICATION_PARAGRAPHS, '5. 계약 고정 요약'])
+
+  const runner = read('.claude/agents/test-runner.md')
+  const [, , , , section3_2] = inOrder(runner, [
+    '## 2. red 확인',
+    RUNNER_FIRST_PASS_SENTENCE,
+    '## 3. 증거 기록',
+    '## 3.1 최종 검증',
+    ...RUNNER_NO_FINAL_SECTION,
+    '## 4. 해당 없음',
+  ])
+  assert.ok(section3_2 > runner.indexOf('## 3.1 최종 검증'), '3.2절이 3.1절 뒤에 있다')
+
+  assert.match(read('.claude/agents/review.md'), phrase(REVIEW_NO_FINAL_SENTENCE))
+})
+
+test('bl E4: 흐름마다 커밋된 명령이 있고 계층 문단은 계층 해당 여부를 읽는 흐름에만 있다', async () => {
+  const { parse } = await import('yaml')
+  const { commandsFromWorkflows } = await import('../generators/commands.mjs')
+  const ids = readdirSync(new URL('../../workflows/', import.meta.url))
+    .filter((name) => name.endsWith('.yaml'))
+    .map((name) => name.replace(/\.yaml$/, ''))
+  assert.ok(ids.length > 0, '흐름 파일이 있다')
+  let withParagraph = 0
+  let withoutParagraph = 0
+  for (const id of ids) {
+    assert.ok(exists(`.claude/commands/${id}.md`), `.claude/commands/${id}.md가 있다`)
+    const workflow = parse(read(`workflows/${id}.yaml`))
+    const [command] = commandsFromWorkflows([workflow])
+    const has = read(`.claude/commands/${id}.md`).includes('계층은 전부 필수다')
+    assert.equal(has, command.readsApplicability, id)
+    if (has) withParagraph += 1
+    else withoutParagraph += 1
+  }
+  assert.ok(withParagraph >= 1, '계층 문단이 있는 명령이 하나 이상 있다')
+  assert.ok(withoutParagraph >= 1, '계층 문단이 없는 명령이 하나 이상 있다')
+  assert.doesNotMatch(read('.claude/commands/investigate.md'), /계약 고정/)
 })
 
 test('E22: 커밋된 /record 명령이 --and 사용법을 담고 설명에 한 건이 없다', () => {

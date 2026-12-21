@@ -122,6 +122,9 @@ PR 본문에 나간다.
 깨도 앞 계층의 증거는 `passed`인 채 남는다. 그래서 판정 직전에 러너가 있는 계층을 전부
 다시 돌리고 `test.final.result`로 남긴다 (ADR-0043).
 
+최종 검증 단계가 없는 흐름(`bugfix-light`)은 green 확인 단계가 같은 증거를 남기고, 판정 단계의
+전이 조건이 그 단계를 `from`으로 적는다. 검사는 같다 (ADR-0084).
+
 | 상황 | 판정 |
 |---|---|
 | `test.final.result: passed`이고 그 `tree`가 판정 대상 트리와 같다 | 통과 |
@@ -139,7 +142,7 @@ PR 본문에 나간다.
 - `failed` 뒤에 고쳤으면 **최종 검증과 판정을 다시 거친다.** 고친 쪽의 "반영했다"는
   판정이 아니다.
 - `passed` 뒤에 고쳐도 같다. 판정한 트리와 지금 트리가 다르면 그 판정은 낡았다.
-- `change` · `bugfix`의 `pr-create` · `pr-update`는 `review-verdict: passed`를 전이
+- `change` · `change-light` · `bugfix` · `bugfix-light`의 `pr-create` · `pr-update`는 `review-verdict: passed`를 전이
   조건으로 본다. 실패 판정인 채 PR이 나가지 않는다.
 
 **`tree`는 도구가 적고 도구가 견준다** (ADR-0064). `npm run record`가 `test.final.result`와

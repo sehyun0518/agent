@@ -616,7 +616,7 @@ function checkWorkflowTokens(file, doc) {
     fail(file, `${missing}: 그 판정을 내는 단계가 흐름 안에 없다. (ADR-0038)`)
   }
 
-  for (const { step, scaffold } of findMissingScaffolds(steps, graph, CAPABILITIES)) {
+  for (const { step, scaffold } of findMissingScaffolds(steps, graph, CAPABILITIES, doc.assumes ?? [])) {
     fail(
       file,
       `step:${step}: 변형 "${scaffold}"가 선언돼 있는데 그것을 쓰는 조상 단계가 없다. ` +

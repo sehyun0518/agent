@@ -82,7 +82,7 @@ capabilities/                 작업 레이어의 단일 출처입니다.
   <id>/agents/                역할의 실행 지침을 보관합니다.
   <id>/hooks/ tests/ evals/   산출 검사와 평가 자료를 보관합니다.
 
-workflows/                    change, change-light, bugfix, review, rollout, investigate, decide, incident, performance 순서를 정의합니다.
+workflows/                    change, change-light, bugfix, bugfix-light, review, rollout, investigate, decide, incident, performance 순서를 정의합니다.
   gates/                      레이어 사이의 이관 조건을 검사합니다.
 
 .agent-harness/profile.yaml   하네스가 자기 흐름을 돌릴 때 쓰는 프로파일입니다.
@@ -188,7 +188,7 @@ npm run check
 | 커맨드 | 무엇 | 어디서 유도하나 |
 |---|---|---|
 | `/work` | 흐름 고르기. 어느 흐름인지 정해지지 않았을 때 먼저 부릅니다 | `workflows/*.yaml`의 `when` (ADR-0074) |
-| `/change` `/change-light` `/bugfix` `/review` `/rollout` `/investigate` `/decide` `/incident` `/performance` | 흐름 전체 | `workflows/*.yaml` |
+| `/change` `/change-light` `/bugfix` `/bugfix-light` `/review` `/rollout` `/investigate` `/decide` `/incident` `/performance` | 흐름 전체 | `workflows/*.yaml` |
 | `/git-*` | Git 작업 하나씩 | `chaining.autoTriggerable: false`인 변형 |
 | `/project-design-*` `/design` | 프로젝트 상수 · 디자인 표준 | 사람이 부를 때만 도는 스킬(`run.manual`). 커맨드가 아니라 스킬 자체가 진입점입니다 |
 
@@ -302,6 +302,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0081](docs/adr/0081-e2e-exempt-paths.md) | E2E 계층의 해당 여부를 두 질문으로 가르고, 프로파일이 선언한 경로 안의 변경에는 E2E 해당 없음의 승인을 면제합니다. 기록 명령이 통합 · E2E의 해당 없음을 적는 순간 승인 요구를 알립니다 — 선언하지 않은 저장소에서도 그 호출에는 알림이 붙고, 단계 안내와 다른 기록은 그대로입니다. |
 | [ADR-0082](docs/adr/0082-role-return-transcription.md) | 쓰기 도구가 없는 역할의 반환은 부른 쪽이 정해진 모양(첫 줄 · 본문 그대로 · 끝의 「덧붙인 것」 절 · `return-<단계 id>.md`)으로 옮겨 적고, 테스트 실행 역할의 원본은 `npm run exec`의 실행 출력으로 충분합니다. 모양은 검사하지 않습니다. |
 | [ADR-0083](docs/adr/0083-lean-briefing-record-returns.md) | 넘어가는 단계의 안내가 뒤이어 넘어가는 단계를 묶어 보이고 승인이 없는 단계에서 멈춥니다. 기록 명령이 같은 단계의 여러 건을 `--and`로 한 번에 받고 하나라도 맞지 않으면 아무것도 적지 않습니다. 쓰기 도구를 선언한 역할의 반환은 1,200바이트 안이고 넘칠 내용은 원본 파일에 둡니다. |
+| [ADR-0084](docs/adr/0084-bugfix-light-workflow.md) | 작은 버그 수정용 6단계 흐름 `bugfix-light`를 둡니다. 자격 넷(unit 한 계층 재현 · 새 모듈 없음 · 문서 영향 해당 없음 · ui · 통합 · E2E 해당 없음)을 판정 단계의 전이 조건으로 보고, `unit-green`이 최종 검증 증거를 함께 남깁니다. 자격 밖이면 `bugfix`를 처음부터 다시 시작합니다. |
 | [ADR-0069](docs/adr/0069-unattended-run-gaps.md) | 사람 없는 실행이 헛도는 안내 넷을 고칩니다. 프로파일이 선언한 사실은 추론이 아닙니다. |
 | [ADR-0068](docs/adr/0068-briefing-counts-without-git.md) | 단계 안내의 번호는 Git 단계를 빼고 팩이 끼운 단계를 넣어 셉니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |

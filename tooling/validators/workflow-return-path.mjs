@@ -10,6 +10,13 @@ function requiredTokens(step, capabilities) {
   return [...(capability.requires ?? []), ...(variant?.requires ?? [])]
 }
 
+/** 이 단계의 변형에 딸린 스캐폴드 변형이 내는 토큰. */
+function scaffoldTokens(step, capabilities) {
+  if (!step.variant || step.variant.endsWith('-scaffold')) return []
+  const scaffold = capabilities?.get(step.capability)?.variants?.[`${step.variant}-scaffold`]
+  return scaffold?.produces ?? []
+}
+
 /**
  * requires 토큰을 이 워크플로의 어느 step도 생산하지 않는 경우.
  * @param {Map<string, {requires?: string[], variants?: Record<string, {requires?: string[]}>}>} capabilities
@@ -37,7 +44,10 @@ export function findUnreachablePreconditions(steps, capabilities, assumes = []) 
  * @returns {Array<{token: string, reason: 'unrequired'|'produced-in-flow'}>}
  */
 export function findUnusedAssumes(steps, capabilities, assumes = []) {
-  const required = new Set((steps ?? []).flatMap((step) => requiredTokens(step, capabilities)))
+  const required = new Set([
+    ...(steps ?? []).flatMap((step) => requiredTokens(step, capabilities)),
+    ...(steps ?? []).flatMap((step) => scaffoldTokens(step, capabilities)),
+  ])
   const produced = new Set((steps ?? []).flatMap((step) => step.produces ?? []))
 
   return assumes.flatMap((token) => {

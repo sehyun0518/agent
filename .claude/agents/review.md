@@ -37,7 +37,7 @@ mcpServers:
      되돌립니다** (ADR-0043). 직접 구하지 않습니다 — 이 단계의 안내(`npm run step`)가
      지금 트리와 견줘 「지금 작업 트리에서 나온 것이다」 또는 「다른 트리에서 나왔다」고
      알립니다 (ADR-0064). `tree`가 없다고 나오면 대조할 수 없으므로 최종 검증으로
-     되돌립니다.
+     되돌립니다. 흐름에 최종 검증 단계가 없으면 그 증거를 남긴 단계(전이 조건의 `from`)로 되돌립니다.
    - `test.ui.result` 또는 해당 없음 판정(`test.ui.applicability: not-applicable`)
    - `test.integration.result` 또는 해당 없음 판정(`test.integration.applicability: not-applicable`)
    - `test.e2e.result` 또는 해당 없음 판정(`test.e2e.applicability: not-applicable`)

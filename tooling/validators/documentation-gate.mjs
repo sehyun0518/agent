@@ -4,6 +4,17 @@ const IMPACT_OWNER = 'specification'
 const DOCUMENTATION = 'documentation'
 const REVIEW = 'review'
 
+/** 판정 단계가 계약 고정 단계의 「문서 영향 해당 없음」을 전이 조건으로 보는가. */
+function seesNoDocumentImpact(judge, steps) {
+  const owners = new Set((steps ?? []).filter((step) => step.capability === IMPACT_OWNER).map((step) => step.id))
+  return (judge.expect ?? []).some(
+    (condition) =>
+      condition?.evidence === 'documentation-impact' &&
+      condition.status === 'not-applicable' &&
+      owners.has(condition.from),
+  )
+}
+
 /**
  * @param {ReturnType<import('./workflow-graph.mjs').createWorkflowGraph>} graph
  * @returns {Array<{stepId: string, reason: 'missing'|'not-ancestor'}>}
@@ -19,6 +30,7 @@ export function findDocumentationBypass(steps, graph) {
 
   const problems = []
   for (const judge of judges) {
+    if (seesNoDocumentImpact(judge, steps)) continue
     if (producers.length === 0) {
       problems.push({ stepId: judge.id, reason: 'missing' })
       continue
