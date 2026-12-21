@@ -6929,7 +6929,7 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
   test('U7 CODEX_FLOW_NOTE의 글자', () => {
     assert.equal(
       fe.CODEX_FLOW_NOTE,
-      'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 그 흐름의 첫 단계부터 `npm run step -- <흐름 id> <단계 id>`로 단계 안내를 열어 진행한다. 순서의 단일 출처는 `workflows/<흐름 id>.yaml`이지만 전이 조건과 게이트가 볼 것은 안내가 모아 보이므로 그 파일과 게이트 문서를 따로 읽지 않는다. 증거를 적을 때 `--next`를 붙이면 다음 단계 안내가 이어서 나온다.',
+      'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 그 흐름의 첫 단계부터 `npm run step -- <흐름 id> <단계 id>`로 단계 안내를 열어 진행한다. 순서의 단일 출처는 `workflows/<흐름 id>.yaml`이지만 전이 조건은 안내가 모아 보이므로 그 파일은 따로 읽지 않는다. 게이트 문서는 안내에 `gate` 줄이 있는 단계에서 그 게이트의 것만 연다. 증거를 적을 때 `--next`를 붙이면 다음 단계 안내가 이어서 나온다.',
     )
   })
 
@@ -12830,8 +12830,8 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
   const NEW_HEAD =
     '각 step의 `expect`·`expectAnyOf`가 전이 조건이고, `gate`가 가리키는\n' +
     '`workflows/gates/*.md`가 무엇을 봐야 하는지 정한다. 단계 안내가 둘을 호출 시점에\n' +
-    '모아 보이므로 워크플로 파일과 게이트 문서를 따로 읽지 않는다. 게이트 문서는 판정이\n' +
-    '게이트에 막혀 되돌아왔을 때 그 게이트의 것만 연다 — 안내의 `gate` 줄이 경로를 보인다.'
+    '모아 보이므로 워크플로 파일은 따로 읽지 않는다. 게이트 문서는 안내에 `gate` 줄이 있는\n' +
+    '단계에서 그 게이트의 것만 연다 — 통과 조건의 확인 항목은 안내에 없고 게이트 문서에 있다.'
 
   test('caller U6 flowLeadLine: 첫 단계가 있을 때와 없을 때', () => {
     const base = { stepCount: 29, gitStepCount: 6 }
@@ -12870,7 +12870,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
   })
 
   const NEW_NOTE =
-    'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 그 흐름의 첫 단계부터 `npm run step -- <흐름 id> <단계 id>`로 단계 안내를 열어 진행한다. 순서의 단일 출처는 `workflows/<흐름 id>.yaml`이지만 전이 조건과 게이트가 볼 것은 안내가 모아 보이므로 그 파일과 게이트 문서를 따로 읽지 않는다. 증거를 적을 때 `--next`를 붙이면 다음 단계 안내가 이어서 나온다.'
+    'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 그 흐름의 첫 단계부터 `npm run step -- <흐름 id> <단계 id>`로 단계 안내를 열어 진행한다. 순서의 단일 출처는 `workflows/<흐름 id>.yaml`이지만 전이 조건은 안내가 모아 보이므로 그 파일은 따로 읽지 않는다. 게이트 문서는 안내에 `gate` 줄이 있는 단계에서 그 게이트의 것만 연다. 증거를 적을 때 `--next`를 붙이면 다음 단계 안내가 이어서 나온다.'
   const CHOICES = [
     { id: 'alpha', when: '알파 상황' },
     { id: 'beta', when: '베타 상황' },
@@ -12881,7 +12881,13 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     assert.equal(fe.codexFlowNote(null), NEW_NOTE)
     const out = fe.codexFlowNote('sub/harness')
     assert.equal(out.includes('`sub/harness/workflows/<흐름 id>.yaml`'), true)
-    assert.equal(out, NEW_NOTE.replace('`workflows/<흐름 id>.yaml`', '`sub/harness/workflows/<흐름 id>.yaml`'))
+    assert.equal(
+      out,
+      NEW_NOTE.replace('`workflows/<흐름 id>.yaml`', '`sub/harness/workflows/<흐름 id>.yaml`').replace(
+        '`npm run step -- <흐름 id> <단계 id>`로',
+        '하네스 폴더(`sub/harness`)에서 `npm run step -- <흐름 id> <단계 id> --profile <프로파일 경로>`로',
+      ),
+    )
   })
 
   test('caller U7 codexFirstStepsLine', () => {

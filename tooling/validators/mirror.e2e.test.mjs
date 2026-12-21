@@ -544,7 +544,7 @@ test('caller E1: 커밋된 흐름 명령 열 개가 첫 단계 · 다음 안내 
     assert.match(text, phrase(`첫 단계는 \`${first}\` 단계다.`), `${id}: 첫 단계`)
     assert.doesNotMatch(text, phrase('를 읽고 그 순서대로'), `${id}: 옛 읽기 문구`)
     assert.doesNotMatch(text, phrase('직접 확인해야 한다'), `${id}: 옛 확인 문구`)
-    assert.match(text, phrase('워크플로 파일과 게이트 문서를 따로 읽지 않는다'), `${id}: 따로 읽지 않는다`)
+    assert.match(text, phrase('워크플로 파일은 따로 읽지 않는다'), `${id}: 따로 읽지 않는다`)
   }
 })
 

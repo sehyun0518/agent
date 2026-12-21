@@ -251,8 +251,8 @@ export function transitionParagraph(command) {
   const head =
     `각 step의 \`expect\`·\`expectAnyOf\`가 전이 조건이고, \`gate\`가 가리키는\n` +
     `\`workflows/gates/*.md\`가 무엇을 봐야 하는지 정한다. 단계 안내가 둘을 호출 시점에\n` +
-    `모아 보이므로 워크플로 파일과 게이트 문서를 따로 읽지 않는다. 게이트 문서는 판정이\n` +
-    `게이트에 막혀 되돌아왔을 때 그 게이트의 것만 연다 — 안내의 \`gate\` 줄이 경로를 보인다.`
+    `모아 보이므로 워크플로 파일은 따로 읽지 않는다. 게이트 문서는 안내에 \`gate\` 줄이 있는\n` +
+    `단계에서 그 게이트의 것만 연다 — 통과 조건의 확인 항목은 안내에 없고 게이트 문서에 있다.`
   if (command?.readsApplicability !== true) return `${head}\n\n`
   return (
     `${head} 계층은 전부 필수다 —\n` +

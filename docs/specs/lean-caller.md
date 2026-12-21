@@ -203,8 +203,8 @@ export function flowLeadLine(command)
 ```text
 각 step의 `expect`·`expectAnyOf`가 전이 조건이고, `gate`가 가리키는
 `workflows/gates/*.md`가 무엇을 봐야 하는지 정한다. 단계 안내가 둘을 호출 시점에
-모아 보이므로 워크플로 파일과 게이트 문서를 따로 읽지 않는다. 게이트 문서는 판정이
-게이트에 막혀 되돌아왔을 때 그 게이트의 것만 연다 — 안내의 `gate` 줄이 경로를 보인다.
+모아 보이므로 워크플로 파일은 따로 읽지 않는다. 게이트 문서는 안내에 `gate` 줄이 있는
+단계에서 그 게이트의 것만 연다 — 통과 조건의 확인 항목은 안내에 없고 게이트 문서에 있다.
 ```
 
 문단 상수 셋(각각 한 줄, 줄바꿈 없음):
@@ -256,7 +256,7 @@ Git 작업은 이 흐름에 자동으로 붙지 않는다. `/git-commit`처럼 �
 
 ```js
 export const CODEX_FLOW_NOTE =
-  'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 그 흐름의 첫 단계부터 `npm run step -- <흐름 id> <단계 id>`로 단계 안내를 열어 진행한다. 순서의 단일 출처는 `workflows/<흐름 id>.yaml`이지만 전이 조건과 게이트가 볼 것은 안내가 모아 보이므로 그 파일과 게이트 문서를 따로 읽지 않는다. 증거를 적을 때 `--next`를 붙이면 다음 단계 안내가 이어서 나온다.'
+  'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 그 흐름의 첫 단계부터 `npm run step -- <흐름 id> <단계 id>`로 단계 안내를 열어 진행한다. 순서의 단일 출처는 `workflows/<흐름 id>.yaml`이지만 전이 조건은 안내가 모아 보이므로 그 파일은 따로 읽지 않는다. 게이트 문서는 안내에 `gate` 줄이 있는 단계에서 그 게이트의 것만 연다. 증거를 적을 때 `--next`를 붙이면 다음 단계 안내가 이어서 나온다.'
 
 /** @param {Array<{id: string, step: string|null}>} entries @returns {string} */
 export function codexFirstStepsLine(entries)
