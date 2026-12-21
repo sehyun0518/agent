@@ -227,7 +227,9 @@ for (const { entry } of items) {
   // 판정을 남기는 단계가 따로 있는 흐름에서 다른 단계가 적은 판정은 전이 조건이 보지 않는다.
   if (!(NOTICE_KINDS.includes(kind) && status === 'not-applicable' && (judgeStep == null || judgeStep === stepId))) continue
   const evidence = readEvidenceRecords(parseYaml(result.text)).records
-  const approval = approvalNoticeOf({ declaredKinds: [kind], evidence })?.approval ?? 'missing'
+  const approvalNotice = approvalNoticeOf({ declaredKinds: [kind], evidence })
+  if (approvalNotice === null) continue
+  const approval = approvalNotice.approval
   const judge = judgeStep ?? stepId
   const howTo =
     `npm run record -- ${workflowId} ${judge} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>` +
