@@ -23,7 +23,7 @@ steps:
     trigger: manual
     produces: [specification.contract, specification.testids, specification.test-plan, specification.completed]
 
-  # 기준선 — 첫 구현 전의 트리에서 최종 검증과 같은 명령을 한 번 돌려 실패 목록을 남긴다.
+  # 기준선 — 첫 구현 전의 트리에서 최종 검증과 같은 명령을(lint는 빼고) 한 번 돌려 실패 목록을 남긴다.
   # 판정 전의 실패가 이 변경이 만든 것인지 가르는 재료다. 결과가 무엇이든 다음으로 간다 (ADR-0085).
   - id: baseline
     capability: test-execution
