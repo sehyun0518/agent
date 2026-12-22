@@ -26,7 +26,9 @@
 - `bugfix-light`는 그 흐름의 설명에 적힌 자격 네 질문에 답한 뒤에만 고른다. 망설여지면 `bugfix`다.
 - 고른 뒤의 순서는 여기 옮겨 적지 않는다. 그 흐름의 명령과 워크플로 파일이 단일 출처다.
 
-Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 `workflows/<흐름 id>.yaml`을 읽고 그 순서대로 진행한다.
+Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 그 흐름의 첫 단계부터 `npm run step -- <흐름 id> <단계 id>`로 단계 안내를 열어 진행한다. 순서의 단일 출처는 `workflows/<흐름 id>.yaml`이지만 전이 조건은 안내가 모아 보이므로 그 파일은 따로 읽지 않는다. 게이트 문서는 안내에 `gate` 줄이 있는 단계에서 그 게이트의 것만 연다. 증거를 적을 때 `--next`를 붙이면 다음 단계 안내가 이어서 나온다.
+
+첫 단계 — `bugfix-light` specification · `bugfix` requirements · `change-light` specification · `change` requirements · `decide` options · `incident` impact · `investigate` question · `performance` baseline · `review` unit · `rollout` inspect
 
 ## 단일 출처
 

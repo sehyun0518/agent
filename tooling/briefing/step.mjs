@@ -1113,6 +1113,15 @@ export function passThroughNoticeLines(b) {
  */
 export function passThroughBundleOf(start, following) {
   if (bundleRoleOf(start).role !== 'pass') return null
+  return bundleAfter(following)
+}
+
+/**
+ * 진행 순서로 뒤 단계 안내들을 보고, 할 일이 있는 단계 앞까지 넘어가는 단계를 모은다.
+ * @param {object[]} following 진행 순서로 뒤 단계들의 안내. 첫 'pass'가 아닌 것 뒤는 보지 않는다
+ * @returns {{steps: Array<{step: string, reason: 'not-applicable'|'moot', layer: string, notices: string[]}>, next: null | {step: string, stop: null | Array<'blocked'|'approval'|'deviation'|'stale'>}}}
+ */
+export function bundleAfter(following) {
   const steps = []
   for (const f of Array.isArray(following) ? following : []) {
     const role = bundleRoleOf(f)
@@ -1124,6 +1133,9 @@ export function passThroughBundleOf(start, following) {
   }
   return { steps, next: null }
 }
+
+export const RECORD_NEXT_HINT =
+  '             --next를 끝에 붙이면 적은 뒤 다음에 할 일이 있는 단계의 안내가 이어서 나온다 — 이 단계의 마지막 기록에 붙인다'
 
 const PASS_REASON_TEXT = {
   'not-applicable': (layer) => `${layer} 계층 해당 없음 (ADR-0038)`,
@@ -1656,6 +1668,7 @@ export function renderStepBriefing(b) {
     if (perLayer) {
       out.push(bullet([`${' '.repeat(9)}  --artifact는 돌린 명령마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`]))
     }
+    out.push(RECORD_NEXT_HINT)
   }
 
   out.push(...renderMootCandidates(b.mootCandidates))

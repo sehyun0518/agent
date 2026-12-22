@@ -6920,7 +6920,7 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
   test('U7 CODEX_FLOW_NOTE의 글자', () => {
     assert.equal(
       fe.CODEX_FLOW_NOTE,
-      'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 `workflows/<흐름 id>.yaml`을 읽고 그 순서대로 진행한다.',
+      'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 그 흐름의 첫 단계부터 `npm run step -- <흐름 id> <단계 id>`로 단계 안내를 열어 진행한다. 순서의 단일 출처는 `workflows/<흐름 id>.yaml`이지만 전이 조건은 안내가 모아 보이므로 그 파일은 따로 읽지 않는다. 게이트 문서는 안내에 `gate` 줄이 있는 단계에서 그 게이트의 것만 연다. 증거를 적을 때 `--next`를 붙이면 다음 단계 안내가 이어서 나온다.',
     )
   })
 
@@ -10465,8 +10465,14 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
 }
 
 {
-  const { isMootRedStep, mootCandidatesOf, renderMootCandidates, buildStepBriefing: buildBrief, renderStepBriefing: renderBrief } =
-    await import('../briefing/step.mjs')
+  const {
+    isMootRedStep,
+    mootCandidatesOf,
+    renderMootCandidates,
+    buildStepBriefing: buildBrief,
+    renderStepBriefing: renderBrief,
+    RECORD_NEXT_HINT: NEXT_HINT,
+  } = await import('../briefing/step.mjs')
   const { recordPositions, readEvidenceRecords: readRecords } = await import('../briefing/evidence.mjs')
   const { loadCapabilities: loadCaps } = await import('../briefing/load.mjs')
   const { readFileSync } = await import('node:fs')
@@ -10700,7 +10706,9 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     const at = lines.indexOf(`${TITLE}  (3개)`)
     assert.ok(at >= 2, '제목 줄이 있다')
     assert.equal(lines[at - 1], '')
-    assert.equal(lines[at - 2].startsWith('  적는 법    '), true)
+    assert.ok(at >= 3, '적는 법 줄과 hint 줄이 앞에 있다')
+    assert.equal(lines[at - 3].startsWith('  적는 법    '), true)
+    assert.equal(lines[at - 2], NEXT_HINT)
     assert.equal(lines[at + 1], DESC)
     assert.equal(lines[at + 5], '')
     assert.equal(lines[at + 6], '내는 토큰')
@@ -13490,5 +13498,314 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
       assert.match(files[0].text, new RegExp(`export (function|const) ${name}\\b`), name)
     }
     assert.match(files[1].text, /export function refreezeRedNoticeOf\b/)
+  })
+}
+
+// ---------------------------------------------------------------- 흐름 명령의 읽기 줄이기 · 기록 뒤 다음 안내 · 역할에게 단계 id 넘기기
+{
+  const stepMod = await import('../briefing/step.mjs')
+  const { bundleAfter, passThroughBundleOf, renderStepBriefing, buildStepBriefing, RECORD_NEXT_HINT } = stepMod
+  const { parseRecordArgs } = await import('../briefing/record.mjs')
+  const cmds = await import('../generators/commands.mjs')
+  const fe = await import('../generators/flow-entry.mjs')
+  const { loadCapabilities } = await import('../briefing/load.mjs')
+  const { readFileSync, readdirSync } = await import('node:fs')
+
+  const realCaps = loadCapabilities()
+  const workflowsDir = new URL('../../workflows/', import.meta.url)
+  const flowOf = (id) => parseYaml(readFileSync(new URL(`${id}.yaml`, workflowsDir), 'utf8'))
+  const rec = (kind, status, step = 'specification') => ({ kind, status, step })
+  const briefLines = (wfId, stepId, evidence) =>
+    renderStepBriefing(
+      Object.assign(buildStepBriefing({ workflow: flowOf(wfId), stepId, capabilities: realCaps, profiles: [], evidence }), { runId: 'r1' }),
+    ).split('\n')
+  const recordLineAt = (lines) => lines.findIndex((l) => l.startsWith('  적는 법    npm run record'))
+
+  const pass = (id, extra = {}) => ({ step: id, workflow: 'change', passThrough: { reason: 'not-applicable', layer: 'ui' }, approval: null, ...extra })
+  const entry = (id) => ({ step: id, reason: 'not-applicable', layer: 'ui', notices: [] })
+  const work = (id) => ({ step: id, workflow: 'change' })
+  const stopper = (id) => pass(id, { passThrough: { reason: 'not-applicable', layer: 'integration' }, approval: 'missing' })
+
+  test('caller U1 bundleAfter: 할 일이 있는 단계 앞까지 넘어가는 단계를 모은다', () => {
+    assert.deepEqual(bundleAfter([]), { steps: [], next: null })
+    assert.deepEqual(bundleAfter(undefined), { steps: [], next: null })
+    assert.deepEqual(bundleAfter([pass('b'), pass('c'), work('d')]), { steps: [entry('b'), entry('c')], next: { step: 'd', stop: null } })
+    assert.deepEqual(bundleAfter([pass('b'), stopper('s')]), { steps: [entry('b')], next: { step: 's', stop: ['approval'] } })
+    assert.deepEqual(bundleAfter([work('w')]), { steps: [], next: { step: 'w', stop: null } })
+    assert.deepEqual(bundleAfter([pass('b'), pass('c')]), { steps: [entry('b'), entry('c')], next: null })
+  })
+
+  test('caller U1 bundleAfter: 첫 work 뒤 원소는 결과에 영향이 없다', () => {
+    const short = bundleAfter([pass('b'), work('w')])
+    assert.deepEqual(short, { steps: [entry('b')], next: { step: 'w', stop: null } })
+    assert.deepEqual(bundleAfter([pass('b'), work('w'), pass('x'), stopper('y')]), short)
+  })
+
+  test('caller U1 bundleAfter: 입력을 바꾸지 않는다', () => {
+    const following = [pass('b'), work('w')]
+    const before = structuredClone(following)
+    const result = bundleAfter(following)
+    assert.deepEqual(following, before)
+    assert.deepEqual(result, { steps: [entry('b')], next: { step: 'w', stop: null } })
+  })
+
+  test('caller U2 passThroughBundleOf: pass로 시작하면 bundleAfter와 같고 아니면 null이다', () => {
+    const tails = [[], undefined, [pass('b'), pass('c'), work('d')], [pass('b'), stopper('s')], [work('w'), pass('b')], [pass('b')]]
+    for (const tail of tails) {
+      assert.deepEqual(passThroughBundleOf(pass('a'), tail), bundleAfter(tail))
+      assert.equal(passThroughBundleOf(work('w'), tail), null)
+      assert.equal(passThroughBundleOf(stopper('s'), tail), null)
+    }
+    assert.deepEqual(passThroughBundleOf(pass('a'), [pass('b'), work('d')]), { steps: [entry('b')], next: { step: 'd', stop: null } })
+  })
+
+  test('caller U3 parseRecordArgs: --next는 값을 받지 않는 호출 전체의 옵션이다', () => {
+    const base = ['change', 'specification', 'k1', 's1', '--artifact', 'a']
+    const one = { workflowId: 'change', stepId: 'specification', entries: [{ kind: 'k1', status: 's1', artifacts: ['a'] }], dryRun: false }
+    assert.deepEqual(parseRecordArgs(base), one)
+    assert.equal('next' in parseRecordArgs(base), false)
+    assert.deepEqual(parseRecordArgs([...base, '--next']), { ...one, next: true })
+    assert.deepEqual(parseRecordArgs(['--next', ...base]), { ...one, next: true })
+    assert.deepEqual(parseRecordArgs([...base, '--next', '--next']), { ...one, next: true })
+
+    const two = {
+      workflowId: 'change',
+      stepId: 'specification',
+      entries: [{ kind: 'k1', status: 's1', artifacts: [] }, { kind: 'k2', status: 's2', artifacts: [] }],
+      dryRun: false,
+    }
+    const andArgs = ['change', 'specification', 'k1', 's1', '--and', 'k2', 's2']
+    assert.deepEqual(parseRecordArgs(andArgs), two)
+    assert.deepEqual(parseRecordArgs([...andArgs, '--next']), { ...two, next: true })
+    assert.deepEqual(parseRecordArgs(['change', 'specification', 'k1', 's1', '--next', '--and', 'k2', 's2']), { ...two, next: true })
+  })
+
+  test('caller U3 parseRecordArgs: --next 뒤 토큰은 지금처럼 푼다', () => {
+    assert.deepEqual(parseRecordArgs(['change', 's', 'k', 'st', '--next', '--summary', 'x']), {
+      workflowId: 'change',
+      stepId: 's',
+      entries: [{ kind: 'k', status: 'st', summary: 'x', artifacts: [] }],
+      dryRun: false,
+      next: true,
+    })
+    assert.deepEqual(parseRecordArgs(['change', 's', 'k', 'st', '--next', '--dry-run']), {
+      workflowId: 'change',
+      stepId: 's',
+      entries: [{ kind: 'k', status: 'st', artifacts: [] }],
+      dryRun: true,
+      next: true,
+    })
+    assert.deepEqual(parseRecordArgs(['change', 's', 'k', 'st', '--next', '--bogus']), { error: 'unknown-flag', flag: '--bogus' })
+    assert.deepEqual(parseRecordArgs(['change', 's', 'k', 'st', '--next', '--summary']), { error: 'missing-value', flag: '--summary' })
+    assert.deepEqual(parseRecordArgs(['change', 's', 'k', '--next']), { error: 'usage' })
+  })
+
+  test('caller U4 RECORD_NEXT_HINT: 글자', () => {
+    assert.equal(
+      RECORD_NEXT_HINT,
+      `${' '.repeat(13)}--next를 끝에 붙이면 적은 뒤 다음에 할 일이 있는 단계의 안내가 이어서 나온다 — 이 단계의 마지막 기록에 붙인다`,
+    )
+  })
+
+  test('caller U4 renderStepBriefing: 「적는 법」 줄 바로 다음에 한 번 나온다', () => {
+    const lines = briefLines('change', 'specification', [])
+    const at = recordLineAt(lines)
+    assert.notEqual(at, -1)
+    assert.equal(lines[at + 1], RECORD_NEXT_HINT)
+    assert.equal(lines.filter((l) => l === RECORD_NEXT_HINT).length, 1)
+    const many = lines.findIndex((l) => l.startsWith('  여러 건    npm run record'))
+    assert.equal(many !== -1 && many < at, true)
+  })
+
+  test('caller U4 renderStepBriefing: 계층마다 --artifact를 찍는 안내에서는 ARTIFACT_NOTE 다음에 나온다', () => {
+    const note = `${' '.repeat(13)}--artifact는 돌린 명령마다 한 번씩 준다 — 경로는 도구가 알린 「원본:」 줄에서 읽는다. 같은 이름이 이미 있으면 번호가 붙어 달라진다`
+    const caps = new Map([
+      [
+        'test-execution',
+        {
+          variants: {
+            unit: { commandKey: 'test.unit' },
+            integration: { commandKey: 'test.integration' },
+            e2e: { commandKey: 'test.e2e' },
+            final: { rerunsLayerCommands: true, evidence: [{ kind: 'test.final.result', required: true, artifactRequired: true }] },
+          },
+        },
+      ],
+    ])
+    const wf = { id: 'change', steps: [{ id: 'final-verification', capability: 'test-execution', variant: 'final' }] }
+    const commands = { 'test.unit': { command: 'u' }, 'test.integration': { command: 'i' }, 'test.e2e': { command: 'e' } }
+    const b = buildStepBriefing({
+      workflow: wf,
+      stepId: 'final-verification',
+      capabilities: caps,
+      profiles: [{ id: 'agent-harness', kind: 'repository', commands }],
+      evidence: [],
+    })
+    const lines = renderStepBriefing(Object.assign(b, { runId: 'r1' })).split('\n')
+    const at = recordLineAt(lines)
+    assert.notEqual(at, -1)
+    assert.equal(lines[at + 1], note)
+    assert.equal(lines[at + 2], RECORD_NEXT_HINT)
+  })
+
+  test('caller U4 renderStepBriefing: 넘어가는 안내에는 없다', () => {
+    const lines = briefLines('change', 'ui-design', [rec('test.ui.applicability', 'not-applicable')])
+    assert.equal(lines.some((l) => l.startsWith('  적는 법    npm run record')), false)
+    assert.equal(lines.includes(RECORD_NEXT_HINT), false)
+    assert.equal(lines.some((l) => l.includes('--next를 끝에 붙이면')), false)
+  })
+
+  test('caller U4 renderStepBriefing: 남길 증거가 없는 단계에는 없다', () => {
+    const caps = new Map([['plain', { variants: { v: { evidence: [] } } }]])
+    const wf = { id: 'change', steps: [{ id: 'only', capability: 'plain', variant: 'v' }] }
+    const b = buildStepBriefing({ workflow: wf, stepId: 'only', capabilities: caps, profiles: [], evidence: [] })
+    const lines = renderStepBriefing(Object.assign(b, { runId: 'r1' })).split('\n')
+    assert.equal(lines.includes('남겨야 하는 증거'), false)
+    assert.equal(lines.includes(RECORD_NEXT_HINT), false)
+  })
+
+  test('caller U4 renderStepBriefing: 「적는 법」 · 「여러 건」 줄의 글자는 그대로다', () => {
+    const lines = briefLines('change', 'specification', [])
+    const at = recordLineAt(lines)
+    assert.notEqual(at, -1)
+    assert.equal(lines[at].startsWith('  적는 법    npm run record -- change specification '), true)
+    assert.equal(lines[at].includes('--next'), false)
+    const many = lines.find((l) => l.startsWith('  여러 건    npm run record'))
+    assert.equal(many?.includes('--next'), false)
+    assert.equal(many?.includes('--and <kind> <status>'), true)
+  })
+
+  const FIRST_STEPS = {
+    'bugfix-light': 'specification',
+    bugfix: 'requirements',
+    'change-light': 'specification',
+    change: 'requirements',
+    decide: 'options',
+    incident: 'impact',
+    investigate: 'question',
+    performance: 'baseline',
+    review: 'unit',
+    rollout: 'inspect',
+  }
+
+  test('caller U5 firstStepOf: 실제 워크플로 열 개의 첫 단계', () => {
+    const ids = readdirSync(workflowsDir).filter((f) => f.endsWith('.yaml')).map((f) => f.replace(/\.yaml$/, ''))
+    assert.deepEqual([...ids].sort(), Object.keys(FIRST_STEPS).sort())
+    const actual = Object.fromEntries(ids.map((id) => [id, cmds.firstStepOf(flowOf(id))]))
+    assert.deepEqual(actual, FIRST_STEPS)
+  })
+
+  test('caller U5 firstStepOf: 모양이 틀리면 null이고 Git 단계 · 빈 id는 건너뛴다', () => {
+    assert.equal(cmds.firstStepOf({ steps: [{ id: 'c', capability: 'git-operations' }] }), null)
+    assert.equal(cmds.firstStepOf({}), null)
+    assert.equal(cmds.firstStepOf({ steps: null }), null)
+    assert.equal(cmds.firstStepOf({ steps: 'x' }), null)
+    assert.equal(cmds.firstStepOf(undefined), null)
+    assert.equal(cmds.firstStepOf({ steps: [{ id: '', capability: 'x' }, { id: 'b', capability: 'x' }] }), 'b')
+    assert.equal(cmds.firstStepOf({ steps: [null, { id: 3 }, { id: 'c', capability: 'git-operations' }, { id: 'd' }] }), 'd')
+    assert.equal(cmds.firstStepOf({ steps: [{ id: 'a' }, { id: 'b' }] }), 'a')
+  })
+
+  test('caller U5 commandsFromWorkflows: 원소마다 firstStep이 있다', () => {
+    const commands = cmds.commandsFromWorkflows(Object.keys(FIRST_STEPS).map(flowOf))
+    assert.deepEqual(Object.fromEntries(commands.map((c) => [c.name, c.firstStep])), FIRST_STEPS)
+    const [empty] = cmds.commandsFromWorkflows([{ id: 'empty' }])
+    assert.equal(empty?.firstStep, null)
+    assert.equal(empty?.stepCount, 0)
+  })
+
+  const NEW_HEAD =
+    '각 step의 `expect`·`expectAnyOf`가 전이 조건이고, `gate`가 가리키는\n' +
+    '`workflows/gates/*.md`가 무엇을 봐야 하는지 정한다. 단계 안내가 둘을 호출 시점에\n' +
+    '모아 보이므로 워크플로 파일은 따로 읽지 않는다. 게이트 문서는 안내에 `gate` 줄이 있는\n' +
+    '단계에서 그 게이트의 것만 연다 — 통과 조건의 확인 항목은 안내에 없고 게이트 문서에 있다.'
+
+  test('caller U6 flowLeadLine: 첫 단계가 있을 때와 없을 때', () => {
+    const base = { stepCount: 29, gitStepCount: 6 }
+    const lead = '단계마다 단계 안내(`/step` · `npm run step`)를 열어 진행한다.'
+    assert.equal(cmds.flowLeadLine({ ...base, firstStep: 'requirements' }), `${lead} 첫 단계는 \`requirements\` 단계다. ${cmds.stepCountLine(base)}`)
+    assert.equal(cmds.flowLeadLine({ stepCount: 3, firstStep: 'a' }), `${lead} 첫 단계는 \`a\` 단계다. 단계 3개다.`)
+    for (const none of [{ ...base, firstStep: null }, { ...base, firstStep: '' }, { ...base }]) {
+      assert.equal(cmds.flowLeadLine(none), `${lead} ${cmds.stepCountLine(base)}`)
+    }
+  })
+
+  test('caller U6 transitionParagraph: 머리 글자와 계층 문장', () => {
+    assert.equal(cmds.transitionParagraph(undefined), `${NEW_HEAD}\n\n`)
+    assert.equal(cmds.transitionParagraph({ readsApplicability: false }), `${NEW_HEAD}\n\n`)
+    assert.match(cmds.transitionParagraph(undefined), /전이 조건이고/)
+    assert.doesNotMatch(cmds.transitionParagraph(undefined), /읽고 그 순서대로/)
+    const layered = cmds.transitionParagraph({ readsApplicability: true })
+    assert.equal(layered.startsWith(`${NEW_HEAD} 계층은 전부 필수다 —\n`), true)
+    assert.equal(layered.endsWith('\n\n'), true)
+    assert.doesNotMatch(layered, /읽고 그 순서대로/)
+  })
+
+  test('caller U6 흐름 명령 문단 상수 셋의 글자', () => {
+    assert.equal(
+      cmds.FLOW_RECORD_NEXT_PARAGRAPH,
+      '**다음 단계 안내.** 증거를 `npm run record`로 적을 때 `--next`를 붙이면 적은 뒤 다음에 할 일이 있는 단계의 안내가 이어서 나온다. 그 안내를 따로 열지 않는다. `--next`는 한 단계의 증거를 다 적는 마지막 기록에 붙인다.',
+    )
+    assert.equal(
+      cmds.FLOW_ROLE_HANDOFF_PARAGRAPH,
+      '**역할에게 넘기는 것.** 셸을 쓰는 역할(capability가 선언한 `tools`에 `Bash`가 있거나 `tools`를 선언하지 않은 역할)에게는 단계 안내 전문을 붙이지 않는다. 흐름 id · 단계 id · 실행 id · 프로파일 경로와 안내를 여는 명령 한 줄을 넘기고, 역할이 그 명령으로 자기 단계의 안내를 직접 연다. 도구가 없는 역할(`tools`가 비었거나 `Bash`가 없는 역할)에게는 안내를 글로 붙여 넘긴다. 어느 쪽이든 사람의 답처럼 안내에 없는 것은 함께 넘긴다.',
+    )
+    assert.equal(
+      cmds.FLOW_MANUAL_PARAGRAPH,
+      '**자동이 아닌 것.** 이 저장소에는 워크플로 실행 엔진도 증거 저장소도 없다\n(ADR-0002). 단계 호출과 증거 기록은 사람 또는 메인 에이전트가 한다. 증거를\n실제로 남겼는지는 다음 단계 안내의 「먼저 있어야 하는 것」이 ✓ · ⚠로 보인다.',
+    )
+  })
+
+  const NEW_NOTE =
+    'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 그 흐름의 첫 단계부터 `npm run step -- <흐름 id> <단계 id>`로 단계 안내를 열어 진행한다. 순서의 단일 출처는 `workflows/<흐름 id>.yaml`이지만 전이 조건은 안내가 모아 보이므로 그 파일은 따로 읽지 않는다. 게이트 문서는 안내에 `gate` 줄이 있는 단계에서 그 게이트의 것만 연다. 증거를 적을 때 `--next`를 붙이면 다음 단계 안내가 이어서 나온다.'
+  const CHOICES = [
+    { id: 'alpha', when: '알파 상황' },
+    { id: 'beta', when: '베타 상황' },
+  ]
+
+  test('caller U7 CODEX_FLOW_NOTE · codexFlowNote', () => {
+    assert.equal(fe.CODEX_FLOW_NOTE, NEW_NOTE)
+    assert.equal(fe.codexFlowNote(null), NEW_NOTE)
+    const out = fe.codexFlowNote('sub/harness')
+    assert.equal(out.includes('`sub/harness/workflows/<흐름 id>.yaml`'), true)
+    assert.equal(
+      out,
+      NEW_NOTE.replace('`workflows/<흐름 id>.yaml`', '`sub/harness/workflows/<흐름 id>.yaml`').replace(
+        '`npm run step -- <흐름 id> <단계 id>`로',
+        '하네스 폴더(`sub/harness`)에서 `npm run step -- <흐름 id> <단계 id> --profile <프로파일 경로>`로',
+      ),
+    )
+  })
+
+  test('caller U7 codexFirstStepsLine', () => {
+    assert.equal(fe.codexFirstStepsLine([]), '')
+    assert.equal(fe.codexFirstStepsLine(undefined), '')
+    assert.equal(fe.codexFirstStepsLine([{ id: 'a', step: null }, { id: '', step: 'x' }, { step: 'y' }, null]), '')
+    assert.equal(fe.codexFirstStepsLine([{ id: 'a', step: 'x' }, { id: 'b', step: 'y' }]), '첫 단계 — `a` x · `b` y')
+    assert.equal(fe.codexFirstStepsLine([{ id: 'b', step: 'y' }, { id: 'a', step: 'x' }]), '첫 단계 — `b` y · `a` x')
+    assert.equal(fe.codexFirstStepsLine([{ id: 'a', step: null }, { id: 'b', step: 'y' }]), '첫 단계 — `b` y')
+  })
+
+  test('caller U7 renderCodexFlowSection: 셋째 인자가 없으면 본문과 note만, 있으면 그 뒤에 첫 단계 줄', () => {
+    const entryText = fe.renderFlowEntry(CHOICES)
+    const plain = `## 흐름 고르기\n\n${entryText}\n${NEW_NOTE}\n\n`
+    assert.equal(fe.renderCodexFlowSection(CHOICES, null), plain)
+    assert.equal(fe.renderCodexFlowSection(CHOICES), plain)
+    const withSteps = fe.renderCodexFlowSection(CHOICES, null, [{ id: 'beta', step: 'y' }, { id: 'alpha', step: 'x' }, { id: 'gamma', step: 'z' }])
+    assert.equal(withSteps, `${plain}첫 단계 — \`alpha\` x · \`beta\` y\n\n`)
+    assert.equal(fe.renderCodexFlowSection(CHOICES, null, [{ id: 'gamma', step: 'z' }]), plain)
+    assert.equal(fe.renderCodexFlowSection([], null, [{ id: 'alpha', step: 'x' }]), '')
+  })
+
+  test('caller U8 TOOL_COMMANDS record: 사용법에 [--next]가 있고 설명이 --next를 말한다', () => {
+    const record = cmds.TOOL_COMMANDS.find((c) => c.name === 'record')
+    const script = String(record?.script)
+    assert.equal(
+      script,
+      'npm run record -- <workflow> <step> <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]... [--and <kind> <status> ...]... [--next] [--profile <경로>] [--run <runId>]',
+    )
+    const description = String(record?.description)
+    assert.equal(description.endsWith(' --next를 주면 적은 뒤 다음에 할 일이 있는 단계의 안내를 이어서 찍는다.'), true)
+    assert.equal(description.includes('한 건'), false)
   })
 }

@@ -416,7 +416,9 @@ test('bl E1: 커밋된 /bugfix-light 명령이 있고 설명 · 단계 수 · �
   for (const sentence of BUGFIX_LIGHT_DESCRIPTION_SENTENCES) assert.match(description[1], phrase(sentence))
   assert.match(
     text,
-    phrase('`workflows/bugfix-light.yaml`를 읽고 그 순서대로 진행한다. 단계 7개다. 수동인 Git 단계 6개는 순서에 들지 않는다.'),
+    phrase(
+      '단계마다 단계 안내(`/step` · `npm run step`)를 열어 진행한다. 첫 단계는 `specification` 단계다. 단계 7개다. 수동인 Git 단계 6개는 순서에 들지 않는다.',
+    ),
   )
   assert.ok(text.includes('계층은 전부 필수다'))
   assert.doesNotMatch(text, /워크플로 파일에 없는 단계/)
@@ -577,4 +579,56 @@ test('생성된 명령 본문의 단계 수가 단계 안내의 분모와 같다
     assert.ok(git > 0, name)
     assert.ok(read(`.claude/commands/${name}.md`).includes(`단계 ${total}개다. 수동인 Git 단계 ${git}개는 순서에 들지 않는다.`), name)
   }
+})
+
+const FIRST_STEPS = [
+  ['bugfix-light', 'specification'],
+  ['bugfix', 'requirements'],
+  ['change-light', 'specification'],
+  ['change', 'requirements'],
+  ['decide', 'options'],
+  ['incident', 'impact'],
+  ['investigate', 'question'],
+  ['performance', 'baseline'],
+  ['review', 'unit'],
+  ['rollout', 'inspect'],
+]
+
+test('caller E1: 커밋된 흐름 명령 열 개가 첫 단계 · 다음 안내 · 역할 넘김 문단을 담고 옛 읽기 문구가 없다', async () => {
+  const { FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH } = await import('../generators/commands.mjs')
+  assert.equal(typeof FLOW_RECORD_NEXT_PARAGRAPH, 'string')
+  assert.equal(typeof FLOW_ROLE_HANDOFF_PARAGRAPH, 'string')
+  for (const [id, first] of FIRST_STEPS) {
+    assert.ok(exists(`.claude/commands/${id}.md`), `.claude/commands/${id}.md가 있다`)
+    const text = read(`.claude/commands/${id}.md`)
+    assert.match(text, phrase(FLOW_RECORD_NEXT_PARAGRAPH), `${id}: 다음 단계 안내 문단`)
+    assert.match(text, phrase(FLOW_ROLE_HANDOFF_PARAGRAPH), `${id}: 역할에게 넘기는 것 문단`)
+    assert.match(text, phrase(`첫 단계는 \`${first}\` 단계다.`), `${id}: 첫 단계`)
+    assert.doesNotMatch(text, phrase('를 읽고 그 순서대로'), `${id}: 옛 읽기 문구`)
+    assert.doesNotMatch(text, phrase('직접 확인해야 한다'), `${id}: 옛 확인 문구`)
+    assert.match(text, phrase('워크플로 파일은 따로 읽지 않는다'), `${id}: 따로 읽지 않는다`)
+  }
+})
+
+test('caller E2: 커밋된 Codex 진입 문서의 흐름 고르기 절이 새 note와 첫 단계 줄을 담는다', async () => {
+  const { CODEX_FLOW_NOTE } = await import('../generators/flow-entry.mjs')
+  assert.equal(typeof CODEX_FLOW_NOTE, 'string')
+  const codex = read('.codex/AGENTS.md')
+  const start = codex.indexOf('## 흐름 고르기')
+  assert.ok(start >= 0, '## 흐름 고르기 절이 있다')
+  const next = codex.indexOf('\n## ', start + 1)
+  const section = codex.slice(start, next < 0 ? undefined : next)
+  const noteAt = section.search(phrase(CODEX_FLOW_NOTE))
+  assert.ok(noteAt >= 0, 'C8의 note 글자가 있다')
+  const line = '첫 단계 — ' + FIRST_STEPS.map(([id, step]) => `\`${id}\` ${step}`).join(' · ')
+  const lineAt = section.indexOf(line)
+  assert.ok(lineAt > noteAt, '첫 단계 줄이 note 뒤에 있다')
+})
+
+test('caller E3: 커밋된 /record 명령이 [--next]를 담고 설명에 --next가 있다', () => {
+  const text = read('.claude/commands/record.md')
+  assert.ok(text.includes('[--next]'))
+  const description = text.split('\n').find((line) => line.startsWith('description:'))
+  assert.ok(description, 'description 줄')
+  assert.ok(description.includes('--next'))
 })

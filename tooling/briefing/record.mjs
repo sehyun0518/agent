@@ -164,7 +164,7 @@ const REFUSAL = {
  * 기록 명령의 인자를 건으로 나눈다. `used`의 자리(프로파일 인자)는 건너뛴다.
  * @param {string[]} args process.argv.slice(2)
  * @param {Set<number>} [used]
- * @returns {{workflowId: string, stepId: string, entries: Array<{kind: string, status: string, summary?: string, artifacts: string[], failures?: string[], producedBy?: string}>, run?: string, dryRun: boolean}
+ * @returns {{workflowId: string, stepId: string, entries: Array<{kind: string, status: string, summary?: string, artifacts: string[], failures?: string[], producedBy?: string}>, run?: string, dryRun: boolean, next?: true}
  *   | {error: 'missing-value', flag: string} | {error: 'unknown-flag', flag: string} | {error: 'usage'}}
  */
 export function parseRecordArgs(args, used) {
@@ -182,6 +182,7 @@ export function parseRecordArgs(args, used) {
   const segments = [{ places: [], artifacts: [], failures: [] }]
   let run
   let dryRun = false
+  let next = false
   for (let i = 0; i < list.length; i += 1) {
     if (skipped.has(i)) continue
     const arg = list[i]
@@ -196,6 +197,7 @@ export function parseRecordArgs(args, used) {
       else segment.producedBy = value
     } else if (arg === '--and') segments.push({ places: [], artifacts: [], failures: [] })
     else if (arg === '--dry-run') dryRun = true
+    else if (arg === '--next') next = true
     else if (arg.startsWith('--')) return { error: 'unknown-flag', flag: arg }
     else segment.places.push(arg)
   }
@@ -213,7 +215,7 @@ export function parseRecordArgs(args, used) {
     ...(s.failures.length > 0 && { failures: s.failures }),
     ...(s.producedBy !== undefined && { producedBy: s.producedBy }),
   }))
-  return { workflowId, stepId, entries, ...(run !== undefined && { run }), dryRun }
+  return { workflowId, stepId, entries, ...(run !== undefined && { run }), dryRun, ...(next && { next: true }) }
 }
 
 /**

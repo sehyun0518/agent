@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { parse as parseYaml } from 'yaml'
 import { workingTreeSha } from '../briefing/tree.mjs'
+import { FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH } from '../generators/commands.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 function snapshot(dir, prefix = '') {
@@ -438,7 +439,20 @@ const WORK_RULES = [
   '`bugfix-light`는 그 흐름의 설명에 적힌 자격 네 질문에 답한 뒤에만 고른다. 망설여지면 `bugfix`다.',
   '고른 뒤의 순서는 여기 옮겨 적지 않는다. 그 흐름의 명령과 워크플로 파일이 단일 출처다.',
 ]
-const CODEX_NOTE = 'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 `workflows/<흐름 id>.yaml`을 읽고 그 순서대로 진행한다.'
+const CODEX_NOTE = 'Codex에는 슬래시 명령이 없다. 「그 흐름의 명령」 자리에서는 그 흐름의 첫 단계부터 `npm run step -- <흐름 id> <단계 id>`로 단계 안내를 열어 진행한다. 순서의 단일 출처는 `workflows/<흐름 id>.yaml`이지만 전이 조건은 안내가 모아 보이므로 그 파일은 따로 읽지 않는다. 게이트 문서는 안내에 `gate` 줄이 있는 단계에서 그 게이트의 것만 연다. 증거를 적을 때 `--next`를 붙이면 다음 단계 안내가 이어서 나온다.'
+const CODEX_NOTE_PATH = '`workflows/<흐름 id>.yaml`'
+const escapeRegExp = (text) => text.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&')
+/** 하네스 경로로 바뀐 Codex 한 줄을 잡는 정규식. 첫 묶음이 하네스 경로다. */
+const CODEX_NOTE_RE = (() => {
+  const [head, tail] = CODEX_NOTE.split(CODEX_NOTE_PATH)
+  const step = '`npm run step -- <흐름 id> <단계 id>`로'
+  const [before, after] = head.split(step)
+  const run = '하네스 폴더\\(`.+?`\\)에서 ' + escapeRegExp('`npm run step -- <흐름 id> <단계 id> --profile <프로파일 경로>`로')
+  return new RegExp(`${escapeRegExp(before)}${run}${escapeRegExp(after)}\`(.+)/workflows/<흐름 id>\\.yaml\`${escapeRegExp(tail)}`)
+})()
+const CODEX_FIRST_STEPS_LINE = '첫 단계 — `bugfix-light` specification · `bugfix` requirements · `change-light` specification · `change` requirements · `decide` options · `incident` impact · `investigate` question · `performance` baseline · `review` unit · `rollout` inspect'
+const BL_LEAD_LINE = '단계마다 단계 안내(`/step` · `npm run step`)를 열어 진행한다. 첫 단계는 `specification` 단계다. 단계 7개다. 수동인 Git 단계 6개는 순서에 들지 않는다.'
+const RECORD_NEXT_HINT_LINE = '             --next를 끝에 붙이면 적은 뒤 다음에 할 일이 있는 단계의 안내가 이어서 나온다 — 이 단계의 마지막 기록에 붙인다'
 
 // 파일이 없으면 읽기 전에 단언으로 실패한다.
 function readGenerated(dir, rel) {
@@ -516,7 +530,7 @@ test('I12: 낸 .codex/AGENTS.md의 「흐름 고르기」 절이 단일 출처 �
     assert.ok(sectionAt < sourceAt, '흐름 고르기 절이 단일 출처 앞에 있어야 한다')
     assert.ok(codex.includes(body), 'work.md 본문이 글자 그대로 들어 있어야 한다')
     // 소비 저장소에는 워크플로 파일이 없다 — 하네스 안의 것을 가리켜야 따라갈 수 있다.
-    const note = /Codex에는 슬래시 명령이 없다\. 「그 흐름의 명령」 자리에서는 `(.+)\/workflows\/<흐름 id>\.yaml`을 읽고 그 순서대로 진행한다\./.exec(codex)
+    const note = CODEX_NOTE_RE.exec(codex)
     assert.ok(note, 'Codex 한 줄이 있어야 한다')
     assert.ok(note.index > codex.indexOf(body), 'Codex 한 줄이 본문 뒤에 있어야 한다')
     assert.equal(codex.includes(CODEX_NOTE), false, '소비 저장소 기준의 없는 경로를 가리키지 않는다')
@@ -2352,7 +2366,8 @@ test('I87: 증거를 대조한 change integration-red 안내가 moot 후보 묶�
       const lines = r.stdout.split('\n')
       const at = lines.indexOf(MOOT_TITLE(3))
       assert.equal(lines[at - 1], '')
-      assert.equal(lines[at - 2], `  적는 법    npm run record -- change integration-red <kind> <status> --summary "<한 줄>" --artifact <경로>${selectorsOf(dir)}`)
+      assert.equal(lines[at - 3], `  적는 법    npm run record -- change integration-red <kind> <status> --summary "<한 줄>" --artifact <경로>${selectorsOf(dir)}`)
+      assert.equal(lines[at - 2], RECORD_NEXT_HINT_LINE)
       assert.equal(lines[at + 5], '')
       assert.equal(lines[at + 6], '내는 토큰')
       assert.equal(readFileSync(evidenceFileOf(dir), 'utf8'), before)
@@ -3511,7 +3526,7 @@ test('bl I6: 임시 저장소로 낸 bugfix-light 명령과 /work 표에 단계 
     const description = text.match(/^description: (.*)$/m)?.[1]
     assert.ok(description, 'description 줄이 있어야 한다')
     assert.ok(description.startsWith('unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 기준선 · 재현 · red · 수정 · green · 판정 일곱 단계로 끝낸다.'), description)
-    assert.ok(text.includes('`workflows/bugfix-light.yaml`를 읽고 그 순서대로 진행한다. 단계 7개다. 수동인 Git 단계 6개는 순서에 들지 않는다.'), text)
+    assert.ok(text.includes(BL_LEAD_LINE), text)
     assert.ok(text.includes('계층은 전부 필수다'), text)
     assert.equal(text.includes('워크플로 파일에 없는 단계'), false, text)
 
@@ -3744,4 +3759,163 @@ test('br I6: 기준선 뒤 계약을 다시 고정해도 logic-scaffold 안내�
     assert.equal(out.includes('test.baseline.result — ⚠ 이 증거 뒤에'), false, out)
     assert.equal(out.includes('baseline 단계를 다시 돌려'), false, out)
   } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const NEXT_SPEC_ENTRIES = [
+  ['changed-files', 'recorded'],
+  ['contract-diff', 'recorded'],
+  ['documentation-impact', 'required'],
+  ['test.ui.applicability', 'not-applicable'],
+  ['test.integration.applicability', 'applicable'],
+  ['test.e2e.applicability', 'applicable'],
+]
+const NEXT_SPEC_ARGS = NEXT_SPEC_ENTRIES.flatMap(([kind, status], i) =>
+  [...(i === 0 ? [] : ['--and']), kind, status, '--summary', `요약 ${i + 1}`, '--artifact', `a${i + 1}.md`])
+const NEXT_NONE_LINE = '다음 단계  없다 — 진행 순서가 여기서 끝난다. Git 단계는 따로 부른다'
+const NEXT_UI_STEPS = ['ui-scaffold', 'ui-design', 'ui-red', 'ui-implementation', 'ui-green'].map((id) => [id, LEAN_NA('ui')])
+const NEXT_INT_STEPS = ['integration-design', 'integration-red', 'integration-implementation', 'integration-green']
+  .map((id) => [id, LEAN_NA('integration'), [GRANTED_LINE]])
+const NEXT_UNIT_RESULT = ['change', 'unit-green', 'test.unit.result', 'passed', '--summary', '3 passed', '--artifact', 'u.txt']
+
+/** 같은 호출을 --next 없이 한 저장소의 출력(plain)과 --next를 준 출력(next)을 낸다. */
+function nextPair(records, args) {
+  const plainDir = evidenceRepo({ records })
+  const nextDir = evidenceRepo({ records })
+  const plain = recordAt(plainDir, 'r1', ...args)
+  const next = recordAt(nextDir, 'r1', ...args, '--next')
+  return { plainDir, nextDir, plain, next }
+}
+
+const cleanup = (...dirs) => { for (const d of dirs) rmSync(d, { recursive: true, force: true }) }
+
+test('caller I1: change specification의 증거 여섯을 --and로 적고 --next를 주면 기록 출력 뒤에 baseline 안내가 npm run step과 같은 글자로 이어진다', () => {
+  const { plainDir, nextDir, plain, next } = nextPair([], ['change', 'specification', ...NEXT_SPEC_ARGS])
+  try {
+    assert.equal(plain.status, 0, plain.stdout + plain.stderr)
+    assert.equal(next.status, 0, next.stdout + next.stderr)
+    assert.equal(next.stderr, '')
+    const guide = stepAt(nextDir, root, 'change', 'baseline')
+    assert.equal(guide.status, 0, guide.stdout + guide.stderr)
+    const expected = [
+      plain.stdout,
+      ...leanBundle(nextDir, [], ['baseline', '할 일이 있다']).map((l) => `${l}\n`),
+      '\n',
+      guide.stdout,
+    ].join('')
+    assert.equal(next.stdout, expected)
+    assert.deepEqual(readFileSync(evidenceFileOf(nextDir)), readFileSync(evidenceFileOf(plainDir)))
+  } finally { cleanup(plainDir, nextDir) }
+})
+
+test('caller I2: 넘어가는 단계 아홉이 이어서 나오고 다음 단계는 e2e-design이며 그 안내가 npm run step과 같다', () => {
+  const records = [LEAN_UI_NA, LEAN_INT_NA, LEAN_E2E_APPLICABLE, LEAN_GRANTED]
+  const { plainDir, nextDir, plain, next } = nextPair(records, NEXT_UNIT_RESULT)
+  try {
+    assert.equal(plain.status, 0, plain.stdout + plain.stderr)
+    assert.equal(next.status, 0, next.stdout + next.stderr)
+    const guide = stepAt(nextDir, root, 'change', 'e2e-design')
+    assert.equal(guide.status, 0, guide.stdout + guide.stderr)
+    const bundle = leanBundle(nextDir, [...NEXT_UI_STEPS, ...NEXT_INT_STEPS], ['e2e-design', '할 일이 있다'])
+    assert.equal(bundle[1], LEAN_BUNDLE_TITLE(9))
+    const expected = [plain.stdout, ...bundle.map((l) => `${l}\n`), '\n', guide.stdout].join('')
+    assert.equal(next.stdout, expected)
+  } finally { cleanup(plainDir, nextDir) }
+})
+
+test('caller I3: 승인이 없으면 묶기가 integration-design 앞에서 멈추고 그 단계 안내가 이어진다', () => {
+  const records = [LEAN_UI_NA, LEAN_INT_NA, LEAN_E2E_APPLICABLE]
+  const { plainDir, nextDir, plain, next } = nextPair(records, NEXT_UNIT_RESULT)
+  try {
+    assert.equal(plain.status, 0, plain.stdout + plain.stderr)
+    assert.equal(next.status, 0, next.stdout + next.stderr)
+    const guide = stepAt(nextDir, root, 'change', 'integration-design')
+    assert.equal(guide.status, 0, guide.stdout + guide.stderr)
+    const bundle = leanBundle(nextDir, NEXT_UI_STEPS, ['integration-design', LEAN_STOP_APPROVAL])
+    const expected = [plain.stdout, ...bundle.map((l) => `${l}\n`), '\n', guide.stdout].join('')
+    assert.equal(next.stdout, expected)
+  } finally { cleanup(plainDir, nextDir) }
+})
+
+test('caller I4: 마지막 단계 review에 --next를 주면 다음 단계 없다 한 줄로 끝나고 단계 안내는 없다', () => {
+  const args = ['change', 'review', 'review-findings', 'recorded', '--summary', 's', '--artifact', 'r.md']
+  const { plainDir, nextDir, plain, next } = nextPair([], args)
+  try {
+    assert.equal(plain.status, 0, plain.stdout + plain.stderr)
+    assert.equal(next.status, 0, next.stdout + next.stderr)
+    assert.equal(next.stdout, `${plain.stdout}\n${NEXT_NONE_LINE}\n`)
+    assert.doesNotMatch(next.stdout, /^단계 {2}/m)
+  } finally { cleanup(plainDir, nextDir) }
+})
+
+test('caller I5: --next를 줘도 거절된 기록은 종료 코드 1 · 빈 표준 출력이고 표준 오류와 증거 파일이 --next 없는 호출과 같다', () => {
+  const cases = [
+    ['status 거절', ['change', 'specification', 'test.ui.applicability', 'nope', '--summary', 's', '--artifact', 'a.md']],
+    ['--and 둘째 건 거절', ['change', 'specification', ...LEAN_FIRST, ...LEAN_BAD_STATUS]],
+    ['원본 없음 거절', ['change', 'specification', 'changed-files', 'recorded', '--summary', 's']],
+  ]
+  for (const [label, args] of cases) {
+    const { plainDir, nextDir, plain, next } = nextPair([LEAN_E2E_APPLICABLE], args)
+    try {
+      assert.equal(plain.status, 1, `${label}\n${plain.stdout}${plain.stderr}`)
+      assert.equal(next.status, 1, `${label}\n${next.stdout}${next.stderr}`)
+      assert.equal(next.stdout, '', label)
+      assert.equal(next.stderr, plain.stderr, label)
+      assert.deepEqual(readFileSync(evidenceFileOf(nextDir)), readFileSync(evidenceFileOf(plainDir)), label)
+    } finally { cleanup(plainDir, nextDir) }
+  }
+})
+
+test('caller I6: --next --dry-run은 --dry-run만 준 것과 표준 출력 · 종료 코드가 같고 증거 파일을 만들지 않는다', () => {
+  const args = ['change', 'specification', ...LEAN_FIRST]
+  const plainDir = evidenceRepo({ records: null })
+  const nextDir = evidenceRepo({ records: null })
+  try {
+    const plain = recordAt(plainDir, 'r1', ...args, '--dry-run')
+    const next = recordAt(nextDir, 'r1', ...args, '--next', '--dry-run')
+    assert.equal(plain.status, 0, plain.stdout + plain.stderr)
+    assert.equal(next.status, 0, next.stdout + next.stderr)
+    assert.equal(next.stdout, plain.stdout)
+    assert.equal(next.stderr, plain.stderr)
+    assert.equal(existsSync(evidenceFileOf(nextDir)), false)
+  } finally { cleanup(plainDir, nextDir) }
+})
+
+test('caller I8: change integration-red 안내는 적는 법 줄 바로 다음에 RECORD_NEXT_HINT 줄이 오고 그다음이 빈 줄이다', () => {
+  const dir = evidenceRepo({ records: MOOT_EVIDENCE })
+  try {
+    const lines = briefAt(dir, 'change', 'integration-red').split('\n')
+    const at = lines.findIndex((l) => l.startsWith(LEAN_HOW_PREFIX))
+    assert.notEqual(at, -1, lines.join('\n'))
+    assert.equal(lines[at + 1], RECORD_NEXT_HINT_LINE)
+    assert.equal(lines[at + 2], '')
+    assert.equal(lines.filter((l) => l === RECORD_NEXT_HINT_LINE).length, 1)
+  } finally { cleanup(dir) }
+})
+
+test('caller I9: 임시 저장소로 낸 흐름 명령 열 개와 Codex 진입 문서가 새 문단 · 첫 단계 줄을 담고 옛 문구가 없다', () => {
+  const { dir, r } = generateInto('harness-lean-caller-')
+  try {
+    assert.equal(r.status, 0, r.stderr)
+    const bl = readGenerated(dir, '.claude/commands/bugfix-light.md')
+    const at = [BL_LEAD_LINE, FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH].map((s) => bl.indexOf(s))
+    assert.ok(at.every((i) => i !== -1), `${at}\n${bl}`)
+    assert.ok(at[0] < at[1] && at[1] < at[2], String(at))
+
+    const flows = readdirSync(join(root, 'workflows')).filter((f) => f.endsWith('.yaml')).map((f) => f.replace(/\.yaml$/, ''))
+    assert.equal(flows.length, 10)
+    for (const flow of flows) {
+      const text = readGenerated(dir, `.claude/commands/${flow}.md`)
+      assert.equal(text.includes('를 읽고 그 순서대로'), false, flow)
+      assert.equal(text.includes('직접 확인해야 한다'), false, flow)
+      assert.ok(text.includes(FLOW_RECORD_NEXT_PARAGRAPH), flow)
+      assert.ok(text.includes(FLOW_ROLE_HANDOFF_PARAGRAPH), flow)
+    }
+
+    const codex = readGenerated(dir, '.codex/AGENTS.md')
+    const note = CODEX_NOTE_RE.exec(codex)
+    assert.ok(note, 'Codex 한 줄이 하네스 경로로 바뀐 채 있어야 한다')
+    const lineAt = codex.indexOf(CODEX_FIRST_STEPS_LINE)
+    assert.notEqual(lineAt, -1, '첫 단계 줄이 있어야 한다')
+    assert.ok(lineAt > note.index + note[0].length, '첫 단계 줄이 Codex 한 줄 뒤에 있어야 한다')
+  } finally { cleanup(dir) }
 })
