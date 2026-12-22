@@ -34,6 +34,9 @@
     "test.final.completed": {
       "producedBy": "test-execution#final"
     },
+    "test.baseline.completed": {
+      "producedBy": "test-execution#baseline"
+    },
     "test-design.unit.completed": {
       "producedBy": "test-design#unit"
     },
@@ -214,21 +217,24 @@
       "statuses": [
         "passed",
         "failed",
-        "errored"
+        "errored",
+        "baseline-only"
       ]
     },
     "test.ui.result": {
       "statuses": [
         "passed",
         "failed",
-        "errored"
+        "errored",
+        "baseline-only"
       ]
     },
     "test.integration.result": {
       "statuses": [
         "passed",
         "failed",
-        "errored"
+        "errored",
+        "baseline-only"
       ]
     },
     "test.integration.manual-result": {
@@ -241,7 +247,8 @@
       "statuses": [
         "passed",
         "failed",
-        "errored"
+        "errored",
+        "baseline-only"
       ]
     },
     "test.e2e.manual-result": {
@@ -307,11 +314,19 @@
         "not-applicable"
       ]
     },
-    "test.final.result": {
+    "test.baseline.result": {
       "statuses": [
         "passed",
         "failed",
         "errored"
+      ]
+    },
+    "test.final.result": {
+      "statuses": [
+        "passed",
+        "failed",
+        "errored",
+        "baseline-only"
       ]
     },
     "review-verdict": {

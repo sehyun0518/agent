@@ -2,7 +2,7 @@
 description: 버그를 가장 낮은 책임 경계에서 먼저 재현하고 unit부터 E2E까지 필요한 계층을 red-green으로 진행한다. 기존 계약의 변경이 없어도 테스트 계획은 고정한다.
 ---
 
-단계마다 단계 안내(`/step` · `npm run step`)를 열어 진행한다. 첫 단계는 `requirements` 단계다. 단계 23개다. 수동인 Git 단계 5개는 순서에 들지 않는다.
+단계마다 단계 안내(`/step` · `npm run step`)를 열어 진행한다. 첫 단계는 `requirements` 단계다. 단계 24개다. 수동인 Git 단계 5개는 순서에 들지 않는다.
 
 각 step의 `expect`·`expectAnyOf`가 전이 조건이고, `gate`가 가리키는
 `workflows/gates/*.md`가 무엇을 봐야 하는지 정한다. 단계 안내가 둘을 호출 시점에

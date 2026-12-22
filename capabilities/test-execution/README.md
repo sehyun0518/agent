@@ -8,7 +8,7 @@ Test Execution 레이어는 작성된 테스트를 실행하고 결과를 증거
 ## 역할
 
 - 이 레이어는 한 번의 호출에서 하나의 테스트 계층만 실행합니다.
-- 이 레이어는 테스트 결과를 passed, failed, errored로 구분합니다.
+- 이 레이어는 테스트 결과를 passed, failed, errored로 구분하고, 실패가 전부 기준선과 같으면 baseline-only로 적습니다.
 - 이 레이어는 실패가 예상한 단언 때문인지 판정하고 red 증거를 기록합니다.
 - 이 레이어는 실행 명령을 추측하거나 의존성을 자동으로 설치하지 않습니다.
 - 이 레이어는 테스트나 제품 코드를 수정하지 않습니다.
@@ -49,6 +49,12 @@ test suite → Test Execution#<layer> → red-proof 또는 green result → Impl
 | `integration` | `test.integration` | 여러 모듈과 데이터 경계의 연결을 판정합니다. |
 | `e2e` | `test.e2e` | 브라우저 사용자 여정을 판정합니다. |
 
+계층 variant 말고 러너가 있는 계층의 명령을 전부 돌리는 variant가 둘 있습니다. `final`(최종 검증)은
+판정 직전 트리에서 `test.final.result`를 남깁니다. `baseline`(기준선)은 첫 구현 전의 트리에서 같은
+명령을 한 번 돌려 `test.baseline.result`와 실패 목록을 남깁니다. 기준선은 테스트를 쓰지 않고 red를
+확인하지 않으며, 다음 단계의 기록보다 먼저 적어야 합니다
+([ADR-0085](../../docs/adr/0085-baseline-failures-and-red-after-refreeze.md)).
+
 명령 문자열과 작업 디렉터리는 소비 저장소의 `.agent-harness/profile.yaml`이 제공합니다.
 명령 키가 없으면 실행을 추측하지 않고 `precondition-unmet`으로 처리합니다. 그 명령은
 `npm run exec`로 돌리며, 원본 로그와 종료 코드는 그 도구가 남깁니다
@@ -59,6 +65,13 @@ test suite → Test Execution#<layer> → red-proof 또는 green result → Impl
 선택한 계층의 `test.<layer>.result`가 기록되어야 레이어를 완료합니다. 테스트 단언 실패는
 `failed`로 기록합니다. 컴파일, import, fixture, 러너 설정 오류는 `errored`로 기록하며
 올바른 red로 인정하지 않습니다.
+
+실패가 전부 기준선의 실패와 같으면(명령 키 · 대상 · 실패 종류 · 테스트 이름이 다 같음) `failed`
+대신 `baseline-only`로 적고 실패마다 `--failure`를 붙입니다. red 판정에서도 기준선과 같은 실패는
+빼고 봅니다. 계약을 다시 고정한 뒤 남은 구현 때문에 첫 실행부터 통과해 red가 `rejected`면 Test
+Design이 아니라 스캐폴드 단계로 되돌립니다
+([operations.md 1.4.1](../../docs/operations.md) ·
+[ADR-0085](../../docs/adr/0085-baseline-failures-and-red-after-refreeze.md)).
 
 | 상황 | 처리 방식 |
 |---|---|

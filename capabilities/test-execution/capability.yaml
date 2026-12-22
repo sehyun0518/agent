@@ -122,6 +122,25 @@ variants:
       requiresEvidence:
         - [test.e2e.result, test.e2e.manual-result]
 
+  # 첫 구현 전의 트리에서 최종 검증과 같은 명령을 한 번 돌린다. 판정 전의 실패가 이 변경이
+  # 만든 것인지 가르는 재료다. red를 확인하지 않는다 (ADR-0085).
+  baseline:
+    title: 기준선
+    description: >-
+      첫 구현 전의 트리에서 러너가 있는 계층의 명령을 전부 한 번 돌리고 실패 목록을 남긴다.
+      테스트를 쓰지 않고 red를 확인하지 않는다.
+    rerunsLayerCommands: true
+    requires: [specification.test-plan]
+    produces:
+      - test.baseline.completed
+    evidence:
+      - kind: test.baseline.result
+        required: true
+        artifactRequired: true
+    completion:
+      requiresEvidence:
+        - test.baseline.result
+
   # 계층마다 green은 그 계층을 구현한 직후에 난다. 뒤 계층의 구현이 앞 계층을 깨도
   # 앞 계층의 증거는 passed인 채 남고, 판정 레이어는 그것을 읽는다. 마지막 구현과
   # 문서 갱신이 끝난 트리에서 러너가 있는 계층을 전부 다시 돈다 (ADR-0043).

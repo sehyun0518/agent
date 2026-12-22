@@ -11,19 +11,24 @@ const scalar = (value) =>
   PLAIN.test(value) && !RESERVED.has(value.toLowerCase()) ? value : JSON.stringify(value)
 
 // `tree`는 트리를 적어야 하는 증거에만 붙는다 (ADR-0064). `workflow`는 어느 흐름의 레코드인지 가린다 (ADR-0071).
-const FIELDS = ['kind', 'status', 'step', 'workflow', 'summary', 'tree', 'artifact', 'artifacts', 'producedBy']
+const FIELDS = ['kind', 'status', 'step', 'workflow', 'summary', 'tree', 'artifact', 'artifacts', 'failures', 'producedBy']
 
 /**
  * 빈 값은 필드를 두지 않는다 — `summary: ""`는 적은 것처럼 보인다.
- * @param {{kind?: string, status?: string, step?: string, workflow?: string, summary?: string, tree?: string, artifact?: string|string[], producedBy?: string}} input
- * @returns {Record<string, string|string[]>} 원본이 둘 이상이면 `artifacts`가 더해진다
+ * @param {{kind?: string, status?: string, step?: string, workflow?: string, summary?: string, tree?: string, artifact?: string|string[], failures?: string[], producedBy?: string}} input
+ * @returns {Record<string, string|string[]>} 원본이 둘 이상이면 `artifacts`가 더해진다. 실패 항목이 있으면 `failures`가 더해진다
  */
 export function buildRecord(input) {
   const record = {}
   for (const field of FIELDS) {
     if (field === 'artifacts') continue
     const value = input?.[field]
-    if (field === 'artifact' && Array.isArray(value)) {
+    if (field === 'failures') {
+      const list = Array.isArray(value)
+        ? [...new Set(value.filter((v) => typeof v === 'string').map((v) => v.trim()).filter((v) => v !== ''))]
+        : []
+      if (list.length > 0) record.failures = list
+    } else if (field === 'artifact' && Array.isArray(value)) {
       const list = normalizeArtifacts(value)
       if (list.length > 0) record.artifact = list[0]
       if (list.length > 1) record.artifacts = list
@@ -146,19 +151,26 @@ const REFUSAL = {
   'not-a-record-list': () => '증거 파일이 레코드 목록이 아니다',
   'cannot-append':
     () => '이 파일 끝에는 덧붙일 수 없다 — 목록이 한 줄 모양이거나 evidence: 뒤에 다른 키가 있다',
+  'failure-malformed': (d) => `--failure 값의 모양이 틀렸다 — "<명령 키>[#<대상>] <실패 종류> <테스트 이름>" (${d})`,
+  'failures-not-allowed': (d) =>
+    `--failure는 ${d} 에 붙일 수 없다 — test.baseline.result · test.<layer>.result · test.final.result의 failed · baseline-only에만 붙인다`,
+  'baseline-only-without-failures': () => 'baseline-only는 실패 목록이 있어야 한다 — 실패마다 --failure를 붙인다',
+  'baseline-unusable': (d) => `기준선과 견줄 수 없다 — ${d}. 실패를 failed로 적는다`,
+  'not-in-baseline': (d) => `기준선에 없는 실패가 있다 — ${d}. failed로 적는다`,
+  'baseline-late': (d) => `기준선은 다음 단계의 기록보다 먼저 있어야 한다 — 이미 ${d} 단계의 기록이 있다`,
 }
 
 /**
  * 기록 명령의 인자를 건으로 나눈다. `used`의 자리(프로파일 인자)는 건너뛴다.
  * @param {string[]} args process.argv.slice(2)
  * @param {Set<number>} [used]
- * @returns {{workflowId: string, stepId: string, entries: Array<{kind: string, status: string, summary?: string, artifacts: string[], producedBy?: string}>, run?: string, dryRun: boolean, next?: true}
+ * @returns {{workflowId: string, stepId: string, entries: Array<{kind: string, status: string, summary?: string, artifacts: string[], failures?: string[], producedBy?: string}>, run?: string, dryRun: boolean, next?: true}
  *   | {error: 'missing-value', flag: string} | {error: 'unknown-flag', flag: string} | {error: 'usage'}}
  */
 export function parseRecordArgs(args, used) {
   const list = Array.isArray(args) ? args : []
   const skipped = used instanceof Set ? used : new Set()
-  const VALUE_FLAGS = ['--summary', '--artifact', '--produced-by', '--run']
+  const VALUE_FLAGS = ['--summary', '--artifact', '--failure', '--produced-by', '--run']
 
   for (let i = 0; i < list.length; i += 1) {
     if (skipped.has(i) || !VALUE_FLAGS.includes(list[i])) continue
@@ -167,7 +179,7 @@ export function parseRecordArgs(args, used) {
     i += 1
   }
 
-  const segments = [{ places: [], artifacts: [] }]
+  const segments = [{ places: [], artifacts: [], failures: [] }]
   let run
   let dryRun = false
   let next = false
@@ -179,10 +191,11 @@ export function parseRecordArgs(args, used) {
       const value = list[i + 1]
       i += 1
       if (arg === '--artifact') segment.artifacts.push(value)
+      else if (arg === '--failure') segment.failures.push(value)
       else if (arg === '--run') run = value
       else if (arg === '--summary') segment.summary = value
       else segment.producedBy = value
-    } else if (arg === '--and') segments.push({ places: [], artifacts: [] })
+    } else if (arg === '--and') segments.push({ places: [], artifacts: [], failures: [] })
     else if (arg === '--dry-run') dryRun = true
     else if (arg === '--next') next = true
     else if (arg.startsWith('--')) return { error: 'unknown-flag', flag: arg }
@@ -199,6 +212,7 @@ export function parseRecordArgs(args, used) {
     status,
     ...(s.summary !== undefined && { summary: s.summary }),
     artifacts: s.artifacts,
+    ...(s.failures.length > 0 && { failures: s.failures }),
     ...(s.producedBy !== undefined && { producedBy: s.producedBy }),
   }))
   return { workflowId, stepId, entries, ...(run !== undefined && { run }), dryRun, ...(next && { next: true }) }

@@ -45,6 +45,7 @@ Capability manifest의 `requires`·`produces`·`evidence[].kind`에 쓰이는 �
 | `implementation.<phase>.completed` | 계층 구현 단계가 완료됨 (`logic-scaffold`·`logic`·`ui-scaffold`·`ui`·`integration`·`e2e`) | `implementation#<phase>` |
 | `documentation.completed` | 문서 갱신이 끝나고 변경 파일이 확정됨 | `documentation` |
 | `test.final.completed` | 최종 검증이 실행됨 | `test-execution#final` |
+| `test.baseline.completed` | 기준선이 실행됨 — 첫 구현 전의 트리에서 최종 검증과 같은 명령을 돌림 (ADR-0085) | `test-execution#baseline` |
 | `review.completed` | 최종 판정이 내려짐 (통과 여부는 `review-verdict` 증거가 담음) | `review` |
 
 `test.*.completed`는 "실행됐다"만 뜻한다. 통과/실패는 증거의 `status`가 담고, 그 판정은
@@ -108,17 +109,18 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | `changed-files` | 이 단계가 만든/고친 파일 목록 | `recorded` |
 | `contract-diff` | 계약이 이전 고정본에서 어떻게 달라졌는지 | `recorded` · `violated` |
 | `contract-deviation` | 하류가 계약의 모호·모순을 만나 내린 잠정 선택과 그 근거 | `recorded` |
-| `test.unit.result` | 단위 테스트 실행 결과 | `passed` · `failed` · `errored` |
-| `test.ui.result` | UI 렌더링·상호작용 테스트 결과 | `passed` · `failed` · `errored` |
-| `test.integration.result` | 통합 테스트 실행 결과 | `passed` · `failed` · `errored` |
-| `test.e2e.result` | E2E 실행 결과 | `passed` · `failed` · `errored` |
+| `test.unit.result` | 단위 테스트 실행 결과 | `passed` · `failed` · `errored` · `baseline-only` |
+| `test.ui.result` | UI 렌더링·상호작용 테스트 결과 | `passed` · `failed` · `errored` · `baseline-only` |
+| `test.integration.result` | 통합 테스트 실행 결과 | `passed` · `failed` · `errored` · `baseline-only` |
+| `test.e2e.result` | E2E 실행 결과 | `passed` · `failed` · `errored` · `baseline-only` |
 | `test.<layer>.red-proof` | 해당 계층 실패가 예상한 단언 때문임을 보이는 근거 | `confirmed` · `rejected` · `moot`(integration·e2e만) |
 | `test.integration.manual-result` | 러너 대신 문서화된 수동 절차로 검증한 결과 | `passed` · `failed` |
 | `test.e2e.manual-result` | 러너 대신 문서화된 수동 절차로 검증한 결과 | `passed` · `failed` |
 | `test.e2e.human-check` | 러너가 있는 계층에서 러너가 판정하지 못해 사람이 확인한 잔여분 | `passed` · `failed` · `pending` |
 | `test.<layer>.applicability` | 이 변경에 그 계층이 해당되는지, 아니면 왜 아닌지 | `applicable` · `not-applicable` |
 | `documentation-impact` | 이 변경이 어떤 문서에 영향을 주는지, 없다면 왜 없는지 | `required` · `not-applicable` |
-| `test.final.result` | 판정 직전 트리에서 러너가 있는 계층을 전부 다시 돌린 결과. 최종 검증 단계가 없는 흐름에서는 green 확인 단계가 남긴다 (ADR-0084) | `passed` · `failed` · `errored` |
+| `test.baseline.result` | 첫 구현 전의 트리에서 최종 검증과 같은 명령을 한 번 돌린 결과와 실패 목록(`failures`). 판정 전의 실패가 이 변경이 만든 것인지 가르는 재료다 (ADR-0085) | `passed` · `failed` · `errored` |
+| `test.final.result` | 판정 직전 트리에서 러너가 있는 계층을 전부 다시 돌린 결과. 최종 검증 단계가 없는 흐름에서는 green 확인 단계가 남긴다 (ADR-0084) | `passed` · `failed` · `errored` · `baseline-only` |
 | `review-findings` | 지적 목록 + 우선순위 + 소유자 | `recorded` |
 | `review-verdict` | 최종 판정과 판정한 트리 | `passed` · `failed` |
 | `policy-decision` | 정책 판정 기록 (허용/거부 + 근거 정책 id) | `allowed` · `denied` |
@@ -153,6 +155,14 @@ green 단계는 넘어가고, red 단계가 같은 실행의 결과를 `test.<la
 계층이 만든 협력을 관찰할 뿐이라 red가 사라질 수 있다. 이 비대칭이 ADR-0012의 근거다.
 
 `moot`는 우회 통로가 아니다. 성립 조건은 `workflows/gates/require-red-evidence.md`가 정한다.
+
+`baseline-only`는 **실패가 있었지만 전부 기준선과 같은** 경우다 — 첫 구현 전의 트리에서 이미
+같은 테스트가 같은 종류로 실패했다(`test.baseline.result`). 같다는 것은 명령 키 · 대상 · 실패
+종류 · 테스트 이름이 다 같다는 것이고, 실패 종류 `unknown`은 어떤 실패와도 같지 않다.
+`failed`의 뜻은 그대로다 — 옛 기록의 `failed`는 계속 막힌다. 기록 명령은 실패 목록(§5의
+`failures`)을 기준선과 견주어 전부 같을 때만 이 값을 받고, 흐름이 `passed` 조건마다
+`baseline-only` 짝을 명시해 받는다. 매처가 `passed` 대신 받아 주지 않는다. 성립 조건은
+`workflows/gates/require-test-evidence.md`가 정한다 (ADR-0085).
 
 **계층은 전부 필수다.** 건너뛸 수 있는 것이 아니라, 그 계층이 **이 변경에 해당되지
 않을 때** 넘어간다. 그 판정은 실행자가 아니라 **계약 고정 단계가** 한다 —
@@ -250,6 +260,11 @@ evidence:
   첫째를 포함한 전부를 준 순서대로 담는다 — 첫 항목이 `artifact`와 같다. `artifact`는 그때도
   첫째 경로 하나인 문자열이고 목록이 되지 않는다. 기록 명령이 적는다 — `--artifact`를 여러 번
   주면 된다. 원본이 필수인지는 여전히 `artifact`로 본다 (ADR-0079).
+- **`failures`는 실패 목록이 있을 때만 있다.** `test.baseline.result`와 `test.<layer>.result` ·
+  `test.final.result`의 `failed` · `baseline-only`에만 붙는다. 항목 하나가
+  `<명령 키>[#<대상>] <실패 종류> <테스트 이름>` 한 줄이고, 기록 명령의 `--failure`를 실패마다 주면
+  된다. 실패 종류는 단언 실패면 `assertion`, 예외면 찍힌 예외 이름 그대로다. 테스트 실행 역할이
+  원본에서 옮겨 적고 기계는 글자만 견준다. 이 필드가 없는 옛 레코드도 그대로 읽힌다 (ADR-0085).
 - 경로가 필요 없어 보이는 것은 증거가 아니라 **신호**다. §1과 §3이 둘을 갈라 둔다 — 신호는
   있음/없음이고, 증거는 사후에 재구성할 수 있어야 한다.
 - 프로파일 네임스페이스 증거는 프로파일이 정한다. 코어가 그쪽 `status`를 규정하지 않는 것과

@@ -2,7 +2,7 @@
 description: 통합 경계와 사용자 여정을 건드리지 않는 변경을 unit → ui 두 계층의 red-green으로 끝낸다. 프로파일이 사람이 보는 출력을 통합 · E2E 계층에 배정한 저장소에서는 그 출력을 바꾸는 변경을 이 흐름으로 시작하지 않는다. 시작 전에 계약 고정 역할 문서의 통합 계층 두 질문에 답해 본다 (ADR-0072).
 ---
 
-단계마다 단계 안내(`/step` · `npm run step`)를 열어 진행한다. 첫 단계는 `specification` 단계다. 단계 14개다. 수동인 Git 단계 6개는 순서에 들지 않는다.
+단계마다 단계 안내(`/step` · `npm run step`)를 열어 진행한다. 첫 단계는 `specification` 단계다. 단계 15개다. 수동인 Git 단계 6개는 순서에 들지 않는다.
 
 각 step의 `expect`·`expectAnyOf`가 전이 조건이고, `gate`가 가리키는
 `workflows/gates/*.md`가 무엇을 봐야 하는지 정한다. 단계 안내가 둘을 호출 시점에

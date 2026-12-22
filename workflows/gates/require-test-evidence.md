@@ -5,7 +5,7 @@
 - blocking: 예.
 - 소비 증거: `test.unit.result` · `test.ui.result` · `test.integration.result` · `test.e2e.result` ·
   `test.integration.manual-result` · `test.e2e.manual-result` · `test.e2e.human-check` ·
-  `test.final.result` ·
+  `test.final.result` · `test.baseline.result` ·
   `test.<layer>.applicability` · `approval-record`
 
 ## 검사
@@ -129,8 +129,12 @@ PR 본문에 나간다.
 |---|---|
 | `test.final.result: passed`이고 그 `tree`가 판정 대상 트리와 같다 | 통과 |
 | `test.final.result`가 없다 | **차단** |
+| `test.final.result: baseline-only`이고 그 `tree`가 판정 대상 트리와 같다 | 통과. 실패가 전부 기준선과 같다 — 판정 역할이 기준선과 견준 결과를 본다 (ADR-0085) |
+| `test.final.result: baseline-only`인데 기준선과 최종 검증의 원본 첫 줄 `# 명령:`이 다르다 | **차단.** 같은 명령의 실패가 아니다. `passed`에는 이 대조가 없다 |
 | `failed` · `errored` | **차단.** 깨진 계층의 구현 단계로 되돌린다. `review`의 전이 조건이 채워지지 않으므로 판정 단계는 열리지 않는다 |
 | `tree`가 판정 대상 트리와 다르다 | **차단.** 최종 검증 뒤에 무엇인가 바뀌었다 |
+
+`baseline-only`는 기록 명령이 실패 목록을 기준선(`test.baseline.result`)과 견주어 전부 같을 때만 받는다. 같다는 것은 명령 키 · 대상 · 실패 종류 · 테스트 이름이 다 같다는 것이다. 계층 결과(`test.<layer>.result`)의 `baseline-only`도 같다 (ADR-0085).
 
 계층별 증거를 대신하지 않는다. red → green의 순서는 계층별 증거가 보이고, 최종 검증은
 그 결과가 끝까지 유지됐는지만 보인다.

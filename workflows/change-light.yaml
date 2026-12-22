@@ -23,6 +23,17 @@ steps:
     trigger: manual
     produces: [specification.contract, specification.testids, specification.test-plan, specification.completed]
 
+  # 기준선 — 첫 구현 전의 트리에서 최종 검증과 같은 명령을 한 번 돌려 실패 목록을 남긴다.
+  # 판정 전의 실패가 이 변경이 만든 것인지 가르는 재료다. 결과가 무엇이든 다음으로 간다 (ADR-0085).
+  - id: baseline
+    capability: test-execution
+    variant: baseline
+    trigger: automatic
+    dependsOn: [specification]
+    expect:
+      - { evidence: contract-diff, status: recorded, from: specification }
+    produces: [test.baseline.completed]
+
   # unit — 동작 변경 작업에서 생략할 수 없다.
   #
   # 스캐폴드가 테스트보다 앞에 온다. 계약이 신규 모듈을 도입하면 그 파일이 없는 동안
@@ -35,9 +46,13 @@ steps:
     capability: implementation
     variant: logic-scaffold
     trigger: automatic
-    dependsOn: [specification]
+    dependsOn: [baseline]
     expect:
       - { evidence: contract-diff, status: recorded, from: specification }
+    expectAnyOf:
+      - conditions: [{ evidence: test.baseline.result, status: passed, from: baseline }]
+      - conditions: [{ evidence: test.baseline.result, status: failed, from: baseline }]
+      - conditions: [{ evidence: test.baseline.result, status: errored, from: baseline }]
     produces: [implementation.patch, implementation.summary, implementation.completed, implementation.logic-scaffold.completed]
 
   - id: unit-design
@@ -85,6 +100,7 @@ steps:
     dependsOn: [unit-green]
     expectAnyOf:
       - conditions: [{ evidence: test.unit.result, status: passed, from: unit-green }]
+      - conditions: [{ evidence: test.unit.result, status: baseline-only, from: unit-green }]
       - conditions: [{ evidence: test.ui.applicability, status: not-applicable, from: specification }]
     produces: [implementation.patch, implementation.summary, implementation.completed, implementation.ui-scaffold.completed]
 
@@ -163,12 +179,24 @@ steps:
     gate: [require-test-evidence, require-documentation-evidence]
     trigger: automatic
     dependsOn: [final-verification]
+    # 실패가 전부 기준선과 같으면 baseline-only로 열린다 (ADR-0085).
     expect:
-      - { evidence: test.unit.result, status: passed, from: unit-green }
-      - { evidence: test.final.result, status: passed, from: final-verification }
       - { evidence: test.integration.applicability, status: not-applicable, from: specification }
       - { evidence: test.e2e.applicability, status: not-applicable, from: specification }
       - { evidence: approval-record, status: granted, from: specification }
+    expectAnyOf:
+      - conditions:
+          - { evidence: test.unit.result, status: passed, from: unit-green }
+          - { evidence: test.final.result, status: passed, from: final-verification }
+      - conditions:
+          - { evidence: test.unit.result, status: passed, from: unit-green }
+          - { evidence: test.final.result, status: baseline-only, from: final-verification }
+      - conditions:
+          - { evidence: test.unit.result, status: baseline-only, from: unit-green }
+          - { evidence: test.final.result, status: passed, from: final-verification }
+      - conditions:
+          - { evidence: test.unit.result, status: baseline-only, from: unit-green }
+          - { evidence: test.final.result, status: baseline-only, from: final-verification }
     produces: [review.verdict, review.completed]
 
   # Git 작업은 전부 수동이며 서로 연쇄하지 않는다.

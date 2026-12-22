@@ -2,10 +2,11 @@ id: bugfix-light
 title: 가벼운 버그 수정
 when: unit 한 계층에서 재현되고 새 모듈 · 문서 영향이 없는 작은 버그 수정
 description: >-
-  unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 재현 · red · 수정 · green · 판정 여섯 단계로 끝낸다.
+  unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 기준선 · 재현 · red · 수정 · green · 판정 일곱 단계로 끝낸다.
   시작 전에 계약 고정 역할 문서의 자격 네 질문에 답해 본다 (ADR-0084). 요구사항 · 스캐폴드 · 문서 ·
   최종 검증 단계와 ui · 통합 · E2E 단계가 없다. 자격 넷 가운데 하나라도 벗어나면 판정으로 갈 수 없다 —
   멈추고 bugfix를 요구사항 단계부터 다시 시작한다. 증거는 이어받지 않는다.
+  계약을 다시 고정했는데 구현이 작업 트리에 남아 있으면 껍데기로 되돌릴 단계가 없어 자격 밖이다 — 구현을 패치로 남기고 작업 트리를 구현 전으로 되돌린 뒤 bugfix를 처음부터 다시 시작한다 (ADR-0085).
 
 # 요구사항 단계가 없다. 요청 자체가 완결된 요구사항이라는 것이 이 흐름의 전제다 (ADR-0045와 같다).
 # 스캐폴드 단계도 없다. 새 모듈이 없다는 것이 이 흐름의 전제이고, 스캐폴드의 산출을 흐름 밖에서
@@ -22,13 +23,28 @@ steps:
     trigger: manual
     produces: [specification.contract, specification.testids, specification.test-plan, specification.completed]
 
-  - id: unit-reproduction
-    capability: test-design
-    variant: unit
+  # 기준선 — 첫 구현 전의 트리에서 최종 검증과 같은 명령을 한 번 돌려 실패 목록을 남긴다.
+  # 판정 전의 실패가 이 변경이 만든 것인지 가르는 재료다. 결과가 무엇이든 다음으로 간다 (ADR-0085).
+  - id: baseline
+    capability: test-execution
+    variant: baseline
     trigger: automatic
     dependsOn: [specification]
     expect:
       - { evidence: contract-diff, status: recorded, from: specification }
+    produces: [test.baseline.completed]
+
+  - id: unit-reproduction
+    capability: test-design
+    variant: unit
+    trigger: automatic
+    dependsOn: [baseline]
+    expect:
+      - { evidence: contract-diff, status: recorded, from: specification }
+    expectAnyOf:
+      - conditions: [{ evidence: test.baseline.result, status: passed, from: baseline }]
+      - conditions: [{ evidence: test.baseline.result, status: failed, from: baseline }]
+      - conditions: [{ evidence: test.baseline.result, status: errored, from: baseline }]
     produces: [test-design.unit.suite, test-design.unit.completed]
 
   # 스캐폴드가 없으므로 재현 테스트가 아직 없는 모듈을 부르면 모듈 해석 실패로 rejected가 난다 —
@@ -73,15 +89,27 @@ steps:
     gate: [require-test-evidence, require-documentation-evidence]
     trigger: automatic
     dependsOn: [unit-green]
+    # 실패가 전부 기준선과 같으면 baseline-only로 열린다 (ADR-0085).
     expect:
-      - { evidence: test.unit.result, status: passed, from: unit-green }
-      - { evidence: test.final.result, status: passed, from: unit-green }
       - { evidence: test.unit.red-proof, status: confirmed, from: unit-red }
       - { evidence: documentation-impact, status: not-applicable, from: specification }
       - { evidence: test.ui.applicability, status: not-applicable, from: specification }
       - { evidence: test.integration.applicability, status: not-applicable, from: specification }
       - { evidence: test.e2e.applicability, status: not-applicable, from: specification }
       - { evidence: approval-record, status: granted, from: specification }
+    expectAnyOf:
+      - conditions:
+          - { evidence: test.unit.result, status: passed, from: unit-green }
+          - { evidence: test.final.result, status: passed, from: unit-green }
+      - conditions:
+          - { evidence: test.unit.result, status: passed, from: unit-green }
+          - { evidence: test.final.result, status: baseline-only, from: unit-green }
+      - conditions:
+          - { evidence: test.unit.result, status: baseline-only, from: unit-green }
+          - { evidence: test.final.result, status: passed, from: unit-green }
+      - conditions:
+          - { evidence: test.unit.result, status: baseline-only, from: unit-green }
+          - { evidence: test.final.result, status: baseline-only, from: unit-green }
     produces: [review.verdict, review.completed]
 
   # Git 작업은 전부 수동이며 서로 연쇄하지 않는다.

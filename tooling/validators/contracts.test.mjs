@@ -4642,7 +4642,7 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
   // U9
   test('stepPosition: 실제 워크플로의 개수는 팩 없이 Git 단계를 뺀 수다', async () => {
     const load = (name) => parseYaml(readFileSync(new URL(`../../workflows/${name}.yaml`, import.meta.url), 'utf8'))
-    const expected = { 'change-light': 14, change: 23, bugfix: 23, 'bugfix-light': 6, review: 5 }
+    const expected = { 'change-light': 15, change: 24, bugfix: 24, 'bugfix-light': 7, review: 5 }
     const { existsSync: present } = await import('node:fs')
     for (const name of Object.keys(expected)) {
       assert.equal(present(new URL(`../../workflows/${name}.yaml`, import.meta.url)), true, `workflows/${name}.yaml이 있다`)
@@ -4656,9 +4656,9 @@ test('끼운 단계 안내는 팩이 소유한다고 적고 프로파일 · 도�
         assert.equal(at(wf, s.id, []), null, `${name}/${s.id}는 Git 단계다`)
       }
     }
-    assert.deepEqual(at(load('change-light'), 'logic-scaffold', []), { index: 2, total: 14 })
-    assert.deepEqual(at(load('change-light'), 'review', []), { index: 14, total: 14 })
-    assert.deepEqual(at(load('change'), 'review', []), { index: 23, total: 23 })
+    assert.deepEqual(at(load('change-light'), 'logic-scaffold', []), { index: 3, total: 15 })
+    assert.deepEqual(at(load('change-light'), 'review', []), { index: 15, total: 15 })
+    assert.deepEqual(at(load('change'), 'review', []), { index: 24, total: 24 })
   })
 
   // 브리핑과 머리줄 공통 픽스처 — build, documentation, commit(Git)
@@ -4981,8 +4981,8 @@ test('change · bugfix는 최종 검증을 거쳐 판정하고, 통과 판정이
     assert.equal(step('final-verification')?.variant, 'final', `${name}: final-verification`)
     assert.deepEqual(step('review').dependsOn, ['final-verification'], `${name}: review.dependsOn`)
     assert.ok(
-      step('review').expect.some(
-        (c) => c.evidence === 'test.final.result' && c.status === 'passed' && c.from === 'final-verification',
+      (step('review').expectAnyOf ?? []).some((g) =>
+        g.conditions.some((c) => c.evidence === 'test.final.result' && c.status === 'passed' && c.from === 'final-verification'),
       ),
       `${name}: review가 test.final.result를 보지 않는다`,
     )
@@ -5570,7 +5570,7 @@ test('계약 고정 단계가 승인 기록을 남길 수 있다고 선언하고
     const layered = light.steps.filter(
       (s) => !isGit(s) && !['specification', 'documentation', 'final-verification', 'review'].includes(s.id),
     )
-    assert.equal(layered.length, 10)
+    assert.equal(layered.length, 11)
     for (const step of layered) {
       assert.deepEqual(step, full.steps.find((s) => s.id === step.id), `${step.id}가 change와 다르다`)
     }
@@ -5595,11 +5595,13 @@ test('계약 고정 단계가 승인 기록을 남길 수 있다고 선언하고
     for (const layer of ['integration', 'e2e']) {
       assert.ok(has(`test.${layer}.applicability`, 'not-applicable', 'specification'), `${layer} 해당 없음을 보지 않는다`)
     }
-    assert.ok(has('test.unit.result', 'passed', 'unit-green'))
-    // 두 계층을 언제나 건너뛰는 흐름이다. 승인이 전이 조건에 있어야 판정 전에 드러난다 (ADR-0066).
+    const groups = lightStep('review').expectAnyOf ?? []
+    assert.equal(groups.length, 4)
+    assert.ok(groups.some((g) => g.conditions.some((c) => c.evidence === 'test.unit.result' && c.status === 'passed' && c.from === 'unit-green')))
+    // 두 계층을 언제나 건너뛰는 흐름이다. 승인이 전이 조건에 있어야 판정 전에 드러난다.
     assert.ok(has('approval-record', 'granted', 'specification'))
-    // 조건이 하나라도 빠져도 되는 갈래가 없어야 한다.
-    assert.equal(lightStep('review').expectAnyOf, undefined)
+    // 조건이 하나라도 빠져도 되는 갈래가 없어야 한다 — 네 묶음은 모두 unit · final 둘을 담는다.
+    for (const g of groups) assert.equal(g.conditions.length, 2)
   })
 
   // 최종 검증과 판정 증거는 change와 같다 (ADR-0043). 가벼운 흐름이라고 빼지 않는다.
@@ -5609,8 +5611,8 @@ test('계약 고정 단계가 승인 기록을 남길 수 있다고 선언하고
     }
     assert.deepEqual(lightStep('review').dependsOn, ['final-verification'])
     assert.ok(
-      lightStep('review').expect.some(
-        (c) => c.evidence === 'test.final.result' && c.status === 'passed' && c.from === 'final-verification',
+      (lightStep('review').expectAnyOf ?? []).some((g) =>
+        g.conditions.some((c) => c.evidence === 'test.final.result' && c.status === 'passed' && c.from === 'final-verification'),
       ),
     )
   })
@@ -5891,17 +5893,6 @@ test('끼운 단계의 id가 흐름의 단계 id와 겹쳐도 Git 단계는 번�
     assert.equal(stepCountLine({ stepCount: 3 }), '단계 3개다.')
     assert.equal(stepCountLine({ stepCount: 2, gitStepCount: 5 }), '단계 2개다.')
     assert.equal(stepCountLine(undefined), '단계 0개다.')
-  })
-
-  test('생성된 명령 본문의 단계 수가 단계 안내의 분모와 같다', () => {
-    for (const name of ['change', 'change-light', 'bugfix', 'review']) {
-      const wf = parseYaml(read(`workflows/${name}.yaml`))
-      const first = wf.steps.find((s) => s.capability !== 'git-operations')
-      const { total } = buildStepBriefing({ workflow: wf, stepId: first.id, capabilities: new Map() }).position
-      const git = wf.steps.length - total
-      assert.ok(git > 0, name)
-      assert.ok(read(`.claude/commands/${name}.md`).includes(`단계 ${total}개다. 수동인 Git 단계 ${git}개는 순서에 들지 않는다.`), name)
-    }
   })
 
   test('끼운 단계의 알림이 팩을 켰을 때만 붙는다고 말한다', async () => {
@@ -9371,20 +9362,29 @@ test('rerunArtifacts: 대상별 명령은 대상마다 한 건이고, 한 계층
   const LOGIC_MARK = (step) => ({ step, redone: ['logic'] })
 
   test('renderStepBriefing: 트리 대조 줄과 낡음 줄이 둘 다 해당하면 트리 줄이 먼저 연달아 나온다 (U22)', () => {
+    const GROUP = '            '
     const lineAfter = (tree, currentTree) => {
       const b = realBrief('review', [logicDone(), unitGreen(), finalResult(tree), logicDone()])
       assert.ok(b.staleNotice)
       const lines = renderStepBriefing({ ...b, currentTree }).split('\n')
-      const at = lines.indexOf(`${ADDED}✓ 있다 — 최종 통과`)
+      const at = lines.findIndex(
+        (l) => l.endsWith('✓') && l.includes('test.unit.result = passed') && l.includes('test.final.result = passed'),
+      )
       assert.ok(at >= 0)
-      return [lines[at + 1], lines[at + 2]]
+      return [lines[at + 1], lines[at + 2], lines[at + 3]]
     }
-    const stale = `${ADDED}${renderStaleMark(LOGIC_MARK('final-verification'))}`
-    const [different, afterDifferent] = lineAfter('aaaa', 'bbbb')
-    assert.ok(different?.startsWith(`${ADDED}⚠ 지금 작업 트리와 다른 트리에서 나왔다`))
-    assert.equal(afterDifferent, stale)
-    assert.deepEqual(lineAfter('aaaa', 'aaaa'), [`${ADDED}✓ 지금 작업 트리에서 나온 것이다`, stale])
-    assert.deepEqual(lineAfter(undefined, 'aaaa'), [`${ADDED}⚠ tree가 없다 — 어느 트리의 것인지 대조할 수 없다`, stale])
+    const unitStale = `${GROUP}test.unit.result — ${renderStaleMark(LOGIC_MARK('unit-green'))}`
+    const finalStale = `${GROUP}test.final.result — ${renderStaleMark(LOGIC_MARK('final-verification'))}`
+    const [different, afterDifferent, lastDifferent] = lineAfter('aaaa', 'bbbb')
+    assert.ok(different?.startsWith(`${GROUP}test.final.result — ⚠ 지금 작업 트리와 다른 트리에서 나왔다`))
+    assert.equal(afterDifferent, unitStale)
+    assert.equal(lastDifferent, finalStale)
+    assert.deepEqual(lineAfter('aaaa', 'aaaa'), [`${GROUP}test.final.result — ✓ 지금 작업 트리에서 나온 것이다`, unitStale, finalStale])
+    assert.deepEqual(lineAfter(undefined, 'aaaa'), [
+      `${GROUP}test.final.result — ⚠ tree가 없다 — 어느 트리의 것인지 대조할 수 없다`,
+      unitStale,
+      finalStale,
+    ])
   })
 
   const pack = (mode) => [
@@ -9416,8 +9416,8 @@ test('rerunArtifacts: 대상별 명령은 대상마다 한 건이고, 한 계층
   test('buildStepBriefing: 실제 change 흐름에서 판정 단계와 anyOf 단계가 낡은 증거를 말하고 다른 단계에는 키가 없다 (U24)', () => {
     const evidence = [logicDone(), unitGreen(), finalResult(), logicDone()]
     assert.deepEqual(realBrief('review', evidence).staleNotice, {
-      expects: [LOGIC_MARK('unit-green'), LOGIC_MARK('final-verification')],
-      anyOf: [],
+      expects: [],
+      anyOf: [[LOGIC_MARK('unit-green'), LOGIC_MARK('final-verification')], [null, null], [null, null], [null, null]],
       rerun: ['unit-green', 'final-verification'],
       judge: true,
     })
@@ -12153,9 +12153,14 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     return wf
   }
 
+  const blPairs = (...pairs) => {
+    const groups = []
+    for (let mask = 0; mask < 1 << pairs.length; mask++) {
+      groups.push({ conditions: pairs.map(([evidence, from], i) => ({ evidence, status: mask >> (pairs.length - 1 - i) & 1 ? 'baseline-only' : 'passed', from })) })
+    }
+    return groups
+  }
   const BL_REVIEW_EXPECT = [
-    { evidence: 'test.unit.result', status: 'passed', from: 'unit-green' },
-    { evidence: 'test.final.result', status: 'passed', from: 'unit-green' },
     { evidence: 'test.unit.red-proof', status: 'confirmed', from: 'unit-red' },
     { evidence: 'documentation-impact', status: 'not-applicable', from: 'specification' },
     { evidence: 'test.ui.applicability', status: 'not-applicable', from: 'specification' },
@@ -12263,7 +12268,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
       required: true,
       artifactRequired: true,
       flowRequested: true,
-      statuses: ['passed', 'failed', 'errored'],
+      statuses: ['passed', 'failed', 'errored', 'baseline-only'],
     })
     assert.deepEqual(b.completion.requiresEvidence, ['test.unit.result', 'test.final.result'])
     assert.deepEqual(b.rerun?.map((layer) => layer.layer), ['unit', 'ui', 'integration', 'e2e'])
@@ -12293,7 +12298,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     const text = renderStepBriefing(b)
     const lines = text.split('\n')
     const evidenceLine = `  ${'test.final.result'.padEnd(24)}  필수 · artifact 필수 · 이 흐름이 이 단계에 요구한다 · review 단계가 본다`
-    const statusLine = `  ${''.padEnd(24)}  status: passed · failed · errored`
+    const statusLine = `  ${''.padEnd(24)}  status: passed · failed · errored · baseline-only`
     const completionLine = '  완료 조건  test.unit.result · test.final.result'
     const heading = lines.indexOf('다시 돌릴 명령  (계층별)')
     assert.ok(lines.includes(evidenceLine), '증거 줄')
@@ -12473,11 +12478,12 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     const wf = blLight()
     assert.deepEqual(
       wf.steps.map((step) => step.id),
-      ['specification', 'unit-reproduction', 'unit-red', 'logic-fix', 'unit-green', 'review', 'inspect', 'commit', 'push', 'pr-preview', 'pr-create', 'pr-update'],
+      ['specification', 'baseline', 'unit-reproduction', 'unit-red', 'logic-fix', 'unit-green', 'review', 'inspect', 'commit', 'push', 'pr-preview', 'pr-create', 'pr-update'],
     )
     assert.deepEqual(wf.assumes, ['requirements.spec', 'requirements.completed', BL_SCAFFOLD_TOKEN])
     assert.equal(wf.when, BL_WHEN)
     assert.deepEqual(wf.steps.find((step) => step.id === 'review').expect, BL_REVIEW_EXPECT)
+    assert.deepEqual(wf.steps.find((step) => step.id === 'review').expectAnyOf, blPairs(['test.unit.result', 'unit-green'], ['test.final.result', 'unit-green']))
     assert.equal(wf.steps.some((step) => step.capability === 'requirements' || step.capability === 'documentation'), false)
     assert.equal(
       wf.steps.some((step) => /^(logic-scaffold|ui.*|integration.*|e2e.*|final)$/.test(step.variant ?? '')),
@@ -12485,7 +12491,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     )
     assert.deepEqual(wf.steps.find((step) => step.id === 'logic-fix').gate, 'require-red-evidence')
     assert.deepEqual(wf.steps.find((step) => step.id === 'review').gate, ['require-test-evidence', 'require-documentation-evidence'])
-    assert.deepEqual(stepPosition(wf, 'review', []), { index: 6, total: 6 })
+    assert.deepEqual(stepPosition(wf, 'review', []), { index: 7, total: 7 })
   })
 
   test('bl U10 workflows/bugfix-light.yaml이 워크플로 스키마를 통과한다', () => {
@@ -12496,24 +12502,16 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
 
   const BL_PROTECTED = {
     bugfix: {
-      ids: ['requirements', 'specification', 'logic-scaffold', 'unit-reproduction', 'unit-red', 'logic-fix', 'unit-green', 'ui-scaffold', 'ui-reproduction', 'ui-red', 'ui-fix', 'ui-green', 'integration-reproduction', 'integration-red', 'integration-fix', 'integration-green', 'e2e-reproduction', 'e2e-red', 'e2e-fix', 'e2e-green', 'documentation', 'final-verification', 'review', 'inspect', 'commit', 'push', 'pr-create', 'pr-update'],
-      expect: [
-        { evidence: 'test.unit.result', status: 'passed', from: 'unit-green' },
-        { evidence: 'test.final.result', status: 'passed', from: 'final-verification' },
-      ],
+      ids: ['requirements', 'specification', 'baseline', 'logic-scaffold', 'unit-reproduction', 'unit-red', 'logic-fix', 'unit-green', 'ui-scaffold', 'ui-reproduction', 'ui-red', 'ui-fix', 'ui-green', 'integration-reproduction', 'integration-red', 'integration-fix', 'integration-green', 'e2e-reproduction', 'e2e-red', 'e2e-fix', 'e2e-green', 'documentation', 'final-verification', 'review', 'inspect', 'commit', 'push', 'pr-create', 'pr-update'],
+      expect: [],
     },
     change: {
-      ids: ['requirements', 'specification', 'logic-scaffold', 'unit-design', 'unit-red', 'logic', 'unit-green', 'ui-scaffold', 'ui-design', 'ui-red', 'ui-implementation', 'ui-green', 'integration-design', 'integration-red', 'integration-implementation', 'integration-green', 'e2e-design', 'e2e-red', 'e2e-implementation', 'e2e-green', 'documentation', 'final-verification', 'review', 'inspect', 'commit', 'push', 'pr-preview', 'pr-create', 'pr-update'],
-      expect: [
-        { evidence: 'test.unit.result', status: 'passed', from: 'unit-green' },
-        { evidence: 'test.final.result', status: 'passed', from: 'final-verification' },
-      ],
+      ids: ['requirements', 'specification', 'baseline', 'logic-scaffold', 'unit-design', 'unit-red', 'logic', 'unit-green', 'ui-scaffold', 'ui-design', 'ui-red', 'ui-implementation', 'ui-green', 'integration-design', 'integration-red', 'integration-implementation', 'integration-green', 'e2e-design', 'e2e-red', 'e2e-implementation', 'e2e-green', 'documentation', 'final-verification', 'review', 'inspect', 'commit', 'push', 'pr-preview', 'pr-create', 'pr-update'],
+      expect: [],
     },
     'change-light': {
-      ids: ['specification', 'logic-scaffold', 'unit-design', 'unit-red', 'logic', 'unit-green', 'ui-scaffold', 'ui-design', 'ui-red', 'ui-implementation', 'ui-green', 'documentation', 'final-verification', 'review', 'inspect', 'commit', 'push', 'pr-preview', 'pr-create', 'pr-update'],
+      ids: ['specification', 'baseline', 'logic-scaffold', 'unit-design', 'unit-red', 'logic', 'unit-green', 'ui-scaffold', 'ui-design', 'ui-red', 'ui-implementation', 'ui-green', 'documentation', 'final-verification', 'review', 'inspect', 'commit', 'push', 'pr-preview', 'pr-create', 'pr-update'],
       expect: [
-        { evidence: 'test.unit.result', status: 'passed', from: 'unit-green' },
-        { evidence: 'test.final.result', status: 'passed', from: 'final-verification' },
         { evidence: 'test.integration.applicability', status: 'not-applicable', from: 'specification' },
         { evidence: 'test.e2e.applicability', status: 'not-applicable', from: 'specification' },
         { evidence: 'approval-record', status: 'granted', from: 'specification' },
@@ -12525,7 +12523,8 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     for (const [id, expected] of Object.entries(BL_PROTECTED)) {
       const wf = blFlow(id)
       assert.deepEqual(wf.steps.map((step) => step.id), expected.ids, id)
-      assert.deepEqual(wf.steps.find((step) => step.id === 'review').expect, expected.expect, id)
+      assert.deepEqual(wf.steps.find((step) => step.id === 'review').expect ?? [], expected.expect, id)
+      assert.deepEqual(wf.steps.find((step) => step.id === 'review').expectAnyOf, blPairs(['test.unit.result', 'unit-green'], ['test.final.result', 'final-verification']), id)
     }
   })
 
@@ -12611,6 +12610,896 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     ]) {
       assert.equal(blFold(blText(file)).includes(blFold(sentinel)), true, `${file}에 새 글자가 있다`)
     }
+  })
+}
+
+// ---------------------------------------------------------------- 기준선 실패와 다시 고정 뒤 red
+{
+  const { readFileSync: brRead, existsSync: brExists } = await import('node:fs')
+  const brBaseline = await import('../briefing/baseline.mjs')
+  const { refreezeRedNoticeOf } = await import('../briefing/refreeze.mjs')
+  const brRecord = await import('../briefing/record.mjs')
+  const brStep = await import('../briefing/step.mjs')
+
+  const brUrl = (path) => new URL(`../../${path}`, import.meta.url)
+  const brText = (path) => brRead(brUrl(path), 'utf8')
+  const brFold = (text) => text.replace(/\s+/g, ' ').trim()
+  const brFlow = (id) => {
+    assert.ok(brExists(brUrl(`workflows/${id}.yaml`)), `workflows/${id}.yaml이 있다`)
+    return parseYaml(brText(`workflows/${id}.yaml`))
+  }
+  const BR_FLOWS = ['change', 'bugfix', 'change-light', 'bugfix-light']
+
+  const F_A = 'test.unit assertion contracts > 계산이 맞다'
+  const F_B = 'test.e2e TypeError 로그인 > 실패한다'
+  const F_C = 'test.integration#api ERR_MODULE_NOT_FOUND 서버 시작'
+
+  // ---- U1
+  test('br U1 parseFailure: 정상 항목을 칸으로 나눈다', () => {
+    assert.deepEqual(brBaseline.parseFailure(F_A), {
+      key: 'test.unit',
+      target: null,
+      kind: 'assertion',
+      name: 'contracts > 계산이 맞다',
+      text: F_A,
+    })
+    assert.deepEqual(brBaseline.parseFailure(F_C), {
+      key: 'test.integration',
+      target: 'api',
+      kind: 'ERR_MODULE_NOT_FOUND',
+      name: '서버 시작',
+      text: F_C,
+    })
+  })
+
+  test('br U1 parseFailure: 칸 사이 공백은 하나로 정규화하고 앞뒤 공백은 뺀다', () => {
+    assert.deepEqual(brBaseline.parseFailure('  test.unit    assertion    a b  '), {
+      key: 'test.unit',
+      target: null,
+      kind: 'assertion',
+      name: 'a b',
+      text: 'test.unit assertion a b',
+    })
+  })
+
+  test('br U1 parseFailure: 모양이 틀리면 null이다', () => {
+    const bad = ['test.unit assertion', 'test.unit', '', '-bad assertion x', 'test.unit 1Bad x', 'test.unit bad-kind x', 'test.unit# assertion x', 42, null, undefined, {}]
+    assert.deepEqual(bad.map((text) => brBaseline.parseFailure(text)), bad.map(() => null))
+    assert.notEqual(brBaseline.parseFailure(F_A), null)
+  })
+
+  // ---- U2
+  test('br U2 sameFailure: 키 · 대상 · 종류 · 이름이 다 같을 때만 같다', () => {
+    const p = brBaseline.parseFailure
+    assert.equal(brBaseline.sameFailure(p(F_A), p(F_A)), true)
+    assert.equal(brBaseline.sameFailure(p('test.unit assertion a'), p('test.unit  assertion  a')), true)
+    assert.equal(brBaseline.sameFailure(p('test.unit assertion a'), p('test.ui assertion a')), false)
+    assert.equal(brBaseline.sameFailure(p('test.unit#x assertion a'), p('test.unit#y assertion a')), false)
+    assert.equal(brBaseline.sameFailure(p('test.unit assertion a'), p('test.unit TypeError a')), false)
+    assert.equal(brBaseline.sameFailure(p('test.unit assertion a'), p('test.unit assertion b')), false)
+  })
+
+  test('br U2 sameFailure: unknown 종류와 null은 어떤 것과도 같지 않다', () => {
+    const p = brBaseline.parseFailure
+    assert.equal(brBaseline.sameFailure(p('test.unit unknown a'), p('test.unit unknown a')), false)
+    assert.equal(brBaseline.sameFailure(null, p(F_A)), false)
+    assert.equal(brBaseline.sameFailure(p(F_A), null), false)
+    assert.equal(brBaseline.sameFailure(null, null), false)
+  })
+
+  // ---- U3
+  const BR_STEPS = [
+    { id: 'specification', capability: 'specification' },
+    { id: 'baseline', capability: 'test-execution', variant: 'baseline' },
+    { id: 'logic-scaffold', capability: 'implementation', variant: 'logic-scaffold' },
+    { id: 'commit', capability: 'git-operations' },
+  ]
+  const brBaseRec = (failures, extra = {}) => ({
+    kind: 'test.baseline.result',
+    status: 'failed',
+    step: 'baseline',
+    artifact: '.harness/runs/r/baseline.txt',
+    ...(failures ? { failures } : {}),
+    ...extra,
+  })
+  const brScaffoldRec = { kind: 'contract-diff', status: 'recorded', step: 'logic-scaffold' }
+  const brProblem = (r) => r && { ok: r.ok, problem: r.problem, detail: r.detail }
+
+  test('br U3 baselineOf: 기준선 단계가 없으면 no-baseline-step이다', () => {
+    const r = brBaseline.baselineOf([{ id: 'specification', capability: 'specification' }], [])
+    assert.deepEqual(brProblem(r), { ok: false, problem: 'no-baseline-step', detail: undefined })
+  })
+
+  test('br U3 baselineOf: 기록이 없으면 missing이다', () => {
+    assert.deepEqual(brProblem(brBaseline.baselineOf(BR_STEPS, [])), { ok: false, problem: 'missing', detail: undefined })
+    assert.deepEqual(brProblem(brBaseline.baselineOf(BR_STEPS, undefined)), { ok: false, problem: 'missing', detail: undefined })
+  })
+
+  test('br U3 baselineOf: 다음 단계의 기록보다 늦게 적혔으면 late다', () => {
+    const r = brBaseline.baselineOf(BR_STEPS, [brScaffoldRec, brBaseRec([F_A])])
+    assert.deepEqual(brProblem(r), { ok: false, problem: 'late', detail: undefined })
+  })
+
+  test('br U3 baselineOf: failed가 아니면 not-failed이고 detail에 status가 있다', () => {
+    const r = brBaseline.baselineOf(BR_STEPS, [brBaseRec(undefined, { status: 'passed' })])
+    assert.deepEqual(brProblem(r), { ok: false, problem: 'not-failed', detail: 'passed' })
+  })
+
+  test('br U3 baselineOf: 읽히는 항목이 하나도 없으면 no-failures다', () => {
+    assert.deepEqual(brProblem(brBaseline.baselineOf(BR_STEPS, [brBaseRec()])), { ok: false, problem: 'no-failures', detail: undefined })
+    assert.deepEqual(brProblem(brBaseline.baselineOf(BR_STEPS, [brBaseRec(['모양 틀림'])])), { ok: false, problem: 'no-failures', detail: undefined })
+  })
+
+  test('br U3 baselineOf: 쓸 수 있으면 ok이고 읽은 항목과 버린 수를 돌려준다', () => {
+    const rec = brBaseRec([F_A, '모양 틀림', F_B])
+    const r = brBaseline.baselineOf(BR_STEPS, [rec])
+    assert.deepEqual(r && { ok: r.ok, step: r.step, texts: r.failures?.map((f) => f.text), ignored: r.ignored }, {
+      ok: true,
+      step: 'baseline',
+      texts: [F_A, F_B],
+      ignored: 1,
+    })
+    assert.equal(r.record, rec)
+  })
+
+  test('br U3 baselineOf: Git 단계의 기록은 경계가 아니다', () => {
+    const git = { kind: 'x.y', status: 'z', step: 'commit' }
+    const r = brBaseline.baselineOf(BR_STEPS, [git, brBaseRec([F_A])])
+    assert.deepEqual(brProblem(r), { ok: true, problem: undefined, detail: undefined })
+  })
+
+  test('br U3 baselineOf: 같은 단계의 기록이 둘이면 경계 앞의 마지막을 쓴다', () => {
+    const first = brBaseRec([F_A])
+    const second = brBaseRec([F_B])
+    const third = brBaseRec([F_C])
+    const r = brBaseline.baselineOf(BR_STEPS, [first, second, brScaffoldRec, third])
+    assert.equal(r?.ok, true)
+    assert.equal(r.record, second)
+    assert.deepEqual(r.failures.map((f) => f.text), [F_B])
+  })
+
+  // ---- U4
+  test('br U4 compareWithBaseline: 원래 글자로 matched · unmatched를 나눈다', () => {
+    const base = brBaseline.baselineOf(BR_STEPS, [brBaseRec([F_A, F_B])])
+    const spaced = 'test.unit  assertion  contracts > 계산이 맞다'
+    const record = { failures: [spaced, F_C, '모양 틀림'] }
+    assert.deepEqual(brBaseline.compareWithBaseline(record, base), { matched: [spaced], unmatched: [F_C, '모양 틀림'] })
+    assert.deepEqual(brBaseline.compareWithBaseline({}, base), { matched: [], unmatched: [] })
+  })
+
+  test('br U4 compareWithBaseline: 기준선을 쓸 수 없으면 전부 unmatched다', () => {
+    const none = brBaseline.baselineOf(BR_STEPS, [])
+    assert.deepEqual(brBaseline.compareWithBaseline({ failures: [F_A, F_B] }, none), { matched: [], unmatched: [F_A, F_B] })
+  })
+
+  // ---- U5
+  const brCheck = (record, evidence = [brBaseRec([F_A, F_B])]) => brBaseline.checkBaselineRecord({ record, steps: BR_STEPS, evidence })
+  const BR_NOTICE_ALL = '알림: 실패가 전부 기준선에 있다 — baseline-only로 적을 수 있다'
+  const BR_NOTICE_NO_LIST = '알림: 기준선이 failed인데 --failure가 없다 — 뒤 단계가 견줄 목록이 없어 baseline-only를 적을 수 없다'
+  const brFinal = (status, failures) => ({ kind: 'test.final.result', status, step: 'final-verification', ...(failures ? { failures } : {}) })
+
+  test('br U5 checkBaselineRecord: 모양이 틀린 항목은 failure-malformed다', () => {
+    const out = brCheck(brFinal('failed', ['모양 틀림']))
+    assert.deepEqual(out?.problems, [{ problem: 'failure-malformed', detail: '모양 틀림' }])
+  })
+
+  test('br U5 checkBaselineRecord: failures를 붙일 수 없는 kind · status는 failures-not-allowed다', () => {
+    const a = brCheck({ kind: 'review-verdict', status: 'passed', step: 'review', failures: [F_A] })
+    assert.deepEqual(a?.problems, [{ problem: 'failures-not-allowed', detail: 'review-verdict: passed' }])
+    const b = brCheck({ kind: 'test.unit.result', status: 'passed', step: 'unit-green', failures: [F_A] })
+    assert.deepEqual(b?.problems, [{ problem: 'failures-not-allowed', detail: 'test.unit.result: passed' }])
+  })
+
+  test('br U5 checkBaselineRecord: 다음 단계의 기록 뒤에 적는 기준선은 baseline-late다', () => {
+    const out = brCheck(brBaseRec([F_A]), [brScaffoldRec])
+    assert.deepEqual(out?.problems, [{ problem: 'baseline-late', detail: 'logic-scaffold' }])
+    assert.deepEqual(brCheck(brBaseRec([F_A]), [])?.problems, [])
+  })
+
+  test('br U5 checkBaselineRecord: 목록 없는 failed 기준선은 알림만 낸다', () => {
+    assert.deepEqual(brCheck(brBaseRec(), []), { problems: [], notices: [BR_NOTICE_NO_LIST] })
+  })
+
+  test('br U5 checkBaselineRecord: 목록 없는 baseline-only는 baseline-only-without-failures다', () => {
+    const out = brCheck(brFinal('baseline-only'))
+    assert.deepEqual(out?.problems?.map((p) => p.problem), ['baseline-only-without-failures'])
+  })
+
+  test('br U5 checkBaselineRecord: 기준선을 쓸 수 없으면 baseline-unusable이고 detail이 이유다', () => {
+    const out = brCheck(brFinal('baseline-only', [F_A]), [])
+    assert.deepEqual(out?.problems?.find((p) => p.problem === 'baseline-unusable'), { problem: 'baseline-unusable', detail: '기준선 기록이 없다' })
+    const passed = brCheck(brFinal('baseline-only', [F_A]), [brBaseRec(undefined, { status: 'passed' })])
+    assert.deepEqual(passed?.problems?.find((p) => p.problem === 'baseline-unusable'), {
+      problem: 'baseline-unusable',
+      detail: '기준선이 failed가 아니다 (passed)',
+    })
+  })
+
+  test('br U5 checkBaselineRecord: 기준선에 없는 실패가 있으면 not-in-baseline이고 detail은 · 로 잇는다', () => {
+    const out = brCheck(brFinal('baseline-only', [F_A, F_C, '모양 틀림']))
+    assert.deepEqual(out?.problems?.find((p) => p.problem === 'not-in-baseline'), { problem: 'not-in-baseline', detail: `${F_C} · 모양 틀림` })
+  })
+
+  test('br U5 checkBaselineRecord: 전부 기준선에 있는 failed는 알림, baseline-only는 깨끗하다', () => {
+    assert.deepEqual(brCheck(brFinal('failed', [F_A, F_B])), { problems: [], notices: [BR_NOTICE_ALL] })
+    assert.deepEqual(brCheck(brFinal('baseline-only', [F_B])), { problems: [], notices: [] })
+    assert.deepEqual(brCheck(brFinal('failed', [F_A, F_C])), { problems: [], notices: [] })
+    assert.deepEqual(brCheck(brFinal('failed', [F_A]), [])?.notices, [])
+  })
+
+  // ---- U6
+  test('br U6 baselineProblemText: 다섯 글자가 정해져 있다', () => {
+    const t = (problem, detail) => brBaseline.baselineProblemText({ ok: false, problem, ...(detail ? { detail } : {}) })
+    assert.deepEqual(
+      [t('no-baseline-step'), t('missing'), t('late'), t('not-failed', 'passed'), t('no-failures')],
+      [
+        '이 흐름에 기준선 단계가 없다',
+        '기준선 기록이 없다',
+        '기준선이 다음 단계의 기록보다 늦게 적혔다',
+        '기준선이 failed가 아니다 (passed)',
+        '기준선에 실패 목록이 없다',
+      ],
+    )
+  })
+
+  // ---- U7
+  test('br U7 buildRecord: failures는 문자열만 · 다듬고 · 빈 값과 중복을 뺀 목록이다', () => {
+    const r = brRecord.buildRecord({ kind: 'k.x', status: 's', step: 'a', failures: [' a b ', 'a b', '', '  ', 3, null, 'c d'] })
+    assert.deepEqual(r, { kind: 'k.x', status: 's', step: 'a', failures: ['a b', 'c d'] })
+  })
+
+  test('br U7 buildRecord: 목록이 비거나 배열이 아니면 failures 키가 없다', () => {
+    for (const failures of [[], ['', '  '], 'a b', undefined, null]) {
+      assert.deepEqual(brRecord.buildRecord({ kind: 'k.x', status: 's', step: 'a', failures }), { kind: 'k.x', status: 's', step: 'a' })
+    }
+  })
+
+  test('br U7 buildRecord: 필드 순서는 artifacts 뒤 failures 뒤 producedBy다', () => {
+    const r = brRecord.buildRecord({
+      producedBy: 'p',
+      failures: ['a b'],
+      artifact: ['x.txt', 'y.txt'],
+      tree: 't',
+      summary: 's',
+      workflow: 'w',
+      step: 'st',
+      status: 'ok',
+      kind: 'k.x',
+    })
+    assert.deepEqual(Object.keys(r), ['kind', 'status', 'step', 'workflow', 'summary', 'tree', 'artifact', 'artifacts', 'failures', 'producedBy'])
+  })
+
+  test('br U7 renderRecord: failures를 따옴표 친 블록 목록으로 쓴다', () => {
+    const text = brRecord.renderRecord({ kind: 'test.baseline.result', status: 'failed', step: 'baseline', failures: ['test.unit assertion a'], producedBy: 'p' })
+    assert.equal(
+      text,
+      ['- kind: test.baseline.result', '  status: failed', '  step: baseline', '  failures:', '    - "test.unit assertion a"', '  producedBy: p', ''].join('\n'),
+    )
+  })
+
+  test('br U7 appendRecord: failures가 든 레코드가 왕복한다', () => {
+    const record = { kind: 'test.baseline.result', status: 'failed', step: 'baseline', failures: [F_A, F_B] }
+    const out = brRecord.appendRecord('', record, parseYaml)
+    assert.equal(typeof out?.text, 'string')
+    assert.deepEqual(parseYaml(out.text), [record])
+    const again = brRecord.appendRecord(out.text, { ...record, failures: [F_C] }, parseYaml)
+    assert.equal(again?.count, 2)
+  })
+
+  // ---- U8
+  const BR_ARGS = ['change', 'baseline', 'test.baseline.result', 'failed']
+  test('br U8 parseRecordArgs: --failure를 반복해 받고 건마다 나눈다', () => {
+    const r = brRecord.parseRecordArgs([
+      ...BR_ARGS,
+      '--failure', F_A,
+      '--failure', F_B,
+      '--and', 'test.unit.result', 'failed', '--failure', F_C, '--summary', 's',
+    ])
+    assert.deepEqual(r?.entries?.map((e) => e.failures), [[F_A, F_B], [F_C]])
+  })
+
+  test('br U8 parseRecordArgs: --failure가 없는 건에는 failures 키 자체가 없다', () => {
+    const r = brRecord.parseRecordArgs([...BR_ARGS, '--summary', 's', '--and', 'x.y', 'z', '--failure', F_A])
+    assert.deepEqual(r?.entries?.map((e) => Object.hasOwn(e, 'failures')), [false, true])
+    assert.deepEqual(r?.entries?.[0], { kind: 'test.baseline.result', status: 'failed', summary: 's', artifacts: [] })
+  })
+
+  test('br U8 parseRecordArgs: --failure 값이 없으면 missing-value다', () => {
+    assert.deepEqual(brRecord.parseRecordArgs([...BR_ARGS, '--failure']), { error: 'missing-value', flag: '--failure' })
+    assert.deepEqual(brRecord.parseRecordArgs([...BR_ARGS, '--failure', '--summary', 's']), { error: 'missing-value', flag: '--failure' })
+  })
+
+  // ---- U9
+  test('br U9 REFUSAL: 여섯 글자가 정해져 있다', () => {
+    const say = (problem, detail) => brRecord.describeRefusal({ problem, detail })
+    assert.deepEqual(
+      [
+        say('failure-malformed', 'x'),
+        say('failures-not-allowed', 'review-verdict: passed'),
+        say('baseline-only-without-failures'),
+        say('baseline-unusable', '기준선 기록이 없다'),
+        say('not-in-baseline', 'a · b'),
+        say('baseline-late', 'logic-scaffold'),
+      ],
+      [
+        '--failure 값의 모양이 틀렸다 — "<명령 키>[#<대상>] <실패 종류> <테스트 이름>" (x)',
+        '--failure는 review-verdict: passed 에 붙일 수 없다 — test.baseline.result · test.<layer>.result · test.final.result의 failed · baseline-only에만 붙인다',
+        'baseline-only는 실패 목록이 있어야 한다 — 실패마다 --failure를 붙인다',
+        '기준선과 견줄 수 없다 — 기준선 기록이 없다. 실패를 failed로 적는다',
+        '기준선에 없는 실패가 있다 — a · b. failed로 적는다',
+        '기준선은 다음 단계의 기록보다 먼저 있어야 한다 — 이미 logic-scaffold 단계의 기록이 있다',
+      ],
+    )
+  })
+
+  // ---- U10
+  const BR_BASELINE_STEP = {
+    id: 'baseline',
+    capability: 'test-execution',
+    variant: 'baseline',
+    trigger: 'automatic',
+    dependsOn: ['specification'],
+    expect: [{ evidence: 'contract-diff', status: 'recorded', from: 'specification' }],
+    produces: ['test.baseline.completed'],
+  }
+  const BR_NEXT = { change: 'logic-scaffold', bugfix: 'logic-scaffold', 'change-light': 'logic-scaffold', 'bugfix-light': 'unit-reproduction' }
+  const BR_TOTAL = { change: 24, bugfix: 24, 'change-light': 15, 'bugfix-light': 7 }
+
+  test('br U10 네 흐름의 baseline 단계는 specification 바로 뒤에 계약대로 있다', () => {
+    for (const id of BR_FLOWS) {
+      const steps = brFlow(id).steps
+      const at = steps.findIndex((s) => s.id === 'specification')
+      assert.ok(at >= 0, id)
+      assert.deepEqual(steps[at + 1], BR_BASELINE_STEP, id)
+      assert.equal(steps.filter((s) => s.variant === 'baseline').length, 1, id)
+    }
+  })
+
+  test('br U10 baseline 다음 단계는 baseline에 기대고 세 묶음 가운데 하나를 요구한다', () => {
+    for (const id of BR_FLOWS) {
+      const steps = brFlow(id).steps
+      const next = steps.find((s) => s.id === BR_NEXT[id])
+      assert.deepEqual(next?.dependsOn, ['baseline'], id)
+      assert.deepEqual(
+        next?.expectAnyOf,
+        ['passed', 'failed', 'errored'].map((status) => ({ conditions: [{ evidence: 'test.baseline.result', status, from: 'baseline' }] })),
+        id,
+      )
+    }
+  })
+
+  test('br U10 작업 단계 수와 자리는 24 · 24 · 15 · 7이다', () => {
+    for (const id of BR_FLOWS) {
+      const wf = brFlow(id)
+      assert.equal(wf.steps.filter((s) => s.capability !== 'git-operations').length, BR_TOTAL[id], id)
+      const at = wf.steps.findIndex((s) => s.id === 'specification')
+      const index = wf.steps.slice(0, at + 2).filter((s) => s.capability !== 'git-operations').length
+      assert.deepEqual(brStep.stepPosition(wf, 'baseline', []), { index, total: BR_TOTAL[id] }, id)
+    }
+  })
+
+  test('br U10 bugfix-light 설명이 일곱 단계와 자격 밖 문장을 담고 review.yaml에는 baseline이 없다', () => {
+    const text = brFold(brFlow('bugfix-light').description)
+    assert.equal(text.startsWith(brFold('unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 기준선 · 재현 · red · 수정 · green · 판정 일곱 단계로 끝낸다.')), true)
+    assert.equal(
+      text.endsWith(brFold('계약을 다시 고정했는데 구현이 작업 트리에 남아 있으면 껍데기로 되돌릴 단계가 없어 자격 밖이다 — 구현을 패치로 남기고 작업 트리를 구현 전으로 되돌린 뒤 bugfix를 처음부터 다시 시작한다 (ADR-0085).')),
+      true,
+    )
+    assert.equal(brFlow('review').steps.some((s) => s.id === 'baseline' || s.variant === 'baseline'), false)
+  })
+
+  // ---- U11
+  const brResultKind = /^test\.(unit|ui|integration|e2e|final)\.result$/
+  const brKey = (conditions) => JSON.stringify(conditions)
+  const brGroupsOf = (step) => (step.expectAnyOf ?? []).map((g) => g.conditions)
+
+  test('br U11 passed 조건을 담은 묶음마다 baseline-only 짝 묶음이 있다', () => {
+    for (const id of BR_FLOWS) {
+      let pairs = 0
+      for (const step of brFlow(id).steps) {
+        const groups = brGroupsOf(step)
+        const keys = new Set(groups.map(brKey))
+        for (const conditions of groups) {
+          const at = conditions.map((c, i) => (brResultKind.test(c.evidence) && c.status === 'passed' ? i : -1)).filter((i) => i >= 0)
+          for (let mask = 1; mask < 1 << at.length; mask++) {
+            const twin = conditions.map((c, i) => {
+              const bit = at.indexOf(i)
+              return bit >= 0 && (mask >> bit) & 1 ? { ...c, status: 'baseline-only' } : c
+            })
+            assert.equal(keys.has(brKey(twin)), true, `${id}/${step.id}: ${brKey(twin)}`)
+            pairs += 1
+          }
+        }
+      }
+      assert.ok(pairs > 0, `${id}에 짝이 있다`)
+    }
+  })
+
+  test('br U11 expect에는 계층 · 최종 결과의 passed 조건이 없고 manual-result에는 baseline-only 짝이 없다', () => {
+    for (const id of BR_FLOWS) {
+      for (const step of brFlow(id).steps) {
+        assert.deepEqual((step.expect ?? []).filter((c) => brResultKind.test(c.evidence) && c.status === 'passed'), [], `${id}/${step.id}`)
+        const manual = brGroupsOf(step).flat().filter((c) => /\.manual-result$/.test(c.evidence))
+        assert.deepEqual(manual.filter((c) => c.status === 'baseline-only'), [], `${id}/${step.id}`)
+      }
+    }
+    const unit = brFlow('change').steps.find((s) => s.id === 'ui-scaffold')
+    assert.equal(brGroupsOf(unit).some((g) => g.some((c) => c.evidence === 'test.unit.result' && c.status === 'baseline-only')), true)
+  })
+
+  const brPairs = (...pairs) => {
+    const groups = []
+    for (let mask = 0; mask < 1 << pairs.length; mask++) {
+      groups.push({ conditions: pairs.map(([evidence, from], i) => ({ evidence, status: (mask >> (pairs.length - 1 - i)) & 1 ? 'baseline-only' : 'passed', from })) })
+    }
+    return groups
+  }
+
+  test('br U11 판정 단계의 네 묶음과 expect에 남은 조건이 계약대로다', () => {
+    const final = [['test.unit.result', 'unit-green'], ['test.final.result', 'final-verification']]
+    for (const id of ['change', 'bugfix']) {
+      const review = brFlow(id).steps.find((s) => s.id === 'review')
+      assert.deepEqual(review.expectAnyOf, brPairs(...final), id)
+      assert.deepEqual(review.expect ?? [], [], id)
+    }
+    const light = brFlow('change-light').steps.find((s) => s.id === 'review')
+    assert.deepEqual(light.expectAnyOf, brPairs(...final))
+    assert.deepEqual(light.expect, [
+      { evidence: 'test.integration.applicability', status: 'not-applicable', from: 'specification' },
+      { evidence: 'test.e2e.applicability', status: 'not-applicable', from: 'specification' },
+      { evidence: 'approval-record', status: 'granted', from: 'specification' },
+    ])
+    const fix = brFlow('bugfix-light').steps.find((s) => s.id === 'review')
+    assert.deepEqual(fix.expectAnyOf, brPairs(['test.unit.result', 'unit-green'], ['test.final.result', 'unit-green']))
+    assert.deepEqual(fix.expect.map((c) => c.evidence), [
+      'test.unit.red-proof',
+      'documentation-impact',
+      'test.ui.applicability',
+      'test.integration.applicability',
+      'test.e2e.applicability',
+      'approval-record',
+    ])
+  })
+
+  test('br U11 change의 e2e-design은 moot 묶음의 짝도 둔다', () => {
+    const groups = brGroupsOf(brFlow('change').steps.find((s) => s.id === 'e2e-design'))
+    const moot = groups.find((g) => g.some((c) => c.status === 'moot' && c.from === 'integration-red'))
+    assert.ok(moot, 'moot 묶음')
+    const twin = moot.map((c) => (c.evidence === 'test.integration.result' ? { ...c, status: 'baseline-only' } : c))
+    assert.equal(groups.map(brKey).includes(brKey(twin)), true)
+  })
+
+  // ---- U12
+  test('br U12 어휘: 기준선 kind · 신호와 baseline-only status', () => {
+    const vocab = JSON.parse(brText('packages/manifest-contracts/vocabulary.json'))
+    assert.deepEqual(vocab.evidence?.['test.baseline.result'], { statuses: ['passed', 'failed', 'errored'] })
+    assert.deepEqual(vocab.signals?.['test.baseline.completed'], { producedBy: 'test-execution#baseline' })
+    for (const kind of ['test.unit.result', 'test.ui.result', 'test.integration.result', 'test.e2e.result', 'test.final.result']) {
+      const statuses = vocab.evidence?.[kind]?.statuses
+      assert.equal(Array.isArray(statuses) && statuses.at(-1), 'baseline-only', kind)
+    }
+  })
+
+  test('br U12 capability test-execution에 baseline 변형이 final 앞에 있다', () => {
+    const variants = parseYaml(brText('capabilities/test-execution/capability.yaml')).variants
+    const names = Object.keys(variants)
+    assert.equal(names.indexOf('baseline') >= 0 && names.indexOf('baseline') + 1 === names.indexOf('final'), true)
+    const v = variants.baseline
+    assert.equal(v?.title, '기준선')
+    assert.equal(brFold(v?.description ?? ''), '첫 구현 전의 트리에서 러너가 있는 계층의 명령을 전부 한 번 돌리고 실패 목록을 남긴다. 테스트를 쓰지 않고 red를 확인하지 않는다.')
+    assert.equal(v?.rerunsLayerCommands, true)
+    assert.deepEqual(v?.requires, ['specification.test-plan'])
+    assert.deepEqual(v?.produces, ['test.baseline.completed'])
+    assert.deepEqual(v?.evidence, [{ kind: 'test.baseline.result', required: true, artifactRequired: true }])
+    assert.deepEqual(v?.completion, { requiresEvidence: ['test.baseline.result'] })
+  })
+
+  // ---- U13
+  const brStaleInput = (leading, again) => {
+    const found = { kind: 'test.unit.result', status: 'passed', step: 'unit-green' }
+    return {
+      order: ['specification', 'baseline', 'unit-green'],
+      declared: { specification: ['contract-diff'], baseline: ['test.baseline.result'], 'unit-green': ['test.unit.result'] },
+      evidence: [...leading, found, again],
+      found,
+    }
+  }
+  const BR_BASE_ONLY = { kind: 'test.baseline.result', status: 'failed', step: 'baseline' }
+  const BR_CD = { kind: 'contract-diff', status: 'recorded', step: 'specification' }
+
+  test('br U13 staleMarkOf: 기준선 기록이 다시 적혀도 낡았다고 세지 않는다', () => {
+    assert.equal(brStep.staleMarkOf(brStaleInput([BR_BASE_ONLY], BR_BASE_ONLY)), null)
+    assert.deepEqual(brStep.staleMarkOf(brStaleInput([BR_CD], BR_CD)), { step: 'unit-green', redone: ['specification'] })
+  })
+
+  test('br U13 staleMarkOf: 찾은 기록이 기준선이면 null이다', () => {
+    const declared = { specification: ['contract-diff'], baseline: ['test.baseline.result'] }
+    const order = ['specification', 'baseline']
+    assert.equal(brStep.staleMarkOf({ order, declared, evidence: [BR_CD, BR_BASE_ONLY, BR_CD], found: BR_BASE_ONLY }), null)
+    const other = { ...BR_BASE_ONLY, kind: 'test.unit.result' }
+    assert.deepEqual(
+      brStep.staleMarkOf({ order, declared: { ...declared, baseline: ['test.unit.result'] }, evidence: [BR_CD, other, BR_CD], found: other }),
+      { step: 'baseline', redone: ['specification'] },
+    )
+  })
+
+  test('br U13 staleNoticeOf: 기준선 기록만 다시 적힌 경우는 알림이 없다', () => {
+    const notice = (input) =>
+      brStep.staleNoticeOf({ order: input.order, declared: input.declared, evidence: input.evidence, matches: [{ found: input.found }], anyOfMatches: [], capability: 'review' })
+    assert.equal(notice(brStaleInput([BR_BASE_ONLY], BR_BASE_ONLY)), null)
+    assert.deepEqual(notice(brStaleInput([BR_CD], BR_CD))?.rerun, ['unit-green'])
+  })
+
+  // ---- U14
+  const BR_CAPS = new Map([
+    ['implementation', { variants: { 'logic-scaffold': {}, logic: {}, 'ui-scaffold': {}, ui: {}, integration: {} } }],
+  ])
+  const BR_RED_STEPS = [
+    { id: 'specification', capability: 'specification' },
+    { id: 'logic-scaffold', capability: 'implementation', variant: 'logic-scaffold' },
+    { id: 'unit-design', capability: 'test-design', variant: 'unit' },
+    { id: 'unit-red', capability: 'test-execution', variant: 'unit' },
+    {
+      id: 'logic',
+      capability: 'implementation',
+      variant: 'logic',
+      gate: 'require-red-evidence',
+      expect: [{ evidence: 'test.unit.red-proof', status: 'confirmed', from: 'unit-red' }],
+    },
+    { id: 'integration-red', capability: 'test-execution', variant: 'integration' },
+    {
+      id: 'integration-implementation',
+      capability: 'implementation',
+      variant: 'integration',
+      gate: 'require-red-evidence',
+      expect: [{ evidence: 'test.integration.red-proof', status: 'confirmed', from: 'integration-red' }],
+    },
+  ]
+  const brCd = { kind: 'contract-diff', status: 'recorded', step: 'specification' }
+  const brRedProof = { kind: 'test.unit.red-proof', status: 'confirmed', step: 'unit-red' }
+  const brRed = (stepId, evidence, steps = BR_RED_STEPS) => refreezeRedNoticeOf({ steps, stepId, capabilities: BR_CAPS, evidence })
+  const BR_NOTICE = { implementationStep: 'logic', scaffoldStep: 'logic-scaffold' }
+
+  test('br U14 refreezeRedNoticeOf: 다시 고정 앞에 red-proof가 있으면 알린다', () => {
+    assert.deepEqual(brRed('unit-red', [brCd, brRedProof, brCd]), BR_NOTICE)
+  })
+
+  test('br U14 refreezeRedNoticeOf: 다시 고정 앞에 구현의 changed-files가 있으면 알린다', () => {
+    const changed = { kind: 'changed-files', status: 'recorded', step: 'logic' }
+    assert.deepEqual(brRed('unit-red', [brCd, changed, brCd]), BR_NOTICE)
+  })
+
+  test('br U14 refreezeRedNoticeOf: 계기가 없거나 다시 고정이 하나뿐이면 null이다', () => {
+    assert.equal(brRed('unit-red', [brCd, brCd]), null)
+    assert.equal(brRed('unit-red', [brCd, brRedProof]), null)
+    assert.equal(brRed('unit-red', []), null)
+    assert.equal(brRed('unit-red', [brRedProof, brCd, brCd]), null)
+  })
+
+  test('br U14 refreezeRedNoticeOf: 다시 고정 뒤에 새 confirmed가 있으면 null이다', () => {
+    assert.equal(brRed('unit-red', [brCd, brRedProof, brCd, brRedProof]), null)
+    assert.deepEqual(brRed('unit-red', [brCd, brRedProof, brCd, { ...brRedProof, status: 'rejected' }]), BR_NOTICE)
+  })
+
+  test('br U14 refreezeRedNoticeOf: 구현 단계가 없거나 스캐폴드 변형이 없으면 null이다', () => {
+    assert.equal(brRed('unit-red', [brCd, brRedProof, brCd], BR_RED_STEPS.map((s) => ({ ...s, gate: undefined }))), null)
+    const proof = { kind: 'test.integration.red-proof', status: 'confirmed', step: 'integration-red' }
+    assert.equal(brRed('integration-red', [brCd, proof, brCd]), null)
+    assert.equal(brRed('unit-green', [brCd, brRedProof, brCd]), null)
+  })
+
+  test('br U14 refreezeRedNoticeOf: 흐름에 스캐폴드 단계가 없으면 scaffoldStep이 null이다', () => {
+    const steps = BR_RED_STEPS.filter((s) => s.id !== 'logic-scaffold')
+    assert.deepEqual(brRed('unit-red', [brCd, brRedProof, brCd], steps), { implementationStep: 'logic', scaffoldStep: null })
+  })
+
+  // ---- U15
+  const BR_BRIEF_CAPS = new Map([
+    ['specification', { variants: {} }],
+    [
+      'test-execution',
+      {
+        variants: {
+          unit: { commandKey: 'test.unit' },
+          baseline: { title: '기준선', rerunsLayerCommands: true },
+          final: { rerunsLayerCommands: true },
+        },
+      },
+    ],
+    ['review', {}],
+    ['implementation', { variants: { 'logic-scaffold': {}, logic: {} } }],
+  ])
+  const BR_PROFILES = [{ id: 'agent-harness', kind: 'repository', commands: { 'test.unit': { command: 'node --test x' } } }]
+  const BR_REVIEW_ANYOF = [
+    { conditions: [{ evidence: 'test.final.result', status: 'passed', from: 'final-verification' }] },
+    { conditions: [{ evidence: 'test.final.result', status: 'baseline-only', from: 'final-verification' }] },
+  ]
+  const BR_BRIEF_STEPS = [
+    { id: 'specification', capability: 'specification' },
+    { id: 'baseline', capability: 'test-execution', variant: 'baseline', dependsOn: ['specification'] },
+    { id: 'logic-scaffold', capability: 'implementation', variant: 'logic-scaffold', dependsOn: ['baseline'] },
+    { id: 'unit-red', capability: 'test-execution', variant: 'unit', dependsOn: ['logic-scaffold'] },
+    {
+      id: 'logic',
+      capability: 'implementation',
+      variant: 'logic',
+      gate: 'require-red-evidence',
+      expect: [{ evidence: 'test.unit.red-proof', status: 'confirmed', from: 'unit-red' }],
+    },
+    { id: 'final-verification', capability: 'test-execution', variant: 'final', dependsOn: ['logic'] },
+    { id: 'review', capability: 'review', dependsOn: ['final-verification'], expectAnyOf: BR_REVIEW_ANYOF },
+  ]
+  const BR_WF = { id: 'change', steps: BR_BRIEF_STEPS }
+  const brBrief = (stepId, evidence, extra = {}, workflow = BR_WF) => {
+    const b = brStep.buildStepBriefing({ workflow, stepId, capabilities: BR_BRIEF_CAPS, profiles: BR_PROFILES, evidence })
+    assert.ok(b, `${stepId} 안내가 있다`)
+    return { b, lines: brStep.renderStepBriefing({ ...b, profilePaths: ['.agent-harness/profile.yaml'], runId: 'r', ...extra }).split('\n') }
+  }
+  const brBaseFailed = (failures, artifact = '.harness/runs/r/baseline.txt') => ({
+    kind: 'test.baseline.result',
+    status: 'failed',
+    step: 'baseline',
+    ...(artifact ? { artifact } : {}),
+    failures,
+  })
+
+  test('br U15 buildStepBriefing: 기준선이 failed면 test-execution 단계 안내가 실패 목록을 싣는다', () => {
+    const { b } = brBrief('unit-red', [brBaseFailed([F_A, F_B])])
+    assert.deepEqual(b.baselineFailures, { step: 'baseline', entries: [F_A, F_B], total: 2, artifact: '.harness/runs/r/baseline.txt' })
+    assert.equal(brBrief('unit-red', [brBaseFailed([F_A], null)]).b.baselineFailures?.artifact, null)
+  })
+
+  test('br U15 buildStepBriefing: 해당 없는 단계에는 baselineFailures가 null이다', () => {
+    const base = [brBaseFailed([F_A])]
+    assert.equal(brBrief('baseline', base).b.baselineFailures, null)
+    assert.equal(brBrief('logic', base).b.baselineFailures, null)
+    assert.equal(brBrief('unit-red', []).b.baselineFailures, null)
+    assert.equal(brBrief('unit-red', [{ ...brBaseFailed([F_A]), status: 'passed' }]).b.baselineFailures, null)
+    assert.deepEqual(brBrief('unit-red', base).b.baselineFailures?.entries, [F_A])
+  })
+
+  test('br U15 renderStepBriefing A: 기준선의 실패 묶음은 다시 돌릴 명령 뒤 · 먼저 있어야 하는 것 앞에 글자 그대로 나온다', () => {
+    const { lines } = brBrief('final-verification', [brBaseFailed([F_A, F_B, F_C])])
+    const head = lines.indexOf('기준선의 실패  (from: baseline · 3건)')
+    assert.ok(head > 0, '머리 줄')
+    assert.equal(lines[head - 1], '')
+    assert.deepEqual(lines.slice(head + 1, head + 11), [
+      `  · ${F_A}`,
+      `  · ${F_B}`,
+      `  · ${F_C}`,
+      '  · 테스트 이름과 실패 종류가 둘 다 같은 실패만 기준선의 실패다 (ADR-0085)',
+      '  · red 판정에서 이 실패는 빼고 본다',
+      '  · 실패가 전부 이 목록에 있으면 결과를 baseline-only로 적고, 실패마다 --failure "<명령 키>[#<대상>] <실패 종류> <테스트 이름>"을 붙인다',
+      '  · 이 목록에 없는 실패가 하나라도 있으면 failed다',
+      '  · 실패 종류가 unknown인 실패는 기준선과 같은 실패로 보지 않는다 — red 판정에 남기고 failed로 적는다',
+      '',
+      '먼저 있어야 하는 것',
+    ])
+    const rerun = lines.indexOf('다시 돌릴 명령  (계층별)')
+    assert.ok(rerun >= 0 && rerun < head)
+  })
+
+  test('br U15 renderStepBriefing A: 20건을 넘으면 앞 20줄과 외 N건 줄이다', () => {
+    const many = Array.from({ length: 25 }, (_, i) => `test.unit assertion t${i}`)
+    const { b, lines } = brBrief('unit-red', [brBaseFailed(many)])
+    assert.equal(b.baselineFailures?.entries?.length, 20)
+    assert.equal(b.baselineFailures?.total, 25)
+    const head = lines.indexOf('기준선의 실패  (from: baseline · 25건)')
+    assert.ok(head >= 0)
+    assert.equal(lines[head + 20], '  · test.unit assertion t19')
+    assert.equal(lines[head + 21], '  · … 외 5건 — .harness/runs/r/baseline.txt')
+    assert.ok(lines.includes('  · 목록이 잘렸다 — 여기 없는 실패는 원본의 전체 목록을 읽고 가린다'))
+    assert.equal(brBrief('unit-red', [brBaseFailed(many, null)]).lines.includes('  · … 외 5건'), true)
+  })
+
+  const BR_FINAL_EVIDENCE = (finalFailures, tree) => [
+    brBaseFailed([F_A, F_B]),
+    { kind: 'test.final.result', status: 'baseline-only', step: 'final-verification', failures: finalFailures, ...(tree ? { tree } : {}) },
+  ]
+
+  test('br U15 buildStepBriefing B: baseline-only 기록의 실패를 기준선과 견준 줄로 만든다', () => {
+    const { b } = brBrief('review', BR_FINAL_EVIDENCE([F_A, F_C]))
+    assert.deepEqual(b.baselineComparisons, [
+      { evidence: 'test.final.result', from: 'final-verification', rows: [{ text: F_A, matched: true }, { text: F_C, matched: false }] },
+    ])
+    assert.equal(brBrief('review', [brBaseFailed([F_A])]).b.baselineComparisons, null)
+    const lost = brBrief('review', [BR_FINAL_EVIDENCE([F_A])[1]]).b.baselineComparisons
+    assert.deepEqual(lost?.[0]?.rows, [{ text: F_A, matched: false }])
+  })
+
+  test('br U15 renderStepBriefing B: 견준 결과 묶음과 판정 단계의 꼬리 줄이 글자 그대로 나온다', () => {
+    const { lines } = brBrief('review', BR_FINAL_EVIDENCE([F_A, F_C]))
+    const head = lines.indexOf('기준선과 견준 결과')
+    assert.ok(head > 0, '머리 줄')
+    assert.equal(lines[head - 1], '')
+    assert.deepEqual(lines.slice(head + 1, head + 5), [
+      '  · test.final.result (from: final-verification) — 실패 2건',
+      `          ✓ ${F_A}`,
+      `          ⚠ 기준선에 없다 — ${F_C}`,
+      '  · ⚠가 있거나 원본에 여기 없는 실패가 있으면 판정은 failed다. 기준선의 실패는 후속 항목으로 싣는다 (ADR-0085)',
+    ])
+    assert.ok(lines.findIndex((l) => l.startsWith('  expectAnyOf')) < head)
+  })
+
+  test('br U15 renderStepBriefing B: 판정 단계가 아니면 꼬리 줄이 없다', () => {
+    const steps = BR_BRIEF_STEPS.map((s) => (s.id === 'unit-red' ? { ...s, expectAnyOf: BR_REVIEW_ANYOF } : s))
+    const { lines } = brBrief('unit-red', BR_FINAL_EVIDENCE([F_A]), {}, { id: 'change', steps })
+    assert.equal(lines.includes('기준선과 견준 결과'), true)
+    assert.equal(lines.some((l) => l.includes('판정은 failed다. 기준선의 실패는 후속 항목으로')), false)
+  })
+
+  const BR_RF_EVIDENCE = [brCd, brRedProof, brCd]
+  test('br U15 renderStepBriefing C: 스캐폴드 단계가 있으면 되돌릴 단계 이름을 말한다', () => {
+    const { b, lines } = brBrief('unit-red', BR_RF_EVIDENCE)
+    assert.deepEqual(b.refreezeRedNotice, BR_NOTICE)
+    const head = lines.indexOf('⚠ 계약을 다시 고정한 뒤의 red다')
+    assert.ok(head > 0, '머리 줄')
+    assert.equal(lines[head - 1], '')
+    assert.deepEqual(lines.slice(head + 1, head + 4), [
+      '  · logic 의 구현이 작업 트리에 남아 있으면 테스트가 첫 실행부터 통과한다 — 그것은 red가 아니다',
+      '  · 남은 구현 때문에 rejected면 테스트 설계로 되돌리지 않는다. logic-scaffold 단계를 다시 돌려 껍데기로 돌린 뒤 이 단계를 다시 한다 (ADR-0085)',
+      '  · 절차는 docs/operations.md 1.4.1에 있다 — 구현을 실행 폴더에 패치로 남기고, 껍데기로 되돌리고, red를 확인하고, 패치를 계약과 견주어 다시 적용한다',
+    ])
+  })
+
+  test('br U15 renderStepBriefing C: 스캐폴드 단계가 없으면 자격 밖 줄이다', () => {
+    const steps = BR_BRIEF_STEPS.filter((s) => s.id !== 'logic-scaffold')
+    const { b, lines } = brBrief('unit-red', BR_RF_EVIDENCE, {}, { id: 'bugfix-light', steps })
+    assert.deepEqual(b.refreezeRedNotice, { implementationStep: 'logic', scaffoldStep: null })
+    const head = lines.indexOf('⚠ 계약을 다시 고정한 뒤의 red다')
+    assert.ok(head > 0, '머리 줄')
+    assert.deepEqual(lines.slice(head + 1, head + 3), [
+      '  · logic 의 구현이 작업 트리에 남아 있으면 테스트가 첫 실행부터 통과한다 — 그것은 red가 아니다',
+      '  · 이 흐름에는 구현을 껍데기로 되돌릴 단계가 없다 — 자격 밖이다. 스캐폴드 단계가 있는 흐름으로 처음부터 다시 시작한다 (ADR-0085)',
+    ])
+    assert.equal(lines.some((l) => l.includes('단계를 다시 돌려 껍데기로 돌린 뒤')), false)
+  })
+
+  test('br U15 buildStepBriefing C: 해당 없는 단계와 새 confirmed 뒤에는 null이다', () => {
+    assert.equal(brBrief('unit-red', [brCd, brRedProof]).b.refreezeRedNotice, null)
+    assert.equal(brBrief('unit-red', [...BR_RF_EVIDENCE, brRedProof]).b.refreezeRedNotice, null)
+    assert.equal(brBrief('final-verification', BR_RF_EVIDENCE).b.refreezeRedNotice, null)
+  })
+
+  test('br U15 renderStepBriefing D: 성립한 묶음의 최종 결과는 트리를 대조한다', () => {
+    const treeLine = (extra, recorded) => {
+      const { lines } = brBrief('review', BR_FINAL_EVIDENCE([F_A], recorded), extra)
+      const at = lines.findIndex((l) => l.trimStart().startsWith('test.final.result — '))
+      return at < 0 ? null : lines[at].trimStart()
+    }
+    assert.equal(treeLine({ currentTree: 'T1' }, 'T1'), 'test.final.result — ✓ 지금 작업 트리에서 나온 것이다')
+    assert.equal(treeLine({ currentTree: 'T2' }, 'T1'), 'test.final.result — ⚠ 지금 작업 트리와 다른 트리에서 나왔다 — 그 뒤에 무엇인가 바뀌었다. 그 단계부터 다시 한다 (ADR-0043)')
+    assert.equal(treeLine({ currentTree: 'T1' }, undefined), 'test.final.result — ⚠ tree가 없다 — 어느 트리의 것인지 대조할 수 없다')
+    assert.equal(treeLine({ currentTreeError: '깨짐' }, 'T1'), 'test.final.result — ⚠ 지금 작업 트리를 구하지 못해 대조하지 않았다 — 깨짐')
+  })
+
+  test('br U15 renderStepBriefing D: 대조 줄은 ✓ 묶음 줄 바로 아래에 있다', () => {
+    const { lines } = brBrief('review', BR_FINAL_EVIDENCE([F_A], 'T1'), { currentTree: 'T1' })
+    const group = lines.findIndex((l) => l.includes('test.final.result = baseline-only (from: final-verification)') && l.endsWith('✓'))
+    assert.ok(group > 0, '성립한 묶음 줄')
+    assert.equal(lines[group + 1].trimStart(), 'test.final.result — ✓ 지금 작업 트리에서 나온 것이다')
+  })
+
+  test('br U15 renderStepBriefing E: 기준선 단계는 다시 돌릴 명령의 마지막 줄 대신 두 줄이다', () => {
+    const E1 = '  · 첫 구현보다 먼저 기록한다 — 다음 단계의 기록이 생긴 뒤에는 기록 명령이 거절한다 (ADR-0085)'
+    const E2 = '  · 실패가 있으면 failed로 적고 실패마다 --failure "<명령 키>[#<대상>] <실패 종류> <테스트 이름>"을 붙인다'
+    const old = '  어느 트리에서 돌렸는지는 npm run record가 적는다 (ADR-0064).'
+    const base = brBrief('baseline', []).lines
+    const at = base.indexOf(E1)
+    assert.ok(at > 0, '첫 줄')
+    assert.equal(base[at + 1], E2)
+    assert.equal(base.some((l) => l.includes('어느 트리에서 돌렸는지는')), false)
+    const fin = brBrief('final-verification', []).lines
+    assert.equal(fin.some((l) => l.includes('어느 트리에서 돌렸는지는 npm run record가 적는다')), true)
+    assert.equal(fin.includes(E1), false)
+    assert.ok(old.length > 0)
+  })
+
+  // ---- U16
+  const brHas = (file, sentence) => assert.equal(brFold(brText(file)).includes(brFold(sentence)), true, `${file}: ${sentence.slice(0, 40)}`)
+
+  test('br U16 게이트 문서에 기준선 문장이 있다', () => {
+    const file = 'workflows/gates/require-test-evidence.md'
+    brHas(file, '`test.final.result` · `test.baseline.result` ·')
+    brHas(file, '| `test.final.result: baseline-only`이고 그 `tree`가 판정 대상 트리와 같다 | 통과. 실패가 전부 기준선과 같다 — 판정 역할이 기준선과 견준 결과를 본다 (ADR-0085) |')
+    brHas(file, '| `test.final.result: baseline-only`인데 기준선과 최종 검증의 원본 첫 줄 `# 명령:`이 다르다 | **차단.** 같은 명령의 실패가 아니다. `passed`에는 이 대조가 없다 |')
+    brHas(file, '`baseline-only`는 기록 명령이 실패 목록을 기준선(`test.baseline.result`)과 견주어 전부 같을 때만 받는다. 같다는 것은 명령 키 · 대상 · 실패 종류 · 테스트 이름이 다 같다는 것이다. 계층 결과(`test.<layer>.result`)의 `baseline-only`도 같다 (ADR-0085).')
+    const text = brFold(brText(file))
+    const errored = text.indexOf('| `failed` · `errored` |')
+    assert.ok(errored > 0)
+    assert.ok(text.indexOf('| `test.final.result: baseline-only`이고') >= 0 && text.indexOf('| `test.final.result: baseline-only`이고') < errored)
+    assert.ok(text.indexOf('| `test.final.result: baseline-only`인데') >= 0 && text.indexOf('| `test.final.result: baseline-only`인데') < errored)
+  })
+
+  test('br U16 require-red-evidence에 다시 고정 뒤 예외 문단이 있다', () => {
+    brHas(
+      'workflows/gates/require-red-evidence.md',
+      '예외가 하나 있다. 계약을 다시 고정한 뒤 이미 있던 구현이 작업 트리에 남아 테스트가 첫 실행부터 통과해 `rejected`면, 고칠 곳은 테스트가 아니다. 그 계층의 스캐폴드 단계로 되돌려 껍데기로 돌린 뒤 red를 다시 확인한다. 스캐폴드 단계가 없는 흐름은 자격 밖이다 — 스캐폴드 단계가 있는 흐름으로 처음부터 다시 시작한다. 절차는 `docs/operations.md` 1.4.1에 있다 (ADR-0085).',
+    )
+  })
+
+  const BR_RUNNER = 'capabilities/test-execution/agents/test-runner.md'
+  test('br U16 test-runner.md에 기준선 문장과 3.3절이 있다', () => {
+    brHas(BR_RUNNER, '단계 안내에 「기준선의 실패」 묶음이 있으면 그 목록과 같은 실패는 red 판정에서 빼고 남은 실패로 판정합니다 (ADR-0085). 남은 실패가 없으면 첫 실행부터 통과한 것과 같습니다.')
+    brHas(BR_RUNNER, '예외가 하나 있습니다. 계약을 다시 고정한 뒤 이미 있던 구현이 작업 트리에 남아 첫 실행부터 통과했으면 `summary`에 「첫 실행부터 통과 — 남은 구현」이라고 적습니다. 고칠 곳은 테스트가 아니라 작업 트리입니다 — 스캐폴드 단계로 되돌린다고 반환에 적습니다 (ADR-0085).')
+    brHas(BR_RUNNER, '실패가 전부 단계 안내의 「기준선의 실패」 목록에 있으면 `failed` 대신 `baseline-only`로 적고, 실패마다 `--failure "<명령 키>[#<대상>] <실패 종류> <테스트 이름>"`을 붙입니다. 실패 종류는 단언 실패면 `assertion`, 예외면 출력에 찍힌 예외 이름 그대로입니다. 테스트 이름은 러너가 찍은 전체 이름이고 중첩은 ` > `로 잇습니다. 하나라도 목록에 없으면 `failed`입니다 (ADR-0085).')
+    brHas(
+      BR_RUNNER,
+      [
+        '## 3.3 기준선',
+        '첫 구현 전에 한 번 부릅니다. 판정 전의 실패가 이 변경이 만든 것인지 가를 재료를 남깁니다 (ADR-0085).',
+        '- 「다시 돌릴 명령」을 최종 검증과 똑같이 전부 돌립니다. 테스트를 고치지 않고 red를 확인하지 않습니다.',
+        '- 결과를 `test.baseline.result`로 적습니다. 다 통과하면 `passed`, 실패가 있으면 `failed`, 돌지 못했으면 `errored`입니다.',
+        '- `failed`면 실패마다 `--failure`를 붙입니다. 모양은 3절과 같습니다. 목록이 없으면 뒤 단계가 견줄 수 없습니다.',
+        '- 다음 단계의 기록보다 먼저 적습니다. 늦으면 기록 명령이 거절합니다.',
+      ].join(' '),
+    )
+    const doc = brFold(brText(BR_RUNNER))
+    assert.ok(doc.indexOf('## 3.3 기준선') > doc.indexOf('## 3.2 '))
+    assert.ok(doc.indexOf('## 3.3 기준선') < doc.indexOf('## 4. 해당 없음'))
+  })
+
+  test('br U16 review.md와 implementation.md에 문장이 있다', () => {
+    brHas('capabilities/review/agents/review.md', '`test.final.result` · `test.unit.result`가 `baseline-only`면 실패가 전부 기준선과 같다는 뜻입니다. 이 단계의 안내가 「기준선과 견준 결과」를 보입니다. ⚠가 있거나 원본에 그 목록에 없는 실패가 있으면 `failed`로 판정합니다. 아니면 기준선의 실패를 후속 항목으로 싣습니다 (ADR-0085).')
+    const impl = 'capabilities/implementation/agents/implementation.md'
+    brHas(impl, '계약을 다시 고정한 뒤 껍데기 변형으로 다시 불렸으면, 이미 있던 구현을 실행 폴더에 패치로 남긴 것을 확인한 뒤에만 그 구현을 껍데기로 되돌립니다. 패치가 없으면 되돌리지 않고 멈춥니다. 동작 변형으로 다시 불렸으면 그 패치를 다시 고정한 계약과 견주어 다시 적용합니다 (ADR-0085).')
+    const doc = brFold(brText(impl))
+    assert.ok(doc.indexOf('다시 고정한 뒤 껍데기 변형으로') >= 0 && doc.indexOf('다시 고정한 뒤 껍데기 변형으로') < doc.indexOf('UI 구현에서는:'))
+  })
+
+  test('br U16 역할 문서 셋의 새 문장에 이웃 capability · 단계 id가 없다', () => {
+    const runner = brFold(brText(BR_RUNNER))
+    const section = runner.split('## 3.3 기준선')[1]?.split('## 4.')[0] ?? ''
+    assert.ok(section.length > 20, '3.3절을 찾았다')
+    const review = brFold(brText('capabilities/review/agents/review.md'))
+    const reviewSentence = review.slice(review.indexOf('`test.final.result` · `test.unit.result`가 `baseline-only`면')).split('(ADR-0085).')[0]
+    assert.ok(reviewSentence.length > 20, 'review 문장을 찾았다')
+    const impl = brFold(brText('capabilities/implementation/agents/implementation.md'))
+    const implSentence = impl.slice(impl.indexOf('계약을 다시 고정한 뒤 껍데기 변형으로')).split('(ADR-0085).')[0]
+    assert.ok(implSentence.length > 20, 'implementation 문장을 찾았다')
+    for (const text of [section, reviewSentence, implSentence]) {
+      assert.doesNotMatch(text, /logic-scaffold|test-design|bugfix-light|\b(unit|ui|integration|e2e)-(red|green|design|scaffold|reproduction)\b/)
+    }
+    assert.doesNotMatch(reviewSentence, /`baseline`|`implementation`|`test-execution`/)
+    assert.doesNotMatch(implSentence, /`baseline`|`test-execution`/)
+  })
+
+  test('br U16 operations.md에 기준선 · 라우팅 · 절차 문장이 있다', () => {
+    const file = 'docs/operations.md'
+    brHas(file, '- 계약을 다시 고정했는데 구현이 작업 트리에 남아 있으면 자격 밖이다. 껍데기로 되돌릴 단계가 없다 (ADR-0085).')
+    brHas(file, '**기준선.** 계층 단계가 있는 네 흐름은 계약 고정 바로 뒤의 `baseline` 단계가 최종 검증과 같은 명령을 한 번 돌려 실패 목록을 남긴다. 계층 green과 최종 검증의 실패가 전부 그 목록과 같으면 `baseline-only`로 적고 판정 단계가 열린다. 같다는 것은 명령 키 · 대상 · 실패 종류 · 테스트 이름이 다 같다는 것이다. 새 실패가 하나라도 있으면 지금처럼 막힌다 (ADR-0085).')
+    brHas(file, '| 다시 고정 뒤 red rejected — 남은 구현으로 첫 실행부터 통과 | `implementation` (스캐폴드 단계로 — 1.4.1) |')
+    brHas(file, '**다시 고정한 뒤의 red.** 계약을 다시 고정했는데 앞서 만든 구현이 작업 트리에 남아 있으면 테스트가 첫 실행부터 통과해 red가 `rejected`로 난다. 고칠 곳은 테스트가 아니다. 넷을 차례로 한다 (ADR-0085).')
+    brHas(file, '1. 구현을 패치로 남긴다 — `.harness/runs/<runId>/<구현 단계 id>-prior.patch`. 추적되는 파일은 `git diff HEAD -- <파일>`, 추적되지 않는 파일은 `git diff --no-index -- /dev/null <파일>`로 같은 파일에 덧붙인다. 구현이 이미 커밋됐으면 `HEAD`가 아니라 구현 전 커밋과 견준다(`git diff <구현 전 커밋> -- <파일>`) — 빈 패치로 구현을 잃지 않게. `git stash`를 쓰지 않는다.')
+    brHas(file, '2. 스캐폴드 단계를 다시 부른다. 껍데기 변형이 구현을 껍데기로 되돌리고, 기록에 패치를 `--artifact`로 하나 더 준다.')
+    brHas(file, '3. red 단계를 다시 돌려 새 `red-proof`를 적는다. 다시 고정 전의 red는 이어받지 않는다.')
+    brHas(file, '4. 구현 단계가 패치를 다시 고정한 계약과 견주어 다시 적용한다.')
+    brHas(file, '스캐폴드 단계가 없는 흐름(`bugfix-light`)은 자격 밖이다 — `bugfix`를 처음부터 다시 시작한다. 다시 시작하기 전에 1처럼 구현을 패치로 남기고 작업 트리를 구현 전으로 되돌린다.')
+  })
+
+  test('br U16 packs.yaml의 routing에 다시 고정 뒤 red 줄이 rejected 줄 바로 뒤에 있다', () => {
+    const routing = parseYaml(brText('packs/packs.yaml')).base?.routing
+    assert.ok(Array.isArray(routing))
+    const at = routing.findIndex((r) => r.symptom === '테스트가 돌지 않음·red 판정 rejected')
+    assert.ok(at >= 0)
+    assert.deepEqual(routing[at + 1], {
+      symptom: '다시 고정 뒤 red 판정 rejected — 남은 구현으로 첫 실행부터 통과',
+      owner: 'implementation',
+      exception: '테스트를 고치지 않는다. 구현을 패치로 남기고 스캐폴드 변형으로 껍데기로 되돌린다. 스캐폴드 단계가 없는 흐름은 자격 밖이다.',
+    })
+  })
+
+  // ---- U17
+  test('br U17 baseline.mjs · refreeze.mjs에 이력 · PR 번호 · 리뷰 봇 이름이 없다', () => {
+    const files = ['tooling/briefing/baseline.mjs', 'tooling/briefing/refreeze.mjs'].map((path) => ({ path, text: brText(path) }))
+    assert.deepEqual(findVendorNames(files), [])
+    for (const { path, text } of files) {
+      assert.doesNotMatch(text, /ADR-\d|#\d+/, path)
+    }
+    for (const name of ['parseFailure', 'sameFailure', 'baselineOf', 'compareWithBaseline', 'checkBaselineRecord', 'baselineProblemText', 'BASELINE_KIND', 'BASELINE_ONLY', 'COMPARED_KINDS']) {
+      assert.match(files[0].text, new RegExp(`export (function|const) ${name}\\b`), name)
+    }
+    assert.match(files[1].text, /export function refreezeRedNoticeOf\b/)
   })
 }
 

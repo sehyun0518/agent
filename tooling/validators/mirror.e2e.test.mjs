@@ -403,7 +403,7 @@ test('E21: 커밋된 쓰기 역할 여덟이 반환 상한 문단 · 다섯 줄 
 
 const BUGFIX_LIGHT_WHEN = 'unit 한 계층에서 재현되고 새 모듈 · 문서 영향이 없는 작은 버그 수정'
 const BUGFIX_LIGHT_DESCRIPTION_SENTENCES = [
-  'unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 재현 · red · 수정 · green · 판정 여섯 단계로 끝낸다.',
+  'unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 기준선 · 재현 · red · 수정 · green · 판정 일곱 단계로 끝낸다.',
   '시작 전에 계약 고정 역할 문서의 자격 네 질문에 답해 본다 (ADR-0084).',
 ]
 const BUGFIX_LIGHT_RULE = RULES[4]
@@ -417,7 +417,7 @@ test('bl E1: 커밋된 /bugfix-light 명령이 있고 설명 · 단계 수 · �
   assert.match(
     text,
     phrase(
-      '단계마다 단계 안내(`/step` · `npm run step`)를 열어 진행한다. 첫 단계는 `specification` 단계다. 단계 6개다. 수동인 Git 단계 6개는 순서에 들지 않는다.',
+      '단계마다 단계 안내(`/step` · `npm run step`)를 열어 진행한다. 첫 단계는 `specification` 단계다. 단계 7개다. 수동인 Git 단계 6개는 순서에 들지 않는다.',
     ),
   )
   assert.ok(text.includes('계층은 전부 필수다'))
@@ -517,6 +517,68 @@ test('E22: 커밋된 /record 명령이 --and 사용법을 담고 설명에 한 �
   assert.ok(description, 'description 줄')
   assert.ok(description.includes('--and'))
   assert.ok(!description.includes('한 건'))
+})
+
+const BASELINE_FLOWS = [
+  ['change', 24],
+  ['change-light', 15],
+  ['bugfix', 24],
+  ['bugfix-light', 7],
+]
+
+test('br E1: 네 흐름의 명령 문서가 기준선을 더한 단계 수를 말하고 흐름 파일에서 baseline이 specification 바로 뒤에 온다', async () => {
+  const { parse } = await import('yaml')
+  for (const [name, total] of BASELINE_FLOWS) {
+    const text = read(`.claude/commands/${name}.md`)
+    const steps = parse(read(`workflows/${name}.yaml`)).steps
+    const git = steps.filter((s) => s.capability === 'git-operations').length
+    assert.ok(text.includes(`단계 ${total}개다. 수동인 Git 단계 ${git}개는 순서에 들지 않는다.`), `${name}: 단계 ${total}개`)
+    const ids = steps.map((s) => s.id)
+    const at = ids.indexOf('specification')
+    assert.ok(at >= 0, `${name}: specification 단계가 있다`)
+    assert.equal(ids[at + 1], 'baseline', `${name}: baseline이 specification 바로 뒤`)
+  }
+  const description = read('.claude/commands/bugfix-light.md').match(/^description:\s*(.*)$/m)
+  assert.ok(description, 'frontmatter에 description이 있다')
+  assert.match(
+    description[1],
+    phrase('unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 기준선 · 재현 · red · 수정 · green · 판정 일곱 단계로 끝낸다.'),
+  )
+})
+
+const BASELINE_TEST_RUNNER_SENTENCES = [
+  '단계 안내에 「기준선의 실패」 묶음이 있으면 그 목록과 같은 실패는 red 판정에서 빼고 남은 실패로 판정합니다 (ADR-0085). 남은 실패가 없으면 첫 실행부터 통과한 것과 같습니다.',
+  '예외가 하나 있습니다. 계약을 다시 고정한 뒤 이미 있던 구현이 작업 트리에 남아 첫 실행부터 통과했으면 `summary`에 「첫 실행부터 통과 — 남은 구현」이라고 적습니다. 고칠 곳은 테스트가 아니라 작업 트리입니다 — 스캐폴드 단계로 되돌린다고 반환에 적습니다 (ADR-0085).',
+  '실패가 전부 단계 안내의 「기준선의 실패」 목록에 있으면 `failed` 대신 `baseline-only`로 적고, 실패마다 `--failure "<명령 키>[#<대상>] <실패 종류> <테스트 이름>"`을 붙입니다. 실패 종류는 단언 실패면 `assertion`, 예외면 출력에 찍힌 예외 이름 그대로입니다. 테스트 이름은 러너가 찍은 전체 이름이고 중첩은 ` > `로 잇습니다. 하나라도 목록에 없으면 `failed`입니다 (ADR-0085).',
+  '## 3.3 기준선',
+  '첫 구현 전에 한 번 부릅니다. 판정 전의 실패가 이 변경이 만든 것인지 가를 재료를 남깁니다 (ADR-0085).',
+  '- 「다시 돌릴 명령」을 최종 검증과 똑같이 전부 돌립니다. 테스트를 고치지 않고 red를 확인하지 않습니다.',
+  '- 결과를 `test.baseline.result`로 적습니다. 다 통과하면 `passed`, 실패가 있으면 `failed`, 돌지 못했으면 `errored`입니다.',
+  '- `failed`면 실패마다 `--failure`를 붙입니다. 모양은 3절과 같습니다. 목록이 없으면 뒤 단계가 견줄 수 없습니다.',
+  '- 다음 단계의 기록보다 먼저 적습니다. 늦으면 기록 명령이 거절합니다.',
+]
+const BASELINE_REVIEW_SENTENCE =
+  '`test.final.result` · `test.unit.result`가 `baseline-only`면 실패가 전부 기준선과 같다는 뜻입니다. 이 단계의 안내가 「기준선과 견준 결과」를 보입니다. ⚠가 있거나 원본에 그 목록에 없는 실패가 있으면 `failed`로 판정합니다. 아니면 기준선의 실패를 후속 항목으로 싣습니다 (ADR-0085).'
+const BASELINE_IMPLEMENTATION_SENTENCE =
+  '계약을 다시 고정한 뒤 껍데기 변형으로 다시 불렸으면, 이미 있던 구현을 실행 폴더에 패치로 남긴 것을 확인한 뒤에만 그 구현을 껍데기로 되돌립니다. 패치가 없으면 되돌리지 않고 멈춥니다. 동작 변형으로 다시 불렸으면 그 패치를 다시 고정한 계약과 견주어 다시 적용합니다 (ADR-0085).'
+
+test('br E2: 커밋된 test-runner · review · implementation 본문이 기준선 · 다시 고정 뒤 red 문장을 담는다', () => {
+  inOrder(read('.claude/agents/test-runner.md'), BASELINE_TEST_RUNNER_SENTENCES)
+  assert.match(read('.claude/agents/review.md'), phrase(BASELINE_REVIEW_SENTENCE))
+  assert.match(read('.claude/agents/implementation.md'), phrase(BASELINE_IMPLEMENTATION_SENTENCE))
+})
+
+test('생성된 명령 본문의 단계 수가 단계 안내의 분모와 같다', async () => {
+  const { parse: parseYaml } = await import('yaml')
+  const { buildStepBriefing } = await import('../briefing/step.mjs')
+  for (const name of ['change', 'change-light', 'bugfix', 'review']) {
+    const wf = parseYaml(read(`workflows/${name}.yaml`))
+    const first = wf.steps.find((s) => s.capability !== 'git-operations')
+    const { total } = buildStepBriefing({ workflow: wf, stepId: first.id, capabilities: new Map() }).position
+    const git = wf.steps.length - total
+    assert.ok(git > 0, name)
+    assert.ok(read(`.claude/commands/${name}.md`).includes(`단계 ${total}개다. 수동인 Git 단계 ${git}개는 순서에 들지 않는다.`), name)
+  }
 })
 
 const FIRST_STEPS = [

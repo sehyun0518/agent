@@ -17,6 +17,7 @@ import { nextGuidanceLines } from './step-output.mjs'
 import { TREE_KINDS, workingTreeSha, workingTreeChanges, headFacts } from './tree.mjs'
 import { exemptionTarget, findExemption } from './exemption.mjs'
 import { readEvidenceRecords } from './evidence.mjs'
+import { checkBaselineRecord } from './baseline.mjs'
 import {
   applicabilityRecordNotice,
   buildRecord,
@@ -126,6 +127,7 @@ const items = entries.map((entry) => {
     summary: entry.summary,
     tree: TREE_KINDS.includes(entry.kind) ? treeResult?.tree : undefined,
     artifact: entry.artifacts.length > 1 ? entry.artifacts : entry.artifacts[0],
+    failures: entry.failures,
     producedBy: entry.producedBy ?? producer,
   })
   return { entry, record, external }
@@ -191,6 +193,27 @@ if (result.error) {
   process.exit(1)
 }
 
+const currentEvidence = current === null ? [] : readEvidenceRecords(parseYaml(current)).records
+const baselineChecks = records.map((record, i) => ({
+  index: i + 1,
+  kind: items[i].entry.kind,
+  status: items[i].entry.status,
+  ...checkBaselineRecord({ record, steps: workflow?.steps ?? [], evidence: currentEvidence }),
+}))
+const baselineRefused = baselineChecks
+  .filter((c) => c.problems.length > 0)
+  .map((c) => ({ index: c.index, kind: c.kind, status: c.status, problems: c.problems }))
+if (baselineRefused.length > 0) {
+  if (items.length === 1) {
+    console.error('적지 않았다.')
+    for (const problem of baselineRefused[0].problems) console.error(`  ${describeRefusal(problem)}`)
+  } else {
+    for (const line of batchRefusalLines({ total: items.length, refused: baselineRefused })) console.error(line)
+  }
+  process.exit(1)
+}
+const baselineNotices = baselineChecks.flatMap((c) => c.notices)
+
 if (dryRun) {
   const lines =
     records.length === 1
@@ -225,6 +248,7 @@ for (const { entry, record, external } of items) {
     console.log(`  선언된 것: ${stray.declared.join(' · ')}`)
   }
 }
+for (const line of baselineNotices) console.log(`\n${line}`)
 const notice = insertedStepNotice(stepId, inserted)
 if (notice !== null) {
   console.log(`\n${notice}`)
