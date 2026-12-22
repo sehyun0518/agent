@@ -12982,7 +12982,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     const text = brFold(brFlow('bugfix-light').description)
     assert.equal(text.startsWith(brFold('unit 한 계층에서 재현되는 작은 버그를 계약 고정 · 기준선 · 재현 · red · 수정 · green · 판정 일곱 단계로 끝낸다.')), true)
     assert.equal(
-      text.endsWith(brFold('계약을 다시 고정했는데 구현이 작업 트리에 남아 있으면 껍데기로 되돌릴 단계가 없어 자격 밖이다 — bugfix를 처음부터 다시 시작한다 (ADR-0085).')),
+      text.endsWith(brFold('계약을 다시 고정했는데 구현이 작업 트리에 남아 있으면 껍데기로 되돌릴 단계가 없어 자격 밖이다 — 구현을 패치로 남기고 작업 트리를 구현 전으로 되돌린 뒤 bugfix를 처음부터 다시 시작한다 (ADR-0085).')),
       true,
     )
     assert.equal(brFlow('review').steps.some((s) => s.id === 'baseline' || s.variant === 'baseline'), false)
@@ -13263,7 +13263,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     const head = lines.indexOf('기준선의 실패  (from: baseline · 3건)')
     assert.ok(head > 0, '머리 줄')
     assert.equal(lines[head - 1], '')
-    assert.deepEqual(lines.slice(head + 1, head + 10), [
+    assert.deepEqual(lines.slice(head + 1, head + 11), [
       `  · ${F_A}`,
       `  · ${F_B}`,
       `  · ${F_C}`,
@@ -13271,6 +13271,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
       '  · red 판정에서 이 실패는 빼고 본다',
       '  · 실패가 전부 이 목록에 있으면 결과를 baseline-only로 적고, 실패마다 --failure "<명령 키>[#<대상>] <실패 종류> <테스트 이름>"을 붙인다',
       '  · 이 목록에 없는 실패가 하나라도 있으면 failed다',
+      '  · 실패 종류가 unknown인 실패는 기준선과 같은 실패로 보지 않는다 — red 판정에 남기고 failed로 적는다',
       '',
       '먼저 있어야 하는 것',
     ])
@@ -13287,6 +13288,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     assert.ok(head >= 0)
     assert.equal(lines[head + 20], '  · test.unit assertion t19')
     assert.equal(lines[head + 21], '  · … 외 5건 — .harness/runs/r/baseline.txt')
+    assert.ok(lines.includes('  · 목록이 잘렸다 — 여기 없는 실패는 원본의 전체 목록을 읽고 가린다'))
     assert.equal(brBrief('unit-red', [brBaseFailed(many, null)]).lines.includes('  · … 외 5건'), true)
   })
 
@@ -13400,13 +13402,13 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     const file = 'workflows/gates/require-test-evidence.md'
     brHas(file, '`test.final.result` · `test.baseline.result` ·')
     brHas(file, '| `test.final.result: baseline-only`이고 그 `tree`가 판정 대상 트리와 같다 | 통과. 실패가 전부 기준선과 같다 — 판정 역할이 기준선과 견준 결과를 본다 (ADR-0085) |')
-    brHas(file, '| 기준선과 최종 검증의 원본 첫 줄 `# 명령:`이 다르다 | **차단.** 같은 명령의 실패가 아니다 |')
+    brHas(file, '| `test.final.result: baseline-only`인데 기준선과 최종 검증의 원본 첫 줄 `# 명령:`이 다르다 | **차단.** 같은 명령의 실패가 아니다. `passed`에는 이 대조가 없다 |')
     brHas(file, '`baseline-only`는 기록 명령이 실패 목록을 기준선(`test.baseline.result`)과 견주어 전부 같을 때만 받는다. 같다는 것은 명령 키 · 대상 · 실패 종류 · 테스트 이름이 다 같다는 것이다. 계층 결과(`test.<layer>.result`)의 `baseline-only`도 같다 (ADR-0085).')
     const text = brFold(brText(file))
     const errored = text.indexOf('| `failed` · `errored` |')
     assert.ok(errored > 0)
     assert.ok(text.indexOf('| `test.final.result: baseline-only`이고') >= 0 && text.indexOf('| `test.final.result: baseline-only`이고') < errored)
-    assert.ok(text.indexOf('| 기준선과 최종 검증의 원본 첫 줄') >= 0 && text.indexOf('| 기준선과 최종 검증의 원본 첫 줄') < errored)
+    assert.ok(text.indexOf('| `test.final.result: baseline-only`인데') >= 0 && text.indexOf('| `test.final.result: baseline-only`인데') < errored)
   })
 
   test('br U16 require-red-evidence에 다시 고정 뒤 예외 문단이 있다', () => {
@@ -13468,11 +13470,11 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     brHas(file, '**기준선.** 계층 단계가 있는 네 흐름은 계약 고정 바로 뒤의 `baseline` 단계가 최종 검증과 같은 명령을 한 번 돌려 실패 목록을 남긴다. 계층 green과 최종 검증의 실패가 전부 그 목록과 같으면 `baseline-only`로 적고 판정 단계가 열린다. 같다는 것은 명령 키 · 대상 · 실패 종류 · 테스트 이름이 다 같다는 것이다. 새 실패가 하나라도 있으면 지금처럼 막힌다 (ADR-0085).')
     brHas(file, '| 다시 고정 뒤 red rejected — 남은 구현으로 첫 실행부터 통과 | `implementation` (스캐폴드 단계로 — 1.4.1) |')
     brHas(file, '**다시 고정한 뒤의 red.** 계약을 다시 고정했는데 앞서 만든 구현이 작업 트리에 남아 있으면 테스트가 첫 실행부터 통과해 red가 `rejected`로 난다. 고칠 곳은 테스트가 아니다. 넷을 차례로 한다 (ADR-0085).')
-    brHas(file, '1. 구현을 패치로 남긴다 — `.harness/runs/<runId>/<구현 단계 id>-prior.patch`. 추적되는 파일은 `git diff HEAD -- <파일>`, 추적되지 않는 파일은 `git diff --no-index -- /dev/null <파일>`로 같은 파일에 덧붙인다. `git stash`를 쓰지 않는다.')
+    brHas(file, '1. 구현을 패치로 남긴다 — `.harness/runs/<runId>/<구현 단계 id>-prior.patch`. 추적되는 파일은 `git diff HEAD -- <파일>`, 추적되지 않는 파일은 `git diff --no-index -- /dev/null <파일>`로 같은 파일에 덧붙인다. 구현이 이미 커밋됐으면 `HEAD`가 아니라 구현 전 커밋과 견준다(`git diff <구현 전 커밋> -- <파일>`) — 빈 패치로 구현을 잃지 않게. `git stash`를 쓰지 않는다.')
     brHas(file, '2. 스캐폴드 단계를 다시 부른다. 껍데기 변형이 구현을 껍데기로 되돌리고, 기록에 패치를 `--artifact`로 하나 더 준다.')
     brHas(file, '3. red 단계를 다시 돌려 새 `red-proof`를 적는다. 다시 고정 전의 red는 이어받지 않는다.')
     brHas(file, '4. 구현 단계가 패치를 다시 고정한 계약과 견주어 다시 적용한다.')
-    brHas(file, '스캐폴드 단계가 없는 흐름(`bugfix-light`)은 자격 밖이다 — `bugfix`를 처음부터 다시 시작한다.')
+    brHas(file, '스캐폴드 단계가 없는 흐름(`bugfix-light`)은 자격 밖이다 — `bugfix`를 처음부터 다시 시작한다. 다시 시작하기 전에 1처럼 구현을 패치로 남기고 작업 트리를 구현 전으로 되돌린다.')
   })
 
   test('br U16 packs.yaml의 routing에 다시 고정 뒤 red 줄이 rejected 줄 바로 뒤에 있다', () => {

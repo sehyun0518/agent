@@ -627,6 +627,8 @@ function renderBaselineFailures(found) {
     '· red 판정에서 이 실패는 빼고 본다',
     '· 실패가 전부 이 목록에 있으면 결과를 baseline-only로 적고, 실패마다 --failure "<명령 키>[#<대상>] <실패 종류> <테스트 이름>"을 붙인다',
     '· 이 목록에 없는 실패가 하나라도 있으면 failed다',
+    '· 실패 종류가 unknown인 실패는 기준선과 같은 실패로 보지 않는다 — red 판정에 남기고 failed로 적는다',
+    ...(found.total > found.entries.length ? ['· 목록이 잘렸다 — 여기 없는 실패는 원본의 전체 목록을 읽고 가린다'] : []),
   ]
   return ['', `기준선의 실패  (from: ${found.step} · ${found.total}건)`, bullet(lines)]
 }
@@ -1583,7 +1585,7 @@ export function renderStepBriefing(b) {
               : '  ⚠'
         out.push(bullet([`      · ${conditions}${mark}`]))
         if (mark === '  ✓') {
-          for (const m of groupMatches) {
+          for (const m of groupMatches ?? []) {
             const checked = treeCheckText(m.found, b)
             if (checked) out.push(bullet([`          ${m.expectation.evidence} — ${checked}`]))
           }
