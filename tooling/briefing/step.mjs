@@ -71,11 +71,13 @@ function insertionsFor(workflowId, step, profiles) {
 
 /**
  * 이 단계가 하는 일 없이 넘어가는가. 자기 계층의 판정만 본다 (ADR-0065).
+ * unit 단계는 `expect`의 조건도 모두 성립해야 넘어간다.
  * @returns {null | {reason: 'not-applicable' | 'moot', layer: string}}
  */
-export function passThroughOf(step, anyOfMatches) {
+export function passThroughOf(step, anyOfMatches, matches = null) {
   const layer = layerOfStep(step?.id) ?? (isUnitLayerStep(step?.id) ? 'unit' : null)
   if (!layer || !Array.isArray(anyOfMatches)) return null
+  if (layer === 'unit' && Array.isArray(matches) && !matches.every((m) => m?.found)) return null
   let reason = null
   for (const group of anyOfMatches) {
     if (!Array.isArray(group) || group.length === 0 || !group.every((m) => m?.found)) continue
@@ -845,7 +847,8 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     ? (step.expectAnyOf ?? []).map((g) => matchExpectations(evidence, g?.conditions))
     : null
 
-  const passThrough = passThroughOf(step, anyOfMatches)
+  const matches = evidence ? matchExpectations(evidence, step.expect) : null
+  const passThrough = passThroughOf(step, anyOfMatches, matches)
   const crossCheck = crossCheckTarget({
     capability: step.capability,
     evidence,
@@ -868,7 +871,6 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
   const speaksE2eApproval =
     (approval !== null && passThrough?.layer === 'e2e') || !!approvalNotice?.layers?.includes('e2e')
   const exemption = speaksE2eApproval ? exemptionTarget({ profiles, evidence }) : null
-  const matches = evidence ? matchExpectations(evidence, step.expect) : null
   const staleNotice = staleNoticeFor({ workflow, capabilities, profiles, evidence, matches, anyOfMatches, capability: step.capability })
   const mootCandidates =
     passThrough === null && isMootRedStep(workflow, stepId)

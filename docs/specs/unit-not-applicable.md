@@ -181,7 +181,8 @@ export function unitSkipProblemText(problem, judge)
    - `approval`: 승인이 `granted`가 아니다.
    - `no-layer`: 판정이 `applicable`인 계층이 ui · 통합 · E2E에 없다.
    - `no-result`: 판정이 `not-applicable`이 아닌 계층(판정 기록이 없는 계층 포함)의 결과가 통과가 아니다. 통과는 마지막
-     `test.<계층>.result`가 `passed` · `baseline-only`인 것이다. 그 kind의 기록이 하나도 없고 계층이 통합 · E2E면 마지막
+     `test.<계층>.result`가 `passed` · `baseline-only`인 것이다. `target`이 적힌 결과가 있으면 적힌 대상마다 마지막 결과도
+     통과여야 한다. 결과가 아예 없는 대상은 도구가 모른다. 그 kind의 기록이 하나도 없고 계층이 통합 · E2E면 마지막
      `test.<계층>.manual-result`가 `passed`인 것도 통과다. `changed-files`와 `human-check`는 통과가 아니다.
    - `no-red`: 판정이 `applicable`이고 마지막 `test.<계층>.red-proof`가 `confirmed`인 계층이 없다.
    - `no-layer`면 `no-red`는 넣지 않는다.
@@ -191,7 +192,7 @@ export function unitSkipProblemText(problem, judge)
    unit 계층 단계(C4) 가운데 `gate`에 `require-red-evidence`가 있는 첫 단계다. 그런 단계가 없으면 `null`이다.
 5. `unitSkipPendingOf`는 갈래가 있고, 단계가 unit 계층 단계이고, unit의 판정이 `not-applicable`이고, `passThrough`가 없을
    때만 값이 있다. 승인이 없으면 `approval`, 있으면 `entry`다.
-6. `lacksEarlierRed`는 갈래가 있고 unit의 판정이 `not-applicable`이며 ui · 통합 · E2E의 마지막 `red-proof`에 `confirmed`가
+6. `lacksEarlierRed`는 갈래가 있고 unit의 판정이 `not-applicable`이며 판정이 `applicable`인 ui · 통합 · E2E의 마지막 `red-proof`에 `confirmed`가
    하나도 없을 때 참이다.
 
 `unitSkipProblemText`의 글자:
@@ -373,12 +374,12 @@ export function renderUnitCrossCheck(finding)
 굽히지 않고 반환의 막힌 것 칸에 적습니다. 승인이 필요하면 지어내지 않고 같은 칸에 올립니다.
 
 unit을 해당 없음으로 판정했으면 테스트 계획에 구현을 할 계층을 적습니다. ui · 통합 · E2E 순서로 처음 해당 있음인
-계층입니다. 그 계층의 테스트는 구현 전에 실패해야 합니다.
+계층입니다. 그 계층의 테스트는 구현 전에 실패해야 합니다. 이런 변경이 데이터 레이어도 바꾸면 통합 계층은 해당 있음입니다.
 ```
 
 **`capabilities/implementation/agents/implementation.md`** — `e2e` 변형 줄 바로 뒤에 더한다.
 
-> 앞 계층이 해당 없음이어서 넘어왔으면, 처음 해당 있음인 계층의 변형이 이 변경의 구현을 모두 합니다. 그때도 그 계층의 red 증거가 먼저입니다 (ADR-0087).
+> 앞 계층이 해당 없음이어서 넘어왔으면, 처음 해당 있음인 계층의 변형이 이 변경의 구현을 합니다. 그때도 그 계층의 red 증거가 먼저입니다. 데이터 레이어의 변경은 그것을 쓸 수 있는 변형이 자기 계층의 red 뒤에 합니다. 그 변형이 해당 없음으로 넘어가면 쓰지 않고 멈춰 계약 고정으로 되돌립니다 (ADR-0087).
 
 **`capabilities/test-execution/agents/test-runner.md`**
 

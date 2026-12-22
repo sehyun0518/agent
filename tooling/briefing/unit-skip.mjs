@@ -29,6 +29,16 @@ function skippedJudge(input) {
   return verdictOf(input.evidence, 'unit', judge) === 'not-applicable' ? judge : null
 }
 
+/** 계층의 결과. 대상이 적힌 결과는 대상마다 마지막 것이 통과여야 하고, 아니면 통과하지 않은 것을 낸다. */
+function resultStatus(evidence, layer) {
+  const kind = `test.${layer}.result`
+  const byTarget = new Map()
+  for (const record of list(evidence)) {
+    if (record?.kind === kind && record.target) byTarget.set(record.target, record.status)
+  }
+  return [...byTarget.values()].find((status) => !PASSED.includes(status)) ?? lastStatus(evidence, kind)
+}
+
 const hasConfirmedRed = (evidence, layer) => lastStatus(evidence, `test.${layer}.red-proof`) === 'confirmed'
 
 /**
@@ -62,7 +72,7 @@ export function unitSkipProblems(input) {
   if (applicable.length === 0) problems.push({ code: 'no-layer' })
   for (const layer of OTHER_LAYERS) {
     if (verdictOf(evidence, layer, judge) === 'not-applicable') continue
-    let status = lastStatus(evidence, `test.${layer}.result`)
+    let status = resultStatus(evidence, layer)
     // 수동 검증 결과는 러너 결과가 한 건도 없을 때만 대신한다.
     if (status === null && MANUAL_LAYERS.includes(layer)) {
       status = lastStatus(evidence, `test.${layer}.manual-result`) === 'passed' ? 'passed' : null
@@ -130,13 +140,17 @@ export function unitSkippedTokens(input) {
 }
 
 /**
- * unit을 넘어갔고 앞에서 확인된 red가 하나도 없는가.
+ * unit을 넘어갔고 해당 있음인 계층에서 확인된 red가 하나도 없는가.
  * @param {{steps: object[], evidence: object[]|null|undefined}} input
  * @returns {boolean}
  */
 export function lacksEarlierRed(input) {
-  if (!skippedJudge(input)) return false
-  return !OTHER_LAYERS.some((layer) => hasConfirmedRed(input.evidence, layer))
+  const judge = skippedJudge(input)
+  if (!judge) return false
+  const { evidence } = input
+  return !OTHER_LAYERS.some(
+    (layer) => verdictOf(evidence, layer, judge) === 'applicable' && hasConfirmedRed(evidence, layer),
+  )
 }
 
 const PROBLEM_TEXT = {
