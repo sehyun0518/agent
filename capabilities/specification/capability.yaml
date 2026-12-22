@@ -64,6 +64,9 @@ completion:
   expectedStatus:
     contract-diff: recorded
 
+# 프로파일이 lint 키를 선언했으면 contract-diff를 적기 전에 그 명령을 돌린다 — 단계 안내가 보인다 (ADR-0086).
+lintCommand: before-record
+
 entrypoints:
   agents:
     - id: spec

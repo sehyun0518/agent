@@ -45,7 +45,7 @@ Capability manifest의 `requires`·`produces`·`evidence[].kind`에 쓰이는 �
 | `implementation.<phase>.completed` | 계층 구현 단계가 완료됨 (`logic-scaffold`·`logic`·`ui-scaffold`·`ui`·`integration`·`e2e`) | `implementation#<phase>` |
 | `documentation.completed` | 문서 갱신이 끝나고 변경 파일이 확정됨 | `documentation` |
 | `test.final.completed` | 최종 검증이 실행됨 | `test-execution#final` |
-| `test.baseline.completed` | 기준선이 실행됨 — 첫 구현 전의 트리에서 최종 검증과 같은 명령을 돌림 (ADR-0085) | `test-execution#baseline` |
+| `test.baseline.completed` | 기준선이 실행됨 — 첫 구현 전의 트리에서 최종 검증과 같은 명령(프로파일의 `lint` 키는 빼고)을 돌림 (ADR-0085 · ADR-0086) | `test-execution#baseline` |
 | `review.completed` | 최종 판정이 내려짐 (통과 여부는 `review-verdict` 증거가 담음) | `review` |
 
 `test.*.completed`는 "실행됐다"만 뜻한다. 통과/실패는 증거의 `status`가 담고, 그 판정은
@@ -119,8 +119,8 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | `test.e2e.human-check` | 러너가 있는 계층에서 러너가 판정하지 못해 사람이 확인한 잔여분 | `passed` · `failed` · `pending` |
 | `test.<layer>.applicability` | 이 변경에 그 계층이 해당되는지, 아니면 왜 아닌지 | `applicable` · `not-applicable` |
 | `documentation-impact` | 이 변경이 어떤 문서에 영향을 주는지, 없다면 왜 없는지 | `required` · `not-applicable` |
-| `test.baseline.result` | 첫 구현 전의 트리에서 최종 검증과 같은 명령을 한 번 돌린 결과와 실패 목록(`failures`). 판정 전의 실패가 이 변경이 만든 것인지 가르는 재료다 (ADR-0085) | `passed` · `failed` · `errored` |
-| `test.final.result` | 판정 직전 트리에서 러너가 있는 계층을 전부 다시 돌린 결과. 최종 검증 단계가 없는 흐름에서는 green 확인 단계가 남긴다 (ADR-0084) | `passed` · `failed` · `errored` · `baseline-only` |
+| `test.baseline.result` | 첫 구현 전의 트리에서 최종 검증과 같은 명령(프로파일의 `lint` 키는 빼고)을 한 번 돌린 결과와 실패 목록(`failures`). 판정 전의 실패가 이 변경이 만든 것인지 가르는 재료다 (ADR-0085 · ADR-0086) | `passed` · `failed` · `errored` |
+| `test.final.result` | 판정 직전 트리에서 러너가 있는 계층을 전부 다시 돌린 결과. 최종 검증 단계가 없는 흐름에서는 green 확인 단계가 남긴다 (ADR-0084). 프로파일이 `lint` 키를 선언했으면 lint 원본도 함께 담는다 — 없으면 `passed`여도 판정이 막힌다 (ADR-0086) | `passed` · `failed` · `errored` · `baseline-only` |
 | `review-findings` | 지적 목록 + 우선순위 + 소유자 | `recorded` |
 | `review-verdict` | 최종 판정과 판정한 트리 | `passed` · `failed` |
 | `policy-decision` | 정책 판정 기록 (허용/거부 + 근거 정책 id) | `allowed` · `denied` |

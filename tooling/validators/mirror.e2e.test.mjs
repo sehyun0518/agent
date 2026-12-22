@@ -1,5 +1,5 @@
 // 하네스 저장소에서 흐름 명령을 여는 사람이 실제로 읽는 파일을 본다 — 커밋된 생성물이다.
-// 생성기를 돌리지 않는다. 생성물과 소스의 어긋남은 `generate --check`가 따로 본다.
+// 생성기는 파일을 쓰지 않는 `generate --check`로만 돌려 생성물과 소스의 어긋남을 본다.
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -631,4 +631,40 @@ test('caller E3: 커밋된 /record 명령이 [--next]를 담고 설명에 --next
   const description = text.split('\n').find((line) => line.startsWith('description:'))
   assert.ok(description, 'description 줄')
   assert.ok(description.includes('--next'))
+})
+
+const REMAINING_RUNNER_SENTENCES = [
+  '테스트 설계로 되돌린 뒤에도 같습니다. 통합 · E2E에서 첫 실행부터 통과했는데 그 원인이 같은 계층의 구현 단계가 남긴 구현이면 `moot`가 아닙니다 — `rejected`로 적고 `summary`에 「첫 실행부터 통과 — 남은 구현」이라고 적습니다. 껍데기 변형이 없는 계층이면 구현 전 상태로 되돌린다고 반환에 적습니다. 부른 쪽이 남은 구현을 되돌린 패치 경로를 넘겼으면 `red-proof` 기록에 실행 출력 다음으로 그 패치를 `--artifact`로 하나 더 줍니다 (ADR-0086).',
+  '- 「다시 돌릴 명령」에 `lint` 줄이 있으면 프로파일이 lint 키를 선언한 것입니다. 계층 명령과 함께 돌리고 원본을 `--artifact`로 줍니다. lint가 실패하면 결과는 `failed`입니다 — 기준선은 lint를 돌리지 않으므로 lint 실패는 `baseline-only`가 될 수 없습니다. 되돌릴 곳은 실패한 파일을 쓴 단계라고 반환에 적습니다 (ADR-0086).',
+]
+const REMAINING_TESTER_SENTENCE =
+  '- 돌려 보니 같은 계층의 구현이 작업 트리에 남아 있어 구현 없이 실패하는 모습(red)을 볼 수 없으면, 테스트를 약하게 고치거나 구현을 되돌리지 않습니다. 반환의 막힌 것 칸에 `남은 구현 — red를 볼 수 없다 · <계층> · <남은 구현 파일 또는 「모른다」>`를 한 줄로 적습니다. 테스트를 다 썼으면 결과 칸은 「됐다」입니다 (ADR-0086).'
+const REMAINING_IMPLEMENTATION_SENTENCE =
+  '테스트 설계로 되돌린 뒤에도 같습니다. 되돌리거나 다시 적용하는 명령(`git restore` · `git apply` · 생성 명령 · 껍데기를 쓰는 쓰기 도구)이 실행 환경의 권한에 막히면 다른 표기로 같은 일을 하지 않습니다 — 리다이렉트로 HEAD 내용을 쓰거나, 다른 git 명령으로 바꾸거나, 패치를 손으로 옮겨 적지 않습니다. 반환의 막힌 것 칸에 `되돌림 막힘 — <막힌 명령> · <막은 쪽이 낸 까닭> · <작업 트리 상태>`를 적고 멈춥니다. 생성 명령이 쓰는 파일은 패치로 다시 적용하지 않고 생성 명령으로 맞춥니다 (ADR-0086).'
+const REMAINING_SPEC_SENTENCE =
+  '**계약 문서를 다 쓴 뒤 lint를 돌립니다** (ADR-0086). 단계 안내에 「기록 전에 돌릴 lint」 묶음이 있으면 `contract-diff`를 적기 전에 그 「돌리는 법」 줄을 돌립니다. 이 단계가 쓴 파일의 실패는 고치고 다시 돌립니다. 쓰지 않은 파일의 실패는 고치지 않고 반환의 막힌 것 칸에 적습니다. 돌린 원본은 통과했든 실패했든 `contract-diff` 기록에 `--artifact`로 하나 더 줍니다. 그 줄이 권한에 막히면 lint 도구를 직접 부르는 다른 표기로 대신하지 않고 막혔다고 적습니다. 묶음이 없으면 프로파일이 lint 키를 선언하지 않은 것이고 할 일이 없습니다.'
+
+for (const dir of ['.claude']) {
+  test(`rg E1: 커밋된 ${dir} 역할 문서 넷이 남은 구현 되돌림 · 멈춤 · lint 문장을 담고 기존 기준선 문장 순서가 그대로다`, () => {
+    const runner = read(`${dir}/agents/test-runner.md`)
+    inOrder(runner, BASELINE_TEST_RUNNER_SENTENCES.slice(0, 2))
+    inOrder(runner, [BASELINE_TEST_RUNNER_SENTENCES[1], REMAINING_RUNNER_SENTENCES[0]])
+    inOrder(runner, REMAINING_RUNNER_SENTENCES)
+    assert.match(read(`${dir}/agents/tester.md`), phrase(REMAINING_TESTER_SENTENCE))
+    inOrder(read(`${dir}/agents/implementation.md`), [
+      BASELINE_IMPLEMENTATION_SENTENCE,
+      REMAINING_IMPLEMENTATION_SENTENCE,
+      'UI 구현에서는:',
+    ])
+    inOrder(read(`${dir}/agents/spec.md`), [REMAINING_SPEC_SENTENCE, '## 다시 고정할 때'])
+  })
+}
+
+test('rg E2: 커밋된 생성물이 지금 소스로 다시 생성한 결과와 같다', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const r = spawnSync(process.execPath, ['tooling/generators/generate.mjs', '--check'], {
+    cwd: new URL('../../', import.meta.url),
+    encoding: 'utf8',
+  })
+  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`)
 })

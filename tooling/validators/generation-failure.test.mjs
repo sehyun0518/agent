@@ -3919,3 +3919,108 @@ test('caller I9: 임시 저장소로 낸 흐름 명령 열 개와 Codex 진입 �
     assert.ok(lineAt > note.index + note[0].length, '첫 단계 줄이 Codex 한 줄 뒤에 있어야 한다')
   } finally { cleanup(dir) }
 })
+
+const LINT_TITLE = '기록 전에 돌릴 lint'
+
+/** lint 선언 여부를 고르는 임시 저장소. 명령은 표시 파일에 한 줄 남기는 스크립트다. */
+function lintFixture({ lint = true } = {}) {
+  return execFixture((d) => ({
+    ...execUnit(d),
+    ...(lint ? { lint: { command: probeCommand(d, { label: 'l' }) } } : {}),
+  }))
+}
+
+function lintStep(dir, flow, stepId) {
+  const r = spawnSync(process.execPath,
+    [join(root, 'tooling/briefing/cli.mjs'), flow, stepId, '--profile', execProfile(dir), '--run', 'r1'],
+    { cwd: root, encoding: 'utf8', env: CLI_ENV })
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  return r.stdout
+}
+
+test('rg I1: lint를 선언한 프로파일 파일로 계약 고정 단계 안내가 기록 전에 돌릴 lint 묶음을 낸다', () => {
+  const dir = lintFixture()
+  try {
+    const out = lintStep(dir, 'change', 'specification')
+    const lines = out.split('\n')
+    const at = lines.indexOf(LINT_TITLE)
+    assert.notEqual(at, -1, out)
+    assert.equal(lines[at + 1], `  ${probeCommand(dir, { label: 'l' })}   ←  demo`, out)
+    assert.equal(lines[at + 2], `  돌리는 법  npm run exec -- lint --name specification-lint --profile ${execProfile(dir)} --run r1`, out)
+    assert.equal(lines[at + 3], '  · contract-diff를 적기 전에 돌린다 — 계약 문서를 다 쓴 뒤다 (ADR-0086)', out)
+    assert.equal(lines[at + 6], '', out)
+    assert.equal(lines[at + 7], '남겨야 하는 증거', out)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('rg I1: lint를 선언한 프로파일 파일로 최종 검증 안내가 lint 두 줄과 둘째 --artifact를 낸다', () => {
+  const dir = lintFixture()
+  try {
+    const lines = finalVerification(dir)
+    const at = lines.findIndex((l) => l.startsWith('  lint '))
+    assert.notEqual(at, -1, lines.join('\n'))
+    assert.equal(lines[at], `  lint         ${probeCommand(dir, { label: 'l' })}   ←  demo`)
+    assert.equal(lines[at + 1], `               돌리는 법  npm run exec -- lint --name final-verification-lint --profile ${execProfile(dir)} --run r1`)
+    assert.ok(lines[at + 2].startsWith('  어느 트리에서 돌렸는지는'), lines.join('\n'))
+    const how = lines.find((l) => l.includes('적는 법    npm run record'))
+    assert.ok(how.includes('--artifact .harness/runs/r1/final-verification-unit.txt --artifact .harness/runs/r1/final-verification-lint.txt'), how)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('rg I2: lint를 선언하지 않은 프로파일의 계약 고정 · 최종 검증 · 기준선 안내에는 lint 줄이 없다', () => {
+  const dir = lintFixture({ lint: false })
+  try {
+    for (const stepId of ['specification', 'final-verification', 'baseline']) {
+      const out = lintStep(dir, 'change', stepId)
+      assert.equal(out.includes(LINT_TITLE), false, stepId)
+      assert.equal(out.split('\n').some((l) => l.startsWith('  lint ')), false, `${stepId}\n${out}`)
+      assert.equal(out.includes('final-verification-lint'), false, stepId)
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('rg I2: lint를 선언한 프로파일이어도 기준선 안내에는 lint 줄이 없다', () => {
+  const dir = lintFixture()
+  try {
+    const out = lintStep(dir, 'change', 'baseline')
+    assert.ok(out.includes('다시 돌릴 명령'), out)
+    assert.equal(out.split('\n').some((l) => l.startsWith('  lint ')), false, out)
+    assert.equal(out.includes('-lint.txt'), false, out)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('rg I3: lint를 선언한 프로파일의 bugfix-light unit-green 안내가 lint 줄과 unit-green-lint 이름을 낸다', () => {
+  const dir = lintFixture()
+  try {
+    const lines = lintStep(dir, 'bugfix-light', 'unit-green').split('\n')
+    const at = lines.findIndex((l) => l.startsWith('  lint '))
+    assert.notEqual(at, -1, lines.join('\n'))
+    assert.ok(lines[at + 1].includes('--name unit-green-lint'), lines.join('\n'))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+function lintValidateProfile(keys) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'harness-lint-key-')))
+  mkdirSync(join(dir, '.agent-harness'), { recursive: true })
+  const commands = Object.fromEntries(keys.map((k) => [k, { command: 'echo x' }]))
+  writeFileSync(profileOf(dir), JSON.stringify({ schemaVersion: 1, id: 'demo', kind: 'repository', namespace: 'demo', packs: [], commands }))
+  return dir
+}
+
+test('rg I4: lint를 선언한 프로파일을 검증 CLI가 받아들인다', () => {
+  const dir = lintValidateProfile(['test.unit', 'lint'])
+  try {
+    const r = validateProfile(dir)
+    assert.equal(/commands "lint"/.test(r.stdout + r.stderr), false, r.stdout + r.stderr)
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('rg I4: lint.docs 키는 고정 메시지로 막힌다', () => {
+  const dir = lintValidateProfile(['test.unit', 'lint.docs'])
+  try {
+    const r = validateProfile(dir)
+    assert.notEqual(r.status, 0, r.stdout + r.stderr)
+    assert.ok((r.stdout + r.stderr).includes('commands "lint.docs": 어느 변형의 commandKey도 아니고 규약 키도 아니다.'), r.stdout + r.stderr)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

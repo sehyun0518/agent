@@ -57,6 +57,9 @@ base:
     - symptom: 다시 고정 뒤 red 판정 rejected — 남은 구현으로 첫 실행부터 통과
       owner: implementation
       exception: 테스트를 고치지 않는다. 구현을 패치로 남기고 스캐폴드 변형으로 껍데기로 되돌린다. 스캐폴드 단계가 없는 흐름은 자격 밖이다.
+    - symptom: 남은 구현으로 red를 볼 수 없음 — 테스트 설계로 되돌린 뒤 · 통합 · E2E 포함
+      owner: implementation
+      exception: 테스트를 고치지 않는다. 구현을 패치로 남기고 구현 전 상태로 되돌린 뒤 red를 다시 본다. 스캐폴드 변형이 있는 계층은 그 변형이, 없는 계층은 부른 쪽이 되돌린다. 생성물은 생성 명령으로 맞춘다. 되돌리는 명령이 막히면 멈춘다.
     - symptom: 문서 누락·설명과 계약 불일치
       owner: documentation
       exception: manifest가 단일 출처다. 계약 자체가 틀렸으면 specification으로 넘긴다.

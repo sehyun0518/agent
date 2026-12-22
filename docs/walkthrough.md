@@ -139,9 +139,9 @@ artifact: docs/specs/{feature}.md#documentation-impact
 계약 고정 단계가 `specification.test-plan`에 순수 함수, UI, 통합 경계, 사용자 여정과
 각 계층의 적용 여부를 기록한다. 이후 한 호출은 계층 하나만 다룬다.
 
-그 전에 `baseline`(`test-execution#baseline`)이 첫 구현 전의 트리에서 최종 검증과 같은 명령을 한 번
-돌려 실패 목록을 남긴다. 뒤의 실패가 전부 그 목록과 같으면 `baseline-only`로 적고 판정까지 간다
-(ADR-0085).
+그 전에 `baseline`(`test-execution#baseline`)이 첫 구현 전의 트리에서 최종 검증과 같은 명령(프로파일의
+`lint` 키는 빼고)을 한 번 돌려 실패 목록을 남긴다. 뒤의 실패가 전부 그 목록과 같으면
+`baseline-only`로 적고 판정까지 간다 (ADR-0085 · ADR-0086).
 
 ```text
 test-design#unit → unit red → implementation#logic → unit green

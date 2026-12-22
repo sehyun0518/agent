@@ -19,8 +19,12 @@ commands:
   test.e2e:
     command: node --test tooling/validators/mirror.e2e.test.mjs
     description: 커밋된 생성물을 읽는다 — 이 저장소에서 흐름 명령을 여는 사람이 보는 것.
+  lint:
+    command: npm run lint:md
+    description: 문서 형식 검사(markdownlint)만 한다. 계약 고정 단계 끝과 최종 검증이 돌린다.
   # `test.ui`는 없다 — 화면이 없어 그 계층은 계약 고정 단계가 해당 없음으로 판정한다.
-  # 전체 검사는 `npm run check`다. 코어가 찾는 키가 아니라 여기 적지 않는다.
+  # 전체 검사 `npm run check`는 여기 적지 않는다 — 생성물 대조(`generate --check`)가 섞여
+  # 되돌린 중간 상태와 계약 고정 시점에 늘 실패한다. `lint`에는 lint만 담는다 (ADR-0086).
 
 # 화면이 없다. 화면 팩이 끼우는 접근성 점검 단계는 이 저장소의 흐름에 붙지 않는다.
 packs: []

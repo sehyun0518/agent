@@ -54,6 +54,9 @@ test suite → Test Execution#<layer> → red-proof 또는 green result → Impl
 명령을 한 번 돌려 `test.baseline.result`와 실패 목록을 남깁니다. 기준선은 테스트를 쓰지 않고 red를
 확인하지 않으며, 다음 단계의 기록보다 먼저 적어야 합니다
 ([ADR-0085](../../docs/adr/0085-baseline-failures-and-red-after-refreeze.md)).
+프로파일이 `lint` 키를 선언했으면 `final`은 계층 명령 뒤에 그 명령도 돌리고 원본을 함께 담습니다.
+`baseline`은 lint를 돌리지 않으므로 lint 실패는 `baseline-only`가 될 수 없습니다
+([ADR-0086](../../docs/adr/0086-remaining-impl-revert-and-lint-key.md)).
 
 명령 문자열과 작업 디렉터리는 소비 저장소의 `.agent-harness/profile.yaml`이 제공합니다.
 명령 키가 없으면 실행을 추측하지 않고 `precondition-unmet`으로 처리합니다. 그 명령은
@@ -68,10 +71,14 @@ test suite → Test Execution#<layer> → red-proof 또는 green result → Impl
 
 실패가 전부 기준선의 실패와 같으면(명령 키 · 대상 · 실패 종류 · 테스트 이름이 다 같음) `failed`
 대신 `baseline-only`로 적고 실패마다 `--failure`를 붙입니다. red 판정에서도 기준선과 같은 실패는
-빼고 봅니다. 계약을 다시 고정한 뒤 남은 구현 때문에 첫 실행부터 통과해 red가 `rejected`면 Test
-Design이 아니라 스캐폴드 단계로 되돌립니다
+빼고 봅니다. 남은 구현 때문에 첫 실행부터 통과해 red가 `rejected`면 Test Design이 아니라 구현
+쪽으로 되돌립니다. 계층(unit · ui · 통합 · E2E)과 계기(계약 다시 고정 · 테스트 설계로 되돌림)를
+가리지 않습니다. 스캐폴드 단계가 있으면 그 단계로, 없으면 부른 쪽이 구현 전 상태로 되돌리고 그
+패치를 새 `red-proof`에 붙입니다. 남은 구현 때문의 첫 통과는 `moot`가 아닙니다. 되돌리는 명령이
+권한에 막히면 다른 표기로 대신하지 않고 멈춥니다
 ([operations.md 1.4.1](../../docs/operations.md) ·
-[ADR-0085](../../docs/adr/0085-baseline-failures-and-red-after-refreeze.md)).
+[ADR-0085](../../docs/adr/0085-baseline-failures-and-red-after-refreeze.md) ·
+[ADR-0086](../../docs/adr/0086-remaining-impl-revert-and-lint-key.md)).
 
 | 상황 | 처리 방식 |
 |---|---|

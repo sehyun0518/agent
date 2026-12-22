@@ -9,6 +9,7 @@ import { execInvocation, artifactStem, artifactFileName } from './exec.mjs'
 import { crossCheckTarget, findCrossCheck, renderCrossCheck } from './cross-check.mjs'
 import { exemptionTarget, findExemption, exemptLine, refusalLine, renderExemptionNotice } from './exemption.mjs'
 import { layerOfStep } from '../validators/layer-applicability.mjs'
+import { LINT_KEY } from '../validators/command-keys.mjs'
 import { DEFAULT_SPECIFICATION_DIRECTORY, findSpecificationDirectoryProblem } from '../validators/profile-specification.mjs'
 
 /** `gate:`가 문자열일 수도 배열일 수도 있다. */
@@ -549,6 +550,10 @@ function rerunFor(capability, variant, profiles, evidence) {
     }
     layers.push({ layer: id, notApplicable: applicability === 'not-applicable', ...commandFor(sibling, profiles) })
   }
+  if (variant.lintCommand === 'rerun') {
+    const lint = lintCommandFor(profiles)
+    if (lint) layers.push({ layer: 'lint', notApplicable: false, ...lint })
+  }
   return layers
 }
 
@@ -735,6 +740,18 @@ export function commandFor(variant, profiles) {
   return { key, command: null, sawCommands }
 }
 
+/**
+ * 프로파일이 선언한 lint 명령. 명령도 대상도 없으면 null.
+ * 찾는 순서 · 반환 모양은 commandFor({ commandKey: LINT_KEY }, profiles)와 같다.
+ * @param {Array<object>} profiles
+ * @returns {null | {key: 'lint', command: string|null, cwd?: string, from: string, targets?: Array<{name: string, command: string|null, cwd?: string, description?: string}>}}
+ */
+export function lintCommandFor(profiles) {
+  if (!Array.isArray(profiles)) return null
+  const found = commandFor({ commandKey: LINT_KEY }, profiles)
+  return found && (found.command || found.targets) ? found : null
+}
+
 /** 이 계층의 라이브러리·파일 규약. 도메인에서 왔으면 제안이다 (ADR-0037). */
 function testLayerFor(variantId, profiles) {
   if (!variantId) return null
@@ -890,6 +907,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
       : null,
     rerun: standIn ? rerunFor(capability, standIn.sibling, profiles, evidence) : ownRerun,
     ...(standIn ? { rerunStandsIn: { kind: standIn.kind, title: standIn.sibling.title } } : {}),
+    lintBeforeRecord: (variant?.lintCommand ?? capability?.lintCommand) === 'before-record' ? lintCommandFor(profiles) : null,
     testLayer: testLayerFor(step.variant, profiles),
     specification: specificationFor(capability, variant, profiles),
     dependsOn: step.dependsOn ?? [],
@@ -1624,6 +1642,22 @@ export function renderStepBriefing(b) {
   }
 
   if (b.evidence.length && !b.passThrough) {
+    if (b.lintBeforeRecord) {
+      const lint = b.lintBeforeRecord
+      out.push('', '기록 전에 돌릴 lint')
+      if (lint.command) out.push(bullet([`${lint.command}${lint.cwd ? `   (cwd: ${lint.cwd})` : ''}   ←  ${lint.from}`]))
+      for (const target of lint.targets ?? []) {
+        out.push(bullet([`${target.name}: ${target.command ?? '— 명령이 채워지지 않았다'}`]))
+      }
+      for (const line of execInvocations(lint, b, 'lint')) out.push(bullet([`돌리는 법  ${line}`]))
+      out.push(
+        bullet([
+          '· contract-diff를 적기 전에 돌린다 — 계약 문서를 다 쓴 뒤다 (ADR-0086)',
+          '· 이 단계가 쓴 파일의 실패는 고치고 다시 돌린다. 쓰지 않은 파일의 실패는 고치지 않고 반환의 막힌 것에 적는다',
+          '· 원본을 contract-diff 기록에 --artifact로 하나 더 준다 — 통과했든 실패했든',
+        ]),
+      )
+    }
     out.push('', halted ? '남겨야 하는 증거  (이 흐름에서는 남기지 않는다 — 위 경고)' : '남겨야 하는 증거')
     for (const e of b.evidence) {
       if (!e?.kind) continue
