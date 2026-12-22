@@ -6,9 +6,26 @@ import { compareTree, TREE_KINDS } from './tree.mjs'
 import { BASELINE_KIND, BASELINE_ONLY, baselineOf, compareWithBaseline } from './baseline.mjs'
 import { refreezeRedNoticeOf } from './refreeze.mjs'
 import { execInvocation, artifactStem, artifactFileName } from './exec.mjs'
-import { crossCheckTarget, findCrossCheck, renderCrossCheck } from './cross-check.mjs'
+import {
+  crossCheckTarget,
+  findCrossCheck,
+  renderCrossCheck,
+  unitCrossCheckTarget,
+  findUnitCrossCheck,
+  renderUnitCrossCheck,
+} from './cross-check.mjs'
+import {
+  unitEscapeJudge,
+  unitSkipProblems,
+  allLayersSkippedBy,
+  unitVerdictBlock,
+  unitSkipPendingOf,
+  unitSkippedTokens,
+  lacksEarlierRed,
+  unitSkipProblemText,
+} from './unit-skip.mjs'
 import { exemptionTarget, findExemption, exemptLine, refusalLine, renderExemptionNotice } from './exemption.mjs'
-import { layerOfStep } from '../validators/layer-applicability.mjs'
+import { layerOfStep, isUnitLayerStep } from '../validators/layer-applicability.mjs'
 import { LINT_KEY } from '../validators/command-keys.mjs'
 import { DEFAULT_SPECIFICATION_DIRECTORY, findSpecificationDirectoryProblem } from '../validators/profile-specification.mjs'
 
@@ -57,7 +74,7 @@ function insertionsFor(workflowId, step, profiles) {
  * @returns {null | {reason: 'not-applicable' | 'moot', layer: string}}
  */
 export function passThroughOf(step, anyOfMatches) {
-  const layer = layerOfStep(step?.id)
+  const layer = layerOfStep(step?.id) ?? (isUnitLayerStep(step?.id) ? 'unit' : null)
   if (!layer || !Array.isArray(anyOfMatches)) return null
   let reason = null
   for (const group of anyOfMatches) {
@@ -66,14 +83,15 @@ export function passThroughOf(step, anyOfMatches) {
       if (expectation?.evidence === `test.${layer}.applicability` && expectation?.status === 'not-applicable') {
         return { reason: 'not-applicable', layer }
       }
-      if (expectation?.evidence === `test.${layer}.red-proof` && expectation?.status === 'moot') reason = 'moot'
+      // unit에는 moot가 없다.
+      if (layer !== 'unit' && expectation?.evidence === `test.${layer}.red-proof` && expectation?.status === 'moot') reason = 'moot'
     }
   }
   return reason ? { reason, layer } : null
 }
 
 /** 해당 없음 판정에 사람의 승인 기록이 붙어야 하는 계층 (ADR-0004). */
-export const APPROVAL_LAYERS = ['integration', 'e2e']
+export const APPROVAL_LAYERS = ['unit', 'integration', 'e2e']
 
 /**
  * 해당 없음으로 넘어가는 계층에 승인이 필요한가, 있는가 (ADR-0066).
@@ -548,7 +566,8 @@ function rerunFor(capability, variant, profiles, evidence) {
     for (const record of Array.isArray(evidence) ? evidence : []) {
       if (record?.kind === `test.${id}.applicability`) applicability = record.status
     }
-    layers.push({ layer: id, notApplicable: applicability === 'not-applicable', ...commandFor(sibling, profiles) })
+    // unit은 해당 없음이어도 돌린다 — 있던 테스트가 깨지지 않았는지 본다.
+    layers.push({ layer: id, notApplicable: id !== 'unit' && applicability === 'not-applicable', ...commandFor(sibling, profiles) })
   }
   if (variant.lintCommand === 'rerun') {
     const lint = lintCommandFor(profiles)
@@ -861,6 +880,19 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
         })
       : null
 
+  const unitInput = { steps, evidence }
+  const unitJudge = unitEscapeJudge(steps)
+  const noCheckJudge = allLayersSkippedBy(unitInput)
+  const unitPending = unitSkipPendingOf({ step, steps, evidence, passThrough })
+  const shortage = step.capability === 'review' ? unitSkipProblems(unitInput) : null
+  const unitCrossCheck = unitCrossCheckTarget({
+    capability: step.capability,
+    evidence,
+    filePatterns: testLayerFor('unit', profiles)?.filePatterns,
+    otherPatterns: ['ui', 'integration', 'e2e'].flatMap((layer) => testLayerFor(layer, profiles)?.filePatterns ?? []),
+  })
+  const unitBlock = unitVerdictBlock({ steps, evidence, judge: applicabilityJudgeStep(steps, capabilities) })
+
   const requested = flowRequestedEvidence(steps, step.id, declaredKinds)
   const ownRerun = rerunFor(capability, variant, profiles, evidence)
   const standIn = ownRerun === null ? standInFor(capability, requested) : null
@@ -899,7 +931,11 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     ...(approvalNotice ? { approvalNotice: { ...approvalNotice, recordStep } } : {}),
     ...(deviationNotice ? { deviationNotice: { ...deviationNotice, recordStep } } : {}),
     ...(staleNotice ? { staleNotice } : {}),
-    ...(mootCandidates ? { mootCandidates } : {}),
+    ...(mootCandidates ? { mootCandidates: lacksEarlierRed(unitInput) ? { candidates: [] } : mootCandidates } : {}),
+    ...(noCheckJudge ? { noCheck: { judge: noCheckJudge } } : {}),
+    ...(unitPending ? { unitSkip: { pending: unitPending } } : {}),
+    ...(shortage?.length ? { unitShortage: { problems: shortage, judge: unitJudge } } : {}),
+    ...(unitCrossCheck ? { unitCrossCheck } : {}),
     baselineFailures: baselineFailuresFor(steps, step, step.capability, evidence),
     baselineComparisons: baselineComparisonsFor(steps, matches, anyOfMatches, evidence),
     refreezeRedNotice: Array.isArray(evidence)
@@ -924,10 +960,11 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     approval,
     ...(approval !== null ? { approvalRecordStep: recordStep } : {}),
     neededBy: neededByOf(steps, step.id),
-    blocked: blockedByJudgement(steps, evidence),
+    blocked: [...blockedByJudgement(steps, evidence), ...(unitBlock ? [unitBlock] : [])],
     external: externalConditions(step, declaredKinds),
     assumed: Array.isArray(workflow.assumes) ? workflow.assumes : [],
     requires: variant?.requires ?? capability?.requires ?? [],
+    skippedTokens: unitSkippedTokens(unitInput),
     // 허용 status를 함께 낸다 (ADR-0052).
     evidence: [
       ...declaredEvidence,
@@ -1102,14 +1139,18 @@ export function stepsAfter(workflow, stepId, profiles) {
 /**
  * 넘어가는 단계를 묶을 때 이 안내의 자리.
  * @param {object|null|undefined} b buildStepBriefing이 낸 안내(CLI가 exemption을 채운 뒤)
- * @returns {{role: 'work'} | {role: 'pass'} | {role: 'stop', reasons: Array<'blocked'|'approval'|'deviation'|'stale'>}}
+ * @returns {{role: 'work'} | {role: 'pass'} | {role: 'stop', reasons: Array<'blocked'|'approval'|'deviation'|'stale'|'entry'>}}
  */
 export function bundleRoleOf(b) {
-  if (!b || typeof b !== 'object' || !b.passThrough) return { role: 'work' }
+  if (!b || typeof b !== 'object') return { role: 'work' }
+  if (!b.passThrough) {
+    const pending = b.unitSkip?.pending
+    return pending ? { role: 'stop', reasons: [pending.reason] } : { role: 'work' }
+  }
   const exempt = b.passThrough.layer === 'e2e' && findExemption(b.exemption)?.exempt === true
   const deviation = b.deviationNotice
   const reasons = [
-    Array.isArray(b.blocked) && b.blocked.length > 0 && 'blocked',
+    ((Array.isArray(b.blocked) && b.blocked.length > 0) || b.noCheck) && 'blocked',
     b.approval === 'missing' && !exempt && 'approval',
     Array.isArray(deviation?.records) && deviation.records.length > 0 && deviation.approval !== 'granted' && 'deviation',
     b.staleNotice && 'stale',
@@ -1129,7 +1170,7 @@ export function passThroughNoticeLines(b) {
 /**
  * @param {object} start 부른 단계의 안내
  * @param {object[]} following 진행 순서로 그 뒤 단계들의 안내. 첫 'pass'가 아닌 것 뒤는 보지 않는다
- * @returns {null | {steps: Array<{step: string, reason: 'not-applicable'|'moot', layer: string, notices: string[]}>, next: null | {step: string, stop: null | Array<'blocked'|'approval'|'deviation'|'stale'>}}}
+ * @returns {null | {steps: Array<{step: string, reason: 'not-applicable'|'moot', layer: string, notices: string[]}>, next: null | {step: string, stop: null | Array<'blocked'|'approval'|'deviation'|'stale'|'entry'>}}}
  */
 export function passThroughBundleOf(start, following) {
   if (bundleRoleOf(start).role !== 'pass') return null
@@ -1139,7 +1180,7 @@ export function passThroughBundleOf(start, following) {
 /**
  * 진행 순서로 뒤 단계 안내들을 보고, 할 일이 있는 단계 앞까지 넘어가는 단계를 모은다.
  * @param {object[]} following 진행 순서로 뒤 단계들의 안내. 첫 'pass'가 아닌 것 뒤는 보지 않는다
- * @returns {{steps: Array<{step: string, reason: 'not-applicable'|'moot', layer: string, notices: string[]}>, next: null | {step: string, stop: null | Array<'blocked'|'approval'|'deviation'|'stale'>}}}
+ * @returns {{steps: Array<{step: string, reason: 'not-applicable'|'moot', layer: string, notices: string[]}>, next: null | {step: string, stop: null | Array<'blocked'|'approval'|'deviation'|'stale'|'entry'>}}}
  */
 export function bundleAfter(following) {
   const steps = []
@@ -1167,6 +1208,7 @@ const STOP_REASON_TEXT = {
   approval: '사람의 승인 기록이 없다 (ADR-0066)',
   deviation: '승인되지 않은 계약 이탈 기록이 있다 (ADR-0078)',
   stale: '앞 단계를 다시 한 뒤로 이 단계의 근거가 낡았을 수 있다 (ADR-0080)',
+  entry: '먼저 있어야 하는 기록이 아직 없다 (ADR-0087)',
 }
 
 /**
@@ -1205,6 +1247,7 @@ export function renderPassThroughBundle(bundle, workflowId, selectors = '') {
 function noticeLinesOf(b) {
   const out = []
   out.push(...renderCrossCheck(findCrossCheck(b.crossCheck)))
+  out.push(...renderUnitCrossCheck(findUnitCrossCheck(b.unitCrossCheck)))
   const exemption = findExemption(b.exemption)
   let approvalNotice = b.approvalNotice
   if (exemption?.exempt === true && approvalNotice) {
@@ -1274,6 +1317,37 @@ export function insertedStep(workflow, stepId, profiles) {
 }
 
 const bullet = (lines) => lines.map((l) => `  ${l}`).join('\n')
+
+/** unit이 해당 없음인데 아직 넘어갈 수 없는 단계의 구역. */
+function renderUnitPending(b) {
+  const pending = b.unitSkip?.pending
+  if (!pending) return []
+  const why =
+    pending.reason === 'approval'
+      ? [
+          '⚠ 사람의 승인 기록이 없다 — unit 계층의 해당 없음은 approval-record = granted가 있어야 넘어간다 (ADR-0087)',
+          `  적는 법  npm run record -- ${b.workflow} ${pending.judge} approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>${recordSelectors(b)}`,
+        ]
+      : ['⚠ 넘어가기 전에 있어야 하는 기록이 없다 — 아래 「먼저 있어야 하는 것」을 본다']
+  return [
+    '',
+    'unit 계층이 해당 없음으로 판정됐다 — 아직 넘어갈 수 없다',
+    ...why.map((line) => bullet([line])),
+    bullet(['이 단계를 수행하지 않고 증거도 남기지 않는다.']),
+  ]
+}
+
+/** 판정 단계에 보이는, unit을 넘어간 변경의 모자란 것. */
+function renderUnitShortage(b) {
+  const shortage = b.unitShortage
+  if (!shortage || b.noCheck) return []
+  return [
+    '',
+    '⚠ 판정으로 갈 수 없다 — unit 계층을 넘어간 변경인데 확인이 모자란다 (ADR-0087)',
+    ...shortage.problems.map((p) => `  · ${unitSkipProblemText(p, shortage.judge)}`),
+    '  이대로는 review-verdict = passed를 기록 명령이 거절한다',
+  ]
+}
 
 // 조건이 보는 kind가 다른 값이나 다른 단계로 적혀 있을 때 그 값을 말한다 (ADR-0069).
 function mismatchOf(match) {
@@ -1405,28 +1479,40 @@ export function renderStepBriefing(b) {
   }
 
   // 판정이 이 흐름의 뒤 단계와 어긋난다. 어느 단계의 안내에서든 맨 위에 말한다.
-  const judgedHere = (b.blocked ?? []).some((block) => block.from === b.step)
-  const halted = !!b.blocked?.length && !judgedHere
-  if (b.blocked?.length) {
+  const blocks = b.blocked ?? []
+  const stuck = blocks.length > 0 || !!b.noCheck
+  const judgedHere = blocks.some((block) => block.from === b.step) || (!!b.noCheck && b.noCheck.judge === b.step)
+  const halted = stuck && !judgedHere
+  if (stuck) {
     out.push('', '⚠ 이 흐름으로는 끝까지 갈 수 없다')
-    for (const block of b.blocked) {
+    for (const block of blocks) {
       out.push(
         bullet([
           `${block.evidence} 가 ${block.actual} 로 판정됐는데 ${block.step} 단계는 ${block.wanted} 여야 열린다`,
         ]),
       )
     }
-    out.push(
-      bullet([
-        b.blocked.some((block) => block.evidence === 'documentation-impact')
-          ? '판정을 굽히지 않는다. 여기서 멈추고 그 판정으로 끝까지 갈 수 있는 흐름으로 옮긴다 (ADR-0067 · ADR-0084).'
-          : '판정을 굽히지 않는다. 여기서 멈추고 그 계층의 단계가 있는 흐름으로 옮긴다 (ADR-0045 · ADR-0067).',
-      ]),
-    )
+    if (b.noCheck) {
+      out.push(bullet(['네 계층(unit · ui · integration · e2e)이 모두 해당 없음으로 판정됐다 — 승인이 있어도 판정으로 갈 수 없다 (ADR-0087)']))
+      out.push(bullet(['바뀐 것을 확인할 계층을 다시 판정하거나, 멈추고 사람에게 알린다']))
+    }
+    if (blocks.length > 0) {
+      const move = blocks.some(
+        (block) => block.evidence === 'documentation-impact' || block.evidence === 'test.unit.applicability',
+      )
+      out.push(
+        bullet([
+          move
+            ? '판정을 굽히지 않는다. 여기서 멈추고 그 판정으로 끝까지 갈 수 있는 흐름으로 옮긴다 (ADR-0067 · ADR-0084).'
+            : '판정을 굽히지 않는다. 여기서 멈추고 그 계층의 단계가 있는 흐름으로 옮긴다 (ADR-0045 · ADR-0067).',
+        ]),
+      )
+    }
     // 판정을 낸 단계는 예외다 — 판정을 정정하려면 거기에 다시 적어야 한다.
     if (!judgedHere) out.push(bullet(['아래는 참고다. 이 단계를 수행하지 않고 증거도 남기지 않는다.']))
   }
 
+  out.push(...renderUnitShortage(b))
   out.push(...noticeLinesOf(b))
   out.push(...renderRefreezeRedNotice(b.refreezeRedNotice))
 
@@ -1439,6 +1525,9 @@ export function renderStepBriefing(b) {
     out.push(bullet([why, '역할을 부르지 않고 증거도 남기지 않는다. 다음 단계로 간다.']))
     out.push(...passThroughApprovalLines(b))
   }
+  out.push(...renderUnitPending(b))
+  // 이 단계를 수행하지 않으면 돌릴 것도 남길 것도 없다.
+  const idle = !!b.passThrough || !!b.unitSkip?.pending
   out.push(...renderPassThroughBundle(b.passThroughBundle, b.workflow, recordSelectors(b)))
 
   if (b.specification?.problem) {
@@ -1461,7 +1550,7 @@ export function renderStepBriefing(b) {
     )
   }
 
-  if (b.command && !b.passThrough) {
+  if (b.command && !idle) {
     out.push('', '돌릴 명령')
     if (b.command.command || b.command.targets) {
       if (b.command.command) {
@@ -1532,7 +1621,7 @@ export function renderStepBriefing(b) {
 
   out.push(...renderBaselineFailures(b.baselineFailures))
 
-  if (b.testLayer && !b.passThrough) {
+  if (b.testLayer && !idle) {
     out.push('', b.testLayer.suggested ? '이 계층의 규약  (제안)' : '이 계층의 규약')
     if (b.testLayer.suggested) {
       out.push(bullet([`이 저장소는 안 적었다. ${b.testLayer.from}이 쓰는 것을 보여준다`]))
@@ -1638,10 +1727,15 @@ export function renderStepBriefing(b) {
 
   if (b.requires.length) {
     out.push('', '요구 토큰')
-    out.push(bullet(b.requires.map((token) => (b.assumed?.includes(token) ? `${token}   (흐름 밖에서 충족된 전제 — assumes)` : token))))
+    const note = (token) => {
+      if (b.assumed?.includes(token)) return '   (흐름 밖에서 충족된 전제 — assumes)'
+      if (b.skippedTokens?.includes(token)) return '   (unit 계층 해당 없음 — 이 실행에서는 채워지지 않는다)'
+      return ''
+    }
+    out.push(bullet(b.requires.map((token) => `${token}${note(token)}`)))
   }
 
-  if (b.evidence.length && !b.passThrough) {
+  if (b.evidence.length && !idle) {
     if (b.lintBeforeRecord) {
       const lint = b.lintBeforeRecord
       out.push('', '기록 전에 돌릴 lint')

@@ -25,6 +25,7 @@ import {
   findLayerStepsWithoutEscape,
   findLayerEntriesBlockedByPreviousLayer,
   findUnproducedVerdicts,
+  findUnitSkipProblems,
 } from './layer-applicability.mjs'
 import { findMissingScaffolds } from './workflow-scaffold.mjs'
 import { findVendorNames } from './vendor-names.mjs'
@@ -614,6 +615,17 @@ function checkWorkflowTokens(file, doc) {
 
   for (const missing of findUnproducedVerdicts(steps, CAPABILITIES)) {
     fail(file, `${missing}: 그 판정을 내는 단계가 흐름 안에 없다. (ADR-0038)`)
+  }
+
+  // unit을 넘어가는 갈래는 승인과 기준선 · 최종 검증 조건을 함께 둬야 한다 (ADR-0087).
+  const unitSkipText = {
+    'no-branch':
+      'test.unit.applicability = not-applicable 묶음이 없다. unit을 넘어간 실행이 이 단계에서 선다.',
+    'no-approval': 'unit 해당 없음 묶음에 approval-record = granted가 없다. 승인 없이 unit을 넘어간다.',
+    'dropped-condition': 'unit 해당 없음 묶음에 기준선 또는 최종 검증 조건이 빠졌다.',
+  }
+  for (const { step, problem } of findUnitSkipProblems(steps)) {
+    fail(file, `step:${step}: ${unitSkipText[problem]} (ADR-0087)`)
   }
 
   for (const { step, scaffold } of findMissingScaffolds(steps, graph, CAPABILITIES, doc.assumes ?? [])) {

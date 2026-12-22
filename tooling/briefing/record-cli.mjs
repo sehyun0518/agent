@@ -18,8 +18,10 @@ import { TREE_KINDS, workingTreeSha, workingTreeChanges, headFacts } from './tre
 import { exemptionTarget, findExemption } from './exemption.mjs'
 import { readEvidenceRecords } from './evidence.mjs'
 import { checkBaselineRecord } from './baseline.mjs'
+import { allLayersSkippedBy, unitEscapeJudge, unitSkipProblems, unitSkipProblemText } from './unit-skip.mjs'
 import {
   applicabilityRecordNotice,
+  allSkippedRecordNotice,
   buildRecord,
   checkRecord,
   checkArtifactValues,
@@ -52,7 +54,8 @@ const USAGE =
   '        [--and <kind> <status> [--summary "<한 줄>"] [--artifact <경로>]... [--produced-by <capability[#variant]>]]...\n' +
   '        [--profile <경로>] [--run <runId>] [--dry-run] [--next]'
 
-const NOTICE_KINDS = ['test.integration.applicability', 'test.e2e.applicability']
+const NOTICE_KINDS = ['test.unit.applicability', 'test.integration.applicability', 'test.e2e.applicability']
+const LAYER_KINDS = ['unit', 'ui', 'integration', 'e2e'].map((layer) => `test.${layer}.applicability`)
 
 const args = process.argv.slice(2)
 const { paths: profilePaths, used } = profileArgs(args)
@@ -200,15 +203,32 @@ const baselineChecks = records.map((record, i) => ({
   status: items[i].entry.status,
   ...checkBaselineRecord({ record, steps: workflow?.steps ?? [], evidence: currentEvidence }),
 }))
-const baselineRefused = baselineChecks
+// unit을 넘어간 변경은 다른 계층의 확인이 모자라면 passed 판정을 적지 않는다 (ADR-0087).
+// 이번 묶음에서 함께 적는 증거까지 센다.
+const isPassedVerdict = (record) => record.kind === 'review-verdict' && record.status === 'passed'
+const evidenceAfter = () => readEvidenceRecords(parseYaml(result.text)).records
+const unitProblems =
+  step?.capability === 'review' && records.some(isPassedVerdict)
+    ? (unitSkipProblems({ steps: workflow?.steps, evidence: evidenceAfter() }) ?? [])
+    : []
+const unitRefusals = unitProblems.map((problem) => ({
+  problem: 'unit-skip',
+  detail: unitSkipProblemText(problem, unitEscapeJudge(workflow?.steps)),
+}))
+const refusedAgainstEvidence = baselineChecks
+  .map((c, i) => ({
+    index: c.index,
+    kind: c.kind,
+    status: c.status,
+    problems: [...c.problems, ...(isPassedVerdict(records[i]) ? unitRefusals : [])],
+  }))
   .filter((c) => c.problems.length > 0)
-  .map((c) => ({ index: c.index, kind: c.kind, status: c.status, problems: c.problems }))
-if (baselineRefused.length > 0) {
+if (refusedAgainstEvidence.length > 0) {
   if (items.length === 1) {
     console.error('적지 않았다.')
-    for (const problem of baselineRefused[0].problems) console.error(`  ${describeRefusal(problem)}`)
+    for (const problem of refusedAgainstEvidence[0].problems) console.error(`  ${describeRefusal(problem)}`)
   } else {
-    for (const line of batchRefusalLines({ total: items.length, refused: baselineRefused })) console.error(line)
+    for (const line of batchRefusalLines({ total: items.length, refused: refusedAgainstEvidence })) console.error(line)
   }
   process.exit(1)
 }
@@ -259,7 +279,7 @@ for (const { entry } of items) {
   const { kind, status } = entry
   // 판정을 남기는 단계가 따로 있는 흐름에서 다른 단계가 적은 판정은 전이 조건이 보지 않는다.
   if (!(NOTICE_KINDS.includes(kind) && status === 'not-applicable' && (judgeStep == null || judgeStep === stepId))) continue
-  const evidence = readEvidenceRecords(parseYaml(result.text)).records
+  const evidence = evidenceAfter()
   const approvalNotice = approvalNoticeOf({ declaredKinds: [kind], evidence })
   if (approvalNotice === null) continue
   const approval = approvalNotice.approval
@@ -279,6 +299,12 @@ for (const { entry } of items) {
     })
   }
   for (const line of applicabilityRecordNotice({ kind, status, approval, howTo, finding })) console.log(line)
+}
+
+// 이번에 적은 해당 없음으로 네 계층이 모두 빠지면 한 번 알린다 (ADR-0087).
+const skippedALayer = entries.some((e) => LAYER_KINDS.includes(e.kind) && e.status === 'not-applicable')
+if (skippedALayer && allLayersSkippedBy({ steps: workflow?.steps, evidence: evidenceAfter() })) {
+  for (const line of allSkippedRecordNotice()) console.log(line)
 }
 
 if (wantNext && !dryRun) {

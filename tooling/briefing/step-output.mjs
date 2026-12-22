@@ -112,6 +112,7 @@ function contextOf({ workflowId, profilePaths, requestedRun, initCwd }) {
     profiles,
     evidenceVocabulary,
     briefingOf,
+    changesOnce,
     fillExemption,
     followingOf,
     profilePaths,
@@ -149,7 +150,10 @@ export function stepOutput(input) {
     if (result.error) briefing.currentTreeError = result.error
   }
 
-  if (briefing.crossCheck) briefing.crossCheck.changes = workingTreeChanges(evidenceBase)
+  // 두 대조와 면제가 같은 변경 목록을 쓴다 — git은 한 번만 부른다.
+  for (const check of [briefing.crossCheck, briefing.unitCrossCheck]) {
+    if (check) check.changes = ctx.changesOnce()
+  }
   ctx.fillExemption(briefing)
 
   if (bundleRoleOf(briefing).role === 'pass') {

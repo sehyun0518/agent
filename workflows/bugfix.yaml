@@ -52,6 +52,18 @@ steps:
       - conditions: [{ evidence: test.baseline.result, status: passed, from: baseline }]
       - conditions: [{ evidence: test.baseline.result, status: failed, from: baseline }]
       - conditions: [{ evidence: test.baseline.result, status: errored, from: baseline }]
+      - conditions:
+          - { evidence: test.baseline.result, status: passed, from: baseline }
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
+      - conditions:
+          - { evidence: test.baseline.result, status: failed, from: baseline }
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
+      - conditions:
+          - { evidence: test.baseline.result, status: errored, from: baseline }
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
     produces: [implementation.patch, implementation.summary, implementation.completed, implementation.logic-scaffold.completed]
 
   - id: unit-reproduction
@@ -59,7 +71,11 @@ steps:
     variant: unit
     trigger: automatic
     dependsOn: [logic-scaffold]
-    expect: [{ evidence: changed-files, status: recorded, from: logic-scaffold }]
+    expectAnyOf:
+      - conditions: [{ evidence: changed-files, status: recorded, from: logic-scaffold }]
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
     produces: [test-design.unit.suite, test-design.unit.completed]
 
   - id: unit-red
@@ -67,7 +83,11 @@ steps:
     variant: unit
     trigger: automatic
     dependsOn: [unit-reproduction]
-    expect: [{ evidence: changed-files, status: recorded, from: unit-reproduction }]
+    expectAnyOf:
+      - conditions: [{ evidence: changed-files, status: recorded, from: unit-reproduction }]
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
     produces: [test.unit.red-confirmed]
 
   - id: logic-fix
@@ -76,7 +96,11 @@ steps:
     gate: require-red-evidence
     trigger: automatic
     dependsOn: [unit-red]
-    expect: [{ evidence: test.unit.red-proof, status: confirmed, from: unit-red }]
+    expectAnyOf:
+      - conditions: [{ evidence: test.unit.red-proof, status: confirmed, from: unit-red }]
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
     produces: [implementation.patch, implementation.summary, implementation.completed, implementation.logic.completed]
 
   - id: unit-green
@@ -84,7 +108,11 @@ steps:
     variant: unit
     trigger: automatic
     dependsOn: [logic-fix]
-    expect: [{ evidence: changed-files, status: recorded, from: logic-fix }]
+    expectAnyOf:
+      - conditions: [{ evidence: changed-files, status: recorded, from: logic-fix }]
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
     produces: [test.unit.completed]
 
   - id: ui-scaffold
@@ -95,6 +123,9 @@ steps:
     expectAnyOf:
       - conditions: [{ evidence: test.unit.result, status: passed, from: unit-green }]
       - conditions: [{ evidence: test.unit.result, status: baseline-only, from: unit-green }]
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
       - conditions: [{ evidence: test.ui.applicability, status: not-applicable, from: specification }]
     produces: [implementation.patch, implementation.summary, implementation.completed, implementation.ui-scaffold.completed]
 
@@ -279,8 +310,8 @@ steps:
     gate: [require-test-evidence, require-documentation-evidence]
     trigger: automatic
     dependsOn: [final-verification]
-    # unit 통과는 빠지지 않는다 — 생략할 수 없는 유일한 계층이다. 최종 검증도 빠지지
-    # 않는다 — 판정이 읽는 트리에서 돈 유일한 증거다. 실패가 전부 기준선과 같으면 baseline-only로 열린다 (ADR-0085).
+    # unit 통과가 빠지는 길은 승인된 해당 없음 하나다. 그때 다른 계층이 확인했는지는 기록 명령이
+    # 본다 (ADR-0087). 최종 검증은 빠지지 않는다 — 판정이 읽는 트리에서 돈 유일한 증거다. 실패가 전부 기준선과 같으면 baseline-only로 열린다 (ADR-0085).
     expectAnyOf:
       - conditions:
           - { evidence: test.unit.result, status: passed, from: unit-green }
@@ -293,6 +324,14 @@ steps:
           - { evidence: test.final.result, status: passed, from: final-verification }
       - conditions:
           - { evidence: test.unit.result, status: baseline-only, from: unit-green }
+          - { evidence: test.final.result, status: baseline-only, from: final-verification }
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
+          - { evidence: test.final.result, status: passed, from: final-verification }
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
           - { evidence: test.final.result, status: baseline-only, from: final-verification }
     produces: [review.verdict, review.completed]
 

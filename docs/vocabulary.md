@@ -117,7 +117,7 @@ E2E는 선행 계층 green 뒤에 red를 확인한다. 스캐폴드가 앞에 �
 | `test.integration.manual-result` | 러너 대신 문서화된 수동 절차로 검증한 결과 | `passed` · `failed` |
 | `test.e2e.manual-result` | 러너 대신 문서화된 수동 절차로 검증한 결과 | `passed` · `failed` |
 | `test.e2e.human-check` | 러너가 있는 계층에서 러너가 판정하지 못해 사람이 확인한 잔여분 | `passed` · `failed` · `pending` |
-| `test.<layer>.applicability` | 이 변경에 그 계층이 해당되는지, 아니면 왜 아닌지 | `applicable` · `not-applicable` |
+| `test.<layer>.applicability` | 이 변경에 그 계층이 해당되는지, 아니면 왜 아닌지 (`unit`·`ui`·`integration`·`e2e`. `unit`은 ADR-0087) | `applicable` · `not-applicable` |
 | `documentation-impact` | 이 변경이 어떤 문서에 영향을 주는지, 없다면 왜 없는지 | `required` · `not-applicable` |
 | `test.baseline.result` | 첫 구현 전의 트리에서 최종 검증과 같은 명령(프로파일의 `lint` 키는 빼고)을 한 번 돌린 결과와 실패 목록(`failures`). 판정 전의 실패가 이 변경이 만든 것인지 가르는 재료다 (ADR-0085 · ADR-0086) | `passed` · `failed` · `errored` |
 | `test.final.result` | 판정 직전 트리에서 러너가 있는 계층을 전부 다시 돌린 결과. 최종 검증 단계가 없는 흐름에서는 green 확인 단계가 남긴다 (ADR-0084). 프로파일이 `lint` 키를 선언했으면 lint 원본도 함께 담는다 — 없으면 `passed`여도 판정이 막힌다 (ADR-0086) | `passed` · `failed` · `errored` · `baseline-only` |
@@ -175,6 +175,11 @@ green 단계는 넘어가고, red 단계가 같은 실행의 결과를 `test.<la
 프로파일 자체를 고친 변경은 선언이 `**`여도 승인을 요구하고, 나머지 조건은 ADR-0081에 있다. 면제는 증거로 적지 않는다. 단계 안내와
 기록 명령의 줄일 뿐이고, 새 `kind`도 새 `status`도 없다.
 
+`unit`은 해당 있음이 기본이다. `test.unit.applicability` 기록이 없어도 해당 있음이다. `not-applicable`에는
+`approval-record: granted`가 있어야 unit 단계를 넘어가고, 면제는 없다. 그리고 ui · 통합 · E2E 가운데 하나 이상이
+해당 있음이고 실제로 확인돼야 판정을 통과한다. 성립 조건은 `workflows/gates/require-test-evidence.md`의 「unit을
+넘어간 변경」이 정한다 (ADR-0087).
+
 `documentation-impact`와 같은 구조다. 자기 일의 유무를 스스로 선언하면 **그 판정을
 검증할 근거가 사라진다.**
 
@@ -188,8 +193,7 @@ green 단계는 넘어가고, red 단계가 같은 실행의 결과를 `test.<la
 
 `integration`·`e2e`에만 있는 이유는 그 둘만 러너가 저장소 밖 환경(에뮬레이터·기기·실
 서버)을 요구할 수 있기 때문이다. `unit`·`ui`는 같은 프로세스 안에서 도므로 "러너를 둘 수
-없다"가 성립하지 않는다. 같은 두 계층이 생략 가능한 계층이자 `moot`이 허용되는 계층인
-것도 같은 이유다.
+없다"가 성립하지 않는다.
 
 `contract-deviation`은 **하류가** 남긴다. 계약을 고정한 쪽이 아니라 그것을 쓰다 막힌
 쪽이 무엇을 어떻게 우회했는지 아는 유일한 자리이기 때문이다. 기록만으로 진행할 수는

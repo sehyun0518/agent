@@ -54,6 +54,9 @@ test suite → Test Execution#<layer> → red-proof 또는 green result → Impl
 명령을 한 번 돌려 `test.baseline.result`와 실패 목록을 남깁니다. 기준선은 테스트를 쓰지 않고 red를
 확인하지 않으며, 다음 단계의 기록보다 먼저 적어야 합니다
 ([ADR-0085](../../docs/adr/0085-baseline-failures-and-red-after-refreeze.md)).
+해당 없음으로 판정된 계층은 돌리지 않지만 unit은 해당 없음이어도 두 variant가 모두 돌립니다. 있던
+테스트가 깨지지 않았는지 보기 위해서입니다
+([ADR-0087](../../docs/adr/0087-unit-not-applicable.md)).
 프로파일이 `lint` 키를 선언했으면 `final`은 계층 명령 뒤에 그 명령도 돌리고 원본을 함께 담습니다.
 `baseline`은 lint를 돌리지 않으므로 lint 실패는 `baseline-only`가 될 수 없습니다
 ([ADR-0086](../../docs/adr/0086-remaining-impl-revert-and-lint-key.md)).

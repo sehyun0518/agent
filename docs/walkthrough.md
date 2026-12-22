@@ -249,7 +249,9 @@ producedBy: specification
 step: specification
 ```
 
-`unit`은 판정 대상이 아니다. 동작 변경이면 항상 해당된다 (ADR-0004).
+`unit`은 해당 있음이 기본이다. 입력과 출력이 있는 동작이 하나라도 바뀌면 해당 있음이다. 해당 없음으로
+넘어가려면 사람의 승인이 있어야 하고, ui · integration · e2e 가운데 하나 이상이 실패를 먼저 확인한 뒤
+통과해야 한다. 그때 구현은 처음 해당 있음인 계층의 구현 단계에서 한다 (ADR-0087).
 
 ```text
 ✅ "이번 변경은 순수 함수만 건드리고 UI 경로가 없음"
@@ -423,7 +425,7 @@ commit ─╳→ push ─╳→ pr-create
 | 적용되는 각 계층의 `tester` → red → `implementation` → green | **줄이지 않는다.** 이 공정의 핵심 |
 | `ui` | UI가 없다는 구체적 test-plan 사유가 있으면 생략 |
 | `integration`·`e2e` | 사유 + 승인이 있으면 생략 |
-| `unit` | 생략 불가 |
+| `unit` | 입력과 출력이 있는 동작이 바뀌면 생략 불가. 하나도 바뀌지 않으면 사유 + 승인 + 다른 계층의 확인이 있을 때 생략 (ADR-0087) |
 | `documentation` | 판정이 `not-applicable`이고 구체적 사유가 있으면 생략 |
 | 문서 영향 판정 자체 | **생략 불가.** 판정 없이는 문서 단계로 갈 수 없다 |
 | `review` | 가능하면 항상 |
