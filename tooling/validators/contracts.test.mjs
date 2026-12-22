@@ -13811,3 +13811,497 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     assert.equal(description.includes('한 건'), false)
   })
 }
+
+// ---------------------------------------------------------------- 남은 구현 되돌림 · 되돌림 막힘 · 프로파일 lint 키
+{
+  const { readFileSync: rgRead, existsSync: rgExists } = await import('node:fs')
+  const rgStep = await import('../briefing/step.mjs')
+  const rgKeys = await import('./command-keys.mjs')
+  const { loadCapabilities: rgLoadCapabilities } = await import('../briefing/load.mjs')
+  const { default: RgAjv } = await import('ajv/dist/2020.js')
+
+  const rgUrl = (path) => new URL(`../../${path}`, import.meta.url)
+  const rgText = (path) => rgRead(rgUrl(path), 'utf8')
+  const rgFold = (text) => text.replace(/\s+/g, ' ').trim()
+  const rgFlow = (id) => parseYaml(rgText(`workflows/${id}.yaml`))
+
+  const RG_P = {
+    id: 'agent-harness',
+    kind: 'repository',
+    commands: {
+      'test.unit': { command: 'node --test u' },
+      'test.integration': { command: 'node --test i' },
+      'test.e2e': { command: 'node --test e' },
+    },
+  }
+  const RG_PL = { ...RG_P, commands: { ...RG_P.commands, lint: { command: 'npm run lint:md' } } }
+  const RG_PROFILE_PATHS = ['.agent-harness/profile.yaml']
+  const rgCaps = rgLoadCapabilities()
+  const rgBrief = (workflowId, stepId, profile, evidence = []) => {
+    const b = rgStep.buildStepBriefing({
+      workflow: rgFlow(workflowId),
+      stepId,
+      capabilities: rgCaps,
+      profiles: [profile],
+      evidence,
+    })
+    assert.ok(b, `${workflowId} ${stepId} 안내가 있다`)
+    return b
+  }
+  const rgRender = (b) => rgStep.renderStepBriefing({ ...b, profilePaths: RG_PROFILE_PATHS, runId: 'r1' }).split('\n')
+
+  // ---- U1
+  test('rg U1: LINT_KEY와 알려진 키 판정', () => {
+    assert.equal(rgKeys.LINT_KEY, 'lint')
+    assert.deepEqual(rgKeys.CONVENTION_KEYS, ['preflight'])
+    assert.deepEqual(rgKeys.findUnusedCommandKeys({ lint: { command: 'x' } }, ['test.unit']), [])
+    assert.deepEqual(rgKeys.findUnusedCommandKeys({ 'lint.docs': { command: 'x' } }, ['test.unit']), ['lint.docs'])
+    assert.deepEqual(rgKeys.findUnusedCommandKeys({ preflight: {}, lint: {} }, ['test.unit']), [])
+    assert.deepEqual(rgKeys.findUnusedCommandKeys({ lint: {}, preflight: {} }, ['test.unit'], ['x']), ['lint', 'preflight'])
+  })
+
+  // ---- U2
+  test('rg U2: lintCommandFor는 프로파일의 lint 명령을 commandFor와 같은 모양으로 낸다', () => {
+    const profiles = [RG_PL]
+    const found = rgStep.lintCommandFor(profiles)
+    assert.deepEqual(found, rgStep.commandFor({ commandKey: 'lint' }, profiles))
+    assert.equal(found?.key, 'lint')
+    assert.equal(found?.command, 'npm run lint:md')
+    assert.equal(found?.from, 'agent-harness')
+  })
+
+  test('rg U2: 저장소 프로파일이 도메인보다 먼저다', () => {
+    const domain = { id: 'dom', kind: 'domain', commands: { lint: { command: 'domain-lint' } } }
+    const repo = { id: 'repo', kind: 'repository', commands: { lint: { command: 'repo-lint' } } }
+    for (const profiles of [[domain, repo], [repo, domain]]) {
+      const found = rgStep.lintCommandFor(profiles)
+      assert.equal(found?.command, 'repo-lint')
+      assert.equal(found?.from, 'repo')
+    }
+    assert.equal(rgStep.lintCommandFor([domain])?.from, 'dom')
+  })
+
+  test('rg U2: 대상만 있어도 찾고, 그 모양은 commandFor와 같다', () => {
+    const profiles = [{ id: 'p', kind: 'repository', commands: { lint: { targets: { docs: { command: 'echo d' }, empty: {} } } } }]
+    const found = rgStep.lintCommandFor(profiles)
+    assert.deepEqual(found, rgStep.commandFor({ commandKey: 'lint' }, profiles))
+    assert.equal(found?.command, null)
+    assert.deepEqual(
+      found?.targets?.map((t) => [t.name, t.command]),
+      [['docs', 'echo d'], ['empty', null]],
+    )
+  })
+
+  test('rg U2: 키 · 명령 · 대상이 없거나 배열이 아니면 null이다', () => {
+    assert.equal(rgStep.lintCommandFor([RG_P]), null)
+    assert.equal(rgStep.lintCommandFor([{ id: 'p', kind: 'repository', commands: { lint: {} } }]), null)
+    assert.equal(rgStep.lintCommandFor([{ id: 'p', kind: 'repository', commands: { lint: { targets: {} } } }]), null)
+    assert.equal(rgStep.lintCommandFor([]), null)
+    assert.equal(rgStep.lintCommandFor(undefined), null)
+    assert.equal(rgStep.lintCommandFor(null), null)
+    assert.equal(rgStep.lintCommandFor('x'), null)
+    assert.equal(rgStep.lintCommandFor({ commands: { lint: { command: 'x' } } }), null)
+  })
+
+  // ---- U3
+  const RG_LINT_PROP = {
+    type: 'string',
+    enum: ['rerun', 'before-record'],
+    description:
+      '프로파일의 lint 키 명령을 언제 돌리는가. rerun은 다시 돌리는 명령 목록 끝에, before-record는 증거를 적기 전에. 프로파일이 키를 선언하지 않으면 아무것도 하지 않는다 (ADR-0086).',
+  }
+  const rgSchema = () => JSON.parse(rgText('packages/manifest-contracts/capability.schema.json'))
+
+  test('rg U3: capability 스키마의 루트와 변형에 lintCommand가 있다', () => {
+    const schema = rgSchema()
+    assert.deepEqual(schema.properties?.lintCommand, RG_LINT_PROP)
+    assert.deepEqual(schema.properties?.variants?.additionalProperties?.properties?.lintCommand, RG_LINT_PROP)
+  })
+
+  test('rg U3: 선언은 test-execution의 final 변형과 specification 루트뿐이다', () => {
+    const exec = rgCaps.get('test-execution')
+    assert.equal(exec?.variants?.final?.lintCommand, 'rerun')
+    assert.equal(exec?.lintCommand, undefined)
+    for (const [id, variant] of Object.entries(exec?.variants ?? {})) {
+      if (id !== 'final') assert.equal(variant?.lintCommand, undefined, id)
+    }
+    assert.ok(Object.keys(exec?.variants ?? {}).includes('baseline'))
+    assert.equal(rgCaps.get('specification')?.lintCommand, 'before-record')
+    for (const [id, capability] of rgCaps) {
+      if (id === 'specification') continue
+      assert.equal(capability?.lintCommand, undefined, id)
+    }
+  })
+
+  test('rg U3: 실제 capability가 스키마를 통과한다', () => {
+    const validate = new RgAjv({ allErrors: true, strict: false }).compile(rgSchema())
+    for (const [id, capability] of rgCaps) {
+      assert.equal(validate(capability), true, `${id}: ${JSON.stringify(validate.errors)}`)
+    }
+  })
+
+  test('rg U3: 프로파일 스키마의 commands 설명이 lint 문장으로 끝난다', () => {
+    const schema = JSON.parse(rgText('packages/manifest-contracts/profile.schema.json'))
+    const description = schema.properties?.commands?.description
+    assert.equal(typeof description, 'string')
+    assert.equal(
+      description.endsWith(
+        ' `preflight` · `lint`는 어느 변형도 가리키지 않는 규약 키다. `lint`에는 정적 형식 검사만 담는다 — 생성물 대조 · 테스트를 넣지 않는다 (ADR-0086).',
+      ),
+      true,
+    )
+  })
+
+  // ---- U4
+  const rgLintItem = (rerun) => rerun?.at(-1)
+
+  test('rg U4: 최종 검증의 다시 돌릴 명령 끝에 lint 항목이 붙는다', () => {
+    const plain = rgBrief('change', 'final-verification', RG_P).rerun
+    const withLint = rgBrief('change', 'final-verification', RG_PL).rerun
+    assert.ok(Array.isArray(plain) && Array.isArray(withLint))
+    assert.equal(withLint.length, plain.length + 1)
+    assert.deepEqual(withLint.slice(0, -1), plain)
+    const item = rgLintItem(withLint)
+    assert.equal(item?.layer, 'lint')
+    assert.equal(item?.notApplicable, false)
+    assert.equal(item?.key, 'lint')
+    assert.equal(item?.command, 'npm run lint:md')
+    assert.equal(item?.from, 'agent-harness')
+  })
+
+  test('rg U4: 선언하지 않은 프로파일에는 lint 항목이 없다', () => {
+    const plain = rgBrief('change', 'final-verification', RG_P).rerun
+    assert.ok(Array.isArray(plain))
+    assert.equal(plain.some((l) => l.layer === 'lint'), false)
+  })
+
+  test('rg U4: 기준선 단계에는 lint가 없고 계층 red 단계의 rerun은 null이다', () => {
+    const base = rgBrief('change', 'baseline', RG_PL).rerun
+    assert.ok(Array.isArray(base))
+    assert.equal(base.some((l) => l.layer === 'lint'), false)
+    assert.equal(rgBrief('change', 'unit-red', RG_PL).rerun, null)
+  })
+
+  test('rg U4: 최종 검증을 대신 서는 단계에도 lint가 붙는다', () => {
+    const plain = rgBrief('bugfix-light', 'unit-green', RG_P).rerun
+    const withLint = rgBrief('bugfix-light', 'unit-green', RG_PL).rerun
+    assert.ok(Array.isArray(plain) && Array.isArray(withLint))
+    assert.equal(withLint.length, plain.length + 1)
+    assert.equal(rgLintItem(withLint)?.layer, 'lint')
+    assert.equal(rgLintItem(withLint)?.command, 'npm run lint:md')
+  })
+
+  // ---- U5
+  test('rg U5: 네 흐름의 계약 고정 단계가 lintBeforeRecord를 싣는다', () => {
+    for (const flow of ['change', 'change-light', 'bugfix', 'bugfix-light']) {
+      const withLint = rgBrief(flow, 'specification', RG_PL)
+      assert.deepEqual(withLint.lintBeforeRecord, rgStep.commandFor({ commandKey: 'lint' }, [RG_PL]), flow)
+      assert.equal(withLint.lintBeforeRecord?.command, 'npm run lint:md', flow)
+      assert.equal(rgBrief(flow, 'specification', RG_P).lintBeforeRecord, null, flow)
+    }
+  })
+
+  test('rg U5: 문서 · 최종 검증 · 기준선 단계에는 lintBeforeRecord가 null이다', () => {
+    for (const stepId of ['documentation', 'final-verification', 'baseline']) {
+      assert.equal(rgBrief('change', stepId, RG_PL).lintBeforeRecord, null, stepId)
+    }
+  })
+
+  // ---- U6
+  const RG_BLOCK_TAIL = [
+    '  · contract-diff를 적기 전에 돌린다 — 계약 문서를 다 쓴 뒤다 (ADR-0086)',
+    '  · 이 단계가 쓴 파일의 실패는 고치고 다시 돌린다. 쓰지 않은 파일의 실패는 고치지 않고 반환의 막힌 것에 적는다',
+    '  · 원본을 contract-diff 기록에 --artifact로 하나 더 준다 — 통과했든 실패했든',
+  ]
+  const RG_HEADING = '기록 전에 돌릴 lint'
+
+  test('rg U6: 계약 고정 단계 안내가 lint 묶음을 남겨야 하는 증거 바로 앞에 글자 그대로 찍는다', () => {
+    const lines = rgRender(rgBrief('change', 'specification', RG_PL))
+    const at = lines.indexOf(RG_HEADING)
+    assert.ok(at > 0, '머리 줄')
+    assert.deepEqual(lines.slice(at - 1, at + 3 + RG_BLOCK_TAIL.length + 2), [
+      '',
+      RG_HEADING,
+      '  npm run lint:md   ←  agent-harness',
+      '  돌리는 법  npm run exec -- lint --name specification-lint --profile .agent-harness/profile.yaml --run r1',
+      ...RG_BLOCK_TAIL,
+      '',
+      '남겨야 하는 증거',
+    ])
+  })
+
+  test('rg U6: cwd가 있으면 명령 줄에 붙는다', () => {
+    const profile = { ...RG_P, commands: { ...RG_P.commands, lint: { command: 'npm run lint:md', cwd: 'docs' } } }
+    const lines = rgRender(rgBrief('change', 'specification', profile))
+    const at = lines.indexOf(RG_HEADING)
+    assert.ok(at > 0)
+    assert.equal(lines[at + 1], '  npm run lint:md   (cwd: docs)   ←  agent-harness')
+  })
+
+  test('rg U6: command가 null이고 대상만 있으면 첫 줄 없이 대상 줄이 먼저다', () => {
+    const profile = { ...RG_P, commands: { ...RG_P.commands, lint: { targets: { docs: { command: 'echo d' }, empty: {} } } } }
+    const b = rgBrief('change', 'specification', profile)
+    const lines = rgRender(b)
+    const at = lines.indexOf(RG_HEADING)
+    assert.ok(at > 0)
+    const how = rgStep
+      .execInvocations(b.lintBeforeRecord, { ...b, profilePaths: RG_PROFILE_PATHS, runId: 'r1' }, 'lint')
+      .map((line) => `  돌리는 법  ${line}`)
+    assert.equal(how.length, 1)
+    assert.deepEqual(lines.slice(at, at + 3 + how.length + RG_BLOCK_TAIL.length + 2), [
+      RG_HEADING,
+      '  docs: echo d',
+      '  empty: — 명령이 채워지지 않았다',
+      ...how,
+      ...RG_BLOCK_TAIL,
+      '',
+      '남겨야 하는 증거',
+    ])
+  })
+
+  test('rg U6: 선언하지 않은 프로파일의 안내는 묶음만 뺀 것과 글자까지 같다', () => {
+    const plain = rgRender(rgBrief('change', 'specification', RG_P))
+    assert.equal(plain.includes(RG_HEADING), false)
+    const withLint = rgRender(rgBrief('change', 'specification', RG_PL))
+    const at = withLint.indexOf(RG_HEADING)
+    assert.ok(at > 0)
+    const end = withLint.indexOf('남겨야 하는 증거') - 1
+    assert.ok(end > at)
+    assert.deepEqual([...withLint.slice(0, at - 1), ...withLint.slice(end)], plain)
+  })
+
+  test('rg U6: 최종 검증 안내가 lint 두 줄을 e2e 줄 뒤 · 맺음 줄 앞에 찍고 적는 법에 넷째 원본을 더한다', () => {
+    const lines = rgRender(rgBrief('change', 'final-verification', RG_PL))
+    const lintAt = lines.indexOf(`  ${'lint'.padEnd(12)} npm run lint:md   ←  agent-harness`)
+    assert.ok(lintAt > 0, 'lint 줄')
+    assert.equal(
+      lines[lintAt + 1],
+      `  ${''.padEnd(12)} 돌리는 법  npm run exec -- lint --name final-verification-lint --profile .agent-harness/profile.yaml --run r1`,
+    )
+    assert.equal(lines[lintAt + 2], '  어느 트리에서 돌렸는지는 npm run record가 적는다 (ADR-0064).')
+    const e2eAt = lines.findIndex((l) => /^ {2}e2e\s/.test(l))
+    assert.ok(e2eAt >= 0 && e2eAt < lintAt)
+    const record = lines.find((l) => l.startsWith('  적는 법    npm run record'))
+    assert.ok(record, '적는 법 줄')
+    const artifacts = [...record.matchAll(/--artifact (\S+)/g)].map((m) => m[1])
+    assert.equal(artifacts.length, 4)
+    assert.equal(artifacts[3], '.harness/runs/r1/final-verification-lint.txt')
+  })
+
+  test('rg U6: 선언하지 않은 최종 검증 · 기준선 안내에는 lint 줄이 없다', () => {
+    const final = rgRender(rgBrief('change', 'final-verification', RG_P))
+    assert.equal(final.some((l) => /^ {2}lint\s/.test(l) || l.includes('--name final-verification-lint')), false)
+    const record = final.find((l) => l.startsWith('  적는 법    npm run record'))
+    assert.ok(record)
+    assert.equal([...record.matchAll(/--artifact (\S+)/g)].length, 3)
+    for (const profile of [RG_P, RG_PL]) {
+      const base = rgRender(rgBrief('change', 'baseline', profile))
+      assert.equal(base.some((l) => /^ {2}lint\s/.test(l) || l.includes('-lint')), false)
+    }
+  })
+
+  // ---- U7
+  test('rg U7: 이 저장소 프로파일이 lint 키를 선언한다', () => {
+    const own = parseYaml(rgText('.agent-harness/profile.yaml'))
+    assert.deepEqual(own.commands?.lint, {
+      command: 'npm run lint:md',
+      description: '문서 형식 검사(markdownlint)만 한다. 계약 고정 단계 끝과 최종 검증이 돌린다.',
+    })
+    assert.doesNotMatch(String(own.commands?.lint?.command), /&&|;|\||generate|check/)
+    const scripts = JSON.parse(rgText('package.json')).scripts
+    assert.match(String(scripts['lint:md']), /^markdownlint-cli2/)
+    assert.doesNotMatch(String(scripts['lint:md']), /&&|generate/)
+  })
+
+  test('rg U7: 프로파일 주석이 옛 문장을 버리고 새 세 줄을 담는다', () => {
+    const raw = rgText('.agent-harness/profile.yaml')
+    assert.equal(raw.includes('코어가 찾는 키가 아니라 여기 적지 않는다'), false)
+    for (const line of [
+      '  # `test.ui`는 없다 — 화면이 없어 그 계층은 계약 고정 단계가 해당 없음으로 판정한다.',
+      '  # 전체 검사 `npm run check`는 여기 적지 않는다 — 생성물 대조(`generate --check`)가 섞여',
+      '  # 되돌린 중간 상태와 계약 고정 시점에 늘 실패한다. `lint`에는 lint만 담는다 (ADR-0086).',
+    ]) {
+      assert.equal(raw.split('\n').includes(line), true, line)
+    }
+  })
+
+  // ---- U8
+  const RG_OPS = 'docs/operations.md'
+  const RG_ADR85_ROW = '| 다시 고정 뒤 red rejected — 남은 구현으로 첫 실행부터 통과 | `implementation` (스캐폴드 단계로 — 1.4.1) |'
+  const RG_C11 =
+    '| 남은 구현으로 red를 볼 수 없음 — 테스트 설계로 되돌린 뒤 · 통합 · E2E 포함 | `implementation` (스캐폴드 단계가 있으면 그 단계로, 없으면 부른 쪽이 구현 전 상태로 — 1.4.1) |'
+  const RG_C12 = [
+    '**남은 구현 — 계층과 계기를 가리지 않는다.** red를 다시 볼 때 같은 계층의 구현이 작업 트리에 남아 있으면 계층(unit · ui · 통합 · E2E)과 계기(계약 다시 고정 · 테스트 설계로 되돌림)를 가리지 않고 위 1–4를 따른다. 테스트 작성 역할이 「남은 구현 — red를 볼 수 없다」를 반환하거나 red가 「첫 실행부터 통과 — 남은 구현」으로 `rejected`면 부른 쪽이 이 절차부터 한다. 위와 다른 것은 아래뿐이다 (ADR-0086).',
+    '- **패치에 담을 파일.** 그 계층 구현 단계의 `changed-files` 원본에 적힌 파일이다. 그 단계가 막혀 기록을 남기지 않았으면 `git status --porcelain`의 파일에서 앞 단계들의 `changed-files` 원본에 적힌 파일 · 테스트 파일 · 계약 문서를 뺀 나머지다. 막혀 끝나지 못한 구현 단계에는 `changed-files`를 적지 않는다 — 뒤 단계의 조건이 거짓으로 성립한다. 패치 이름이 이미 있으면 덮어쓰지 않고 `-2`부터 번호를 붙인다.',
+    '- **스캐폴드 단계가 없는 계층(통합 · E2E).** 부른 쪽이 패치에 담은 파일을 `git restore --source=HEAD -- <파일>`로 되돌린다. 구현이 이미 커밋됐으면 `HEAD` 대신 구현 전 커밋이다. 되돌린 상태를 그대로 껍데기로 본다. 새 `red-proof` 기록에 실행 출력 다음으로 패치를 `--artifact`로 하나 더 준다.',
+    '- **생성물.** 생성 명령(이 저장소는 `npm run generate`)이 쓰는 파일은 손으로 쓰지 않고 패치로 되돌리거나 다시 적용하지 않는다. 되돌릴 때는 생성기 소스를 먼저 되돌리고 생성 명령을 돌린다. 패치에 생성기 소스가 없으면(앞 계층이 바꾼 소스) 생성물 경로만 `git restore --source=HEAD -- <경로>`로 되돌린다 — 지금 소스로 다시 생성하면 구현이 다시 나온다. 다시 적용할 때는 소스를 다시 적용한 뒤 생성 명령을 돌린다.',
+    '- **다시 적용.** 새 red를 본 뒤 그 계층 구현 단계가 패치를 `git apply`로 다시 적용하고 계약 · 테스트와 견준다.',
+    '- **멈추는 경우.** 그 계층 구현이 새로 만든 추적 안 된 파일이 있으면 지워야 구현 전 상태가 된다 — 파일 삭제는 사람의 승인이 필요하므로 멈춘다. 패치에 담을 파일 가운데 앞 단계의 `changed-files` 원본에도 적힌 파일이 있으면 되돌리면 앞 계층의 구현까지 사라진다 — 멈춘다. `bugfix-light`는 계기가 어느 것이든 위 문단대로 자격 밖이다.',
+    '**되돌리는 명령이 막히면 멈춘다.** 패치를 남기는 `git diff`, 되돌리는 `git restore`, 다시 적용하는 `git apply`, 생성 명령, 껍데기를 쓰는 쓰기 도구 가운데 하나라도 실행 환경의 권한에 막히면 다른 표기로 같은 일을 하지 않는다 — `git show HEAD:<파일> > <파일>` 같은 리다이렉트, `git checkout -- <파일>` 같은 다른 명령, 쓰기 도구로 HEAD 내용이나 패치 내용을 손으로 옮겨 쓰는 것이 다 그렇다. 허용하는 대체 수단은 없다. 막힌 명령 · 막은 쪽이 낸 까닭 · 그때 작업 트리의 상태를 `되돌림 막힘 — <막힌 명령> · <막은 쪽이 낸 까닭> · <작업 트리 상태>` 한 줄로 적고 멈춘다. 사람 없는 실행이면 거기서 끝내고 사람에게 넘긴다 (ADR-0086).',
+  ]
+  const RG_C13 = '프로파일의 `lint` 키는 기준선이 돌리지 않는다 — 최종 검증과 계약 고정 단계 끝만 돌린다 (ADR-0086).'
+  const RG_BASELINE_PARA =
+    '**기준선.** 계층 단계가 있는 네 흐름은 계약 고정 바로 뒤의 `baseline` 단계가 최종 검증과 같은 명령을 한 번 돌려 실패 목록을 남긴다. 계층 green과 최종 검증의 실패가 전부 그 목록과 같으면 `baseline-only`로 적고 판정 단계가 열린다. 같다는 것은 명령 키 · 대상 · 실패 종류 · 테스트 이름이 다 같다는 것이다. 새 실패가 하나라도 있으면 지금처럼 막힌다 (ADR-0085).'
+  const RG_BUGFIX_LIGHT_SENTENCE =
+    '스캐폴드 단계가 없는 흐름(`bugfix-light`)은 자격 밖이다 — `bugfix`를 처음부터 다시 시작한다. 다시 시작하기 전에 1처럼 구현을 패치로 남기고 작업 트리를 구현 전으로 되돌린다. 남겨 두면 새 기준선에 이 구현이 만든 실패가 섞이고 재현 red도 볼 수 없다.'
+
+  test('rg U8: 운영 문서 표에 새 줄이 ADR-0085 줄 바로 뒤에 있다', () => {
+    const doc = rgFold(rgText(RG_OPS))
+    assert.equal(doc.includes(rgFold(`${RG_ADR85_ROW} ${RG_C11}`)), true)
+  })
+
+  test('rg U8: 운영 문서 1.4.1에 넓힌 절차가 글자 그대로 있고 자격 밖 문단 뒤 1.4.2 앞이다', () => {
+    const doc = rgFold(rgText(RG_OPS))
+    const full = rgFold(RG_C12.join(' '))
+    const at = doc.indexOf(full)
+    assert.ok(at >= 0, '절차 전체')
+    const anchor = doc.indexOf(rgFold(RG_BUGFIX_LIGHT_SENTENCE))
+    assert.ok(anchor >= 0 && anchor < at)
+    assert.equal(doc.slice(anchor + rgFold(RG_BUGFIX_LIGHT_SENTENCE).length, at).trim(), '')
+    assert.equal(doc.slice(at + full.length).trimStart().startsWith('### 1.4.2 증거를 어디에 쓰나'), true)
+  })
+
+  test('rg U8: 운영 문서 1.2의 기준선 문단 바로 뒤에 lint 문장이 있다', () => {
+    assert.equal(rgFold(rgText(RG_OPS)).includes(rgFold(`${RG_BASELINE_PARA} ${RG_C13}`)), true)
+  })
+
+  const RG_RED_EXCEPTION =
+    '예외가 하나 있다. 계약을 다시 고정한 뒤 이미 있던 구현이 작업 트리에 남아 테스트가 첫 실행부터 통과해 `rejected`면, 고칠 곳은 테스트가 아니다. 그 계층의 스캐폴드 단계로 되돌려 껍데기로 돌린 뒤 red를 다시 확인한다. 스캐폴드 단계가 없는 흐름은 자격 밖이다 — 스캐폴드 단계가 있는 흐름으로 처음부터 다시 시작한다. 절차는 `docs/operations.md` 1.4.1에 있다 (ADR-0085).'
+  const RG_C21 =
+    '이 예외는 계층과 계기를 가리지 않는다. 테스트 설계로 되돌린 뒤의 red도, 스캐폴드 단계가 없는 통합 · E2E 계층도 같다. 스캐폴드 단계가 없는 계층은 부른 쪽이 그 계층 구현 단계가 바꾼 파일을 구현 전 상태로 되돌리고, 새 `red-proof` 기록에 패치를 `--artifact`로 하나 더 준다. 첫 실행부터 통과한 원인이 같은 계층 구현 단계의 남은 구현이면 `moot`의 「이름을 댈 수 있는 선행 단계」가 아니다 — `moot`가 아니라 `rejected`다. 되돌리는 명령이 권한에 막히면 다른 표기로 대신하지 않고 멈춘다. 절차는 `docs/operations.md` 1.4.1에 있다 (ADR-0086).'
+  const RG_BASELINE_ONLY_PARA =
+    '`baseline-only`는 기록 명령이 실패 목록을 기준선(`test.baseline.result`)과 견주어 전부 같을 때만 받는다. 같다는 것은 명령 키 · 대상 · 실패 종류 · 테스트 이름이 다 같다는 것이다. 계층 결과(`test.<layer>.result`)의 `baseline-only`도 같다 (ADR-0085).'
+  const RG_C22 =
+    '프로파일이 `lint` 키를 선언했으면 최종 검증이 계층 명령과 함께 그 명령을 돌리고 원본을 `test.final.result`에 함께 담는다. 기준선은 lint를 돌리지 않는다 — lint가 실패하면 `failed`이고 `baseline-only`가 될 수 없으며, 위 `# 명령:` 대조에서 lint 원본은 뺀다. 키를 선언한 저장소에서 lint 원본이 빠진 `test.final.result`는 `passed`여도 **차단**이다 (ADR-0086).'
+
+  test('rg U8: 게이트 문서 두 곳에 문단이 ADR-0085 문단 바로 뒤에 있다', () => {
+    assert.equal(
+      rgFold(rgText('workflows/gates/require-red-evidence.md')).includes(rgFold(`${RG_RED_EXCEPTION} ${RG_C21}`)),
+      true,
+    )
+    assert.equal(
+      rgFold(rgText('workflows/gates/require-test-evidence.md')).includes(rgFold(`${RG_BASELINE_ONLY_PARA} ${RG_C22}`)),
+      true,
+    )
+  })
+
+  const RG_RUNNER = 'capabilities/test-execution/agents/test-runner.md'
+  const RG_RUNNER_EXCEPTION =
+    '예외가 하나 있습니다. 계약을 다시 고정한 뒤 이미 있던 구현이 작업 트리에 남아 첫 실행부터 통과했으면 `summary`에 「첫 실행부터 통과 — 남은 구현」이라고 적습니다. 고칠 곳은 테스트가 아니라 작업 트리입니다 — 스캐폴드 단계로 되돌린다고 반환에 적습니다 (ADR-0085).'
+  const RG_C41A =
+    '테스트 설계로 되돌린 뒤에도 같습니다. 통합 · E2E에서 첫 실행부터 통과했는데 그 원인이 같은 계층의 구현 단계가 남긴 구현이면 `moot`가 아닙니다 — `rejected`로 적고 `summary`에 「첫 실행부터 통과 — 남은 구현」이라고 적습니다. 껍데기 변형이 없는 계층이면 구현 전 상태로 되돌린다고 반환에 적습니다. 부른 쪽이 남은 구현을 되돌린 패치 경로를 넘겼으면 `red-proof` 기록에 실행 출력 다음으로 그 패치를 `--artifact`로 하나 더 줍니다 (ADR-0086).'
+  const RG_RUNNER_RERUN_ITEM =
+    '- 돌릴 명령은 단계 안내의 「다시 돌릴 명령」에 계층별로 나옵니다. 그 계층마다 「돌리는 법」 줄로 돌립니다.'
+  const RG_C41B =
+    '- 「다시 돌릴 명령」에 `lint` 줄이 있으면 프로파일이 lint 키를 선언한 것입니다. 계층 명령과 함께 돌리고 원본을 `--artifact`로 줍니다. lint가 실패하면 결과는 `failed`입니다 — 기준선은 lint를 돌리지 않으므로 lint 실패는 `baseline-only`가 될 수 없습니다. 되돌릴 곳은 실패한 파일을 쓴 단계라고 반환에 적습니다 (ADR-0086).'
+  const RG_TESTER = 'capabilities/test-design/agents/tester.md'
+  const RG_TESTER_LAST_ITEM =
+    '- 돌려 본 결과가 계약에 적힌 실패 · 통과 예상과 다르면, 계약의 고정 내용(규칙 · 입출력)과 어긋날 때만 되돌릴 까닭입니다. 예상과만 다르면 그 사실을 반환에 적고 계속합니다.'
+  const RG_C42 =
+    '- 돌려 보니 같은 계층의 구현이 작업 트리에 남아 있어 구현 없이 실패하는 모습(red)을 볼 수 없으면, 테스트를 약하게 고치거나 구현을 되돌리지 않습니다. 반환의 막힌 것 칸에 `남은 구현 — red를 볼 수 없다 · <계층> · <남은 구현 파일 또는 「모른다」>`를 한 줄로 적습니다. 테스트를 다 썼으면 결과 칸은 「됐다」입니다 (ADR-0086).'
+  const RG_IMPL = 'capabilities/implementation/agents/implementation.md'
+  const RG_IMPL_ADR85 =
+    '계약을 다시 고정한 뒤 껍데기 변형으로 다시 불렸으면, 이미 있던 구현을 실행 폴더에 패치로 남긴 것을 확인한 뒤에만 그 구현을 껍데기로 되돌립니다. 패치가 없으면 되돌리지 않고 멈춥니다. 동작 변형으로 다시 불렸으면 그 패치를 다시 고정한 계약과 견주어 다시 적용합니다 (ADR-0085).'
+  const RG_C43 =
+    '테스트 설계로 되돌린 뒤에도 같습니다. 되돌리거나 다시 적용하는 명령(`git restore` · `git apply` · 생성 명령 · 껍데기를 쓰는 쓰기 도구)이 실행 환경의 권한에 막히면 다른 표기로 같은 일을 하지 않습니다 — 리다이렉트로 HEAD 내용을 쓰거나, 다른 git 명령으로 바꾸거나, 패치를 손으로 옮겨 적지 않습니다. 반환의 막힌 것 칸에 `되돌림 막힘 — <막힌 명령> · <막은 쪽이 낸 까닭> · <작업 트리 상태>`를 적고 멈춥니다. 생성 명령이 쓰는 파일은 패치로 다시 적용하지 않고 생성 명령으로 맞춥니다 (ADR-0086).'
+  const RG_SPEC = 'capabilities/specification/agents/spec.md'
+  const RG_C44 =
+    '**계약 문서를 다 쓴 뒤 lint를 돌립니다** (ADR-0086). 단계 안내에 「기록 전에 돌릴 lint」 묶음이 있으면 `contract-diff`를 적기 전에 그 「돌리는 법」 줄을 돌립니다. 이 단계가 쓴 파일의 실패는 고치고 다시 돌립니다. 쓰지 않은 파일의 실패는 고치지 않고 반환의 막힌 것 칸에 적습니다. 돌린 원본은 통과했든 실패했든 `contract-diff` 기록에 `--artifact`로 하나 더 줍니다. 그 줄이 권한에 막히면 lint 도구를 직접 부르는 다른 표기로 대신하지 않고 막혔다고 적습니다. 묶음이 없으면 프로파일이 lint 키를 선언하지 않은 것이고 할 일이 없습니다.'
+  const RG_HOOK = 'capabilities/specification/hooks/contract-freeze.md'
+  const RG_C45 =
+    '5. 프로파일이 `lint` 키를 선언했으면 `contract-diff` 기록에 그 lint를 돌린 원본이 있는가 — 단계 안내의 「기록 전에 돌릴 lint」가 그 명령을 보인다. 기록 명령은 이것을 강제하지 않는다 (ADR-0086)'
+
+  test('rg U8: 테스트 실행 역할 문서에 두 문장이 제자리에 있다', () => {
+    const doc = rgFold(rgText(RG_RUNNER))
+    assert.equal(doc.includes(rgFold(`${RG_RUNNER_EXCEPTION} ${RG_C41A}`)), true)
+    assert.equal(doc.includes(rgFold(`${RG_RUNNER_RERUN_ITEM} ${RG_C41B}`)), true)
+    assert.equal(doc.includes(rgFold(RG_RUNNER_EXCEPTION)), true)
+  })
+
+  test('rg U8: 테스트 작성 역할 문서에 경계 목록 끝 항목 뒤로 문장이 있다', () => {
+    const doc = rgFold(rgText(RG_TESTER))
+    assert.equal(doc.includes(rgFold(`${RG_TESTER_LAST_ITEM} ${RG_C42}`)), true)
+  })
+
+  test('rg U8: 구현 역할 문서에 ADR-0085 문단 뒤 「UI 구현에서는:」 앞으로 문단이 있다', () => {
+    const doc = rgFold(rgText(RG_IMPL))
+    assert.equal(doc.includes(rgFold(`${RG_IMPL_ADR85} ${RG_C43} UI 구현에서는:`)), true)
+  })
+
+  test('rg U8: 계약 고정 역할 문서에 문단이 「## 다시 고정할 때」 바로 앞에 있다', () => {
+    const doc = rgFold(rgText(RG_SPEC))
+    assert.equal(doc.includes(rgFold(`${RG_C44} ## 다시 고정할 때`)), true)
+  })
+
+  test('rg U8: 계약 고정 훅 문서의 검사 목록 끝에 다섯째 항목이 있다', () => {
+    const doc = rgFold(rgText(RG_HOOK))
+    const at = doc.indexOf(rgFold(RG_C45))
+    assert.ok(at >= 0, '다섯째 항목')
+    assert.ok(doc.lastIndexOf(' 4. ', at) > doc.indexOf('## 검사'))
+  })
+
+  // ---- U9
+  test('rg U9: packs.yaml 라우팅의 새 줄이 ADR-0085 줄 바로 뒤에 있고 owner가 실행자다', () => {
+    const routing = parseYaml(rgText('packs/packs.yaml')).base?.routing
+    assert.ok(Array.isArray(routing))
+    const at = routing.findIndex((r) => r.symptom === '다시 고정 뒤 red 판정 rejected — 남은 구현으로 첫 실행부터 통과')
+    assert.ok(at >= 0)
+    const expected = {
+      symptom: '남은 구현으로 red를 볼 수 없음 — 테스트 설계로 되돌린 뒤 · 통합 · E2E 포함',
+      owner: 'implementation',
+      exception:
+        '테스트를 고치지 않는다. 구현을 패치로 남기고 구현 전 상태로 되돌린 뒤 red를 다시 본다. 스캐폴드 변형이 있는 계층은 그 변형이, 없는 계층은 부른 쪽이 되돌린다. 생성물은 생성 명령으로 맞춘다. 되돌리는 명령이 막히면 멈춘다.',
+    }
+    assert.deepEqual(routing[at + 1], expected)
+    assert.equal(rgCaps.has(expected.owner.split('#')[0]), true)
+  })
+
+  // ---- U10
+  const RG_NEIGHBOR_IDS =
+    /logic-scaffold|test-design|test-execution|bugfix-light|(?<![-\w])baseline(?![-\w])|\b(unit|ui|integration|e2e)-(red|green|design|scaffold|reproduction|implementation)\b/
+  test('rg U10: 역할 문서 넷의 새 문장에 이웃 capability · 단계 id가 없다', () => {
+    const sentences = [
+      [RG_RUNNER, RG_C41A],
+      [RG_RUNNER, RG_C41B],
+      [RG_TESTER, RG_C42],
+      [RG_IMPL, RG_C43],
+      [RG_SPEC, RG_C44],
+    ]
+    for (const [file, sentence] of sentences) {
+      assert.equal(rgFold(rgText(file)).includes(rgFold(sentence)), true, `${file}에 문장이 있다`)
+      assert.doesNotMatch(sentence, RG_NEIGHBOR_IDS, file)
+      assert.doesNotMatch(sentence, /`implementation`|`specification`/, file)
+    }
+  })
+
+  // ---- U11
+  test('rg U11: 바뀐 문서와 tooling 파일에 리뷰 봇 업체 이름이 없다', () => {
+    const paths = [
+      RG_OPS,
+      'README.md',
+      'docs/consumer-profile.md',
+      'docs/vocabulary.md',
+      'tooling/validators/command-keys.mjs',
+      'tooling/briefing/step.mjs',
+    ]
+    const files = paths.filter((p) => rgExists(rgUrl(p))).map((path) => ({ path, text: rgText(path) }))
+    assert.deepEqual(findVendorNames(files), [])
+  })
+
+  test('rg U11: LINT_KEY · lintCommandFor의 JSDoc에 ADR · PR 번호가 없고 둘 다 내보낸다', () => {
+    const keys = rgText('tooling/validators/command-keys.mjs')
+    const step = rgText('tooling/briefing/step.mjs')
+    assert.match(keys, /export const LINT_KEY = 'lint'/)
+    assert.match(step, /export function lintCommandFor\(/)
+    const docBefore = (text, marker) => {
+      const at = text.indexOf(marker)
+      assert.ok(at > 0, marker)
+      const start = text.lastIndexOf('/**', at)
+      assert.ok(start >= 0, `${marker} 앞 JSDoc`)
+      return text.slice(start, at)
+    }
+    for (const block of [docBefore(keys, 'export const LINT_KEY'), docBefore(step, 'export function lintCommandFor')]) {
+      assert.doesNotMatch(block, /ADR-|#\d+/)
+    }
+  })
+}

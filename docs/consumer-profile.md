@@ -43,7 +43,7 @@ namespace: <토큰 접두사>
 |---|---|
 | `schemaVersion` | 이 문서가 따르는 profile 스키마 판. 하네스 밖에 놓이는 유일한 선언이라 하네스와 따로 움직일 수 있다. 판이 다르면 검증기가 거부한다 (ADR-0027) |
 | `packs` | 팩 목록에서 고른 것. 적은 팩의 규칙 팩 · 도구 · 테스트 계층만 받는다 (ADR-0051) |
-| `commands` | 실행 명령. Capability variant의 `commandKey`가 여기를 찾는다. `preflight`는 어느 변형도 가리키지 않는 규약 키다 |
+| `commands` | 실행 명령. Capability variant의 `commandKey`가 여기를 찾는다. `preflight`는 어느 변형도 가리키지 않는 규약 키다. `lint`도 그런 키이고 lint만 담는다([아래](#lint로-선언한다) · ADR-0086) |
 | `testing.layers` | 계층별 라이브러리·파일 패턴. 같은 계층의 domain 기본값을 전체 대체 |
 | `e2eExemptPaths` | 이 경로만 바꾼 변경은 E2E 계층이 볼 것이 없다는 선언. 선택 속성이고, 팩은 선언할 수 없다. 변경 파일이 전부 여기 맞으면 E2E 해당 없음에 사람의 승인을 요구하지 않는다 ([아래](#e2e가-볼-것이-없는-경로) · ADR-0081) |
 | `specification.directory` | 계약과 테스트 계획을 두는 곳. 없으면 `docs/specs`. 커밋되는 경로여야 하고 `.harness/` · `.agent-harness/` 아래면 검증기가 거부한다 (ADR-0046) |
@@ -274,3 +274,28 @@ commands:
 그것을 선언하고 있고, 두 곳에 적으면 한 곳이 낡는다 (ADR-0026).
 
 `preflight`가 있으면 명령 문자열의 버전 관리자 접두사는 필요 없어진다.
+
+### `lint`로 선언한다
+
+선택 키다. 선언하지 않으면 단계 안내의 출력은 한 글자도 달라지지 않는다.
+
+```yaml
+commands:
+  lint:
+    command: npm run lint:md
+    description: 문서 형식 검사(markdownlint)만 한다
+```
+
+**정적 형식 검사만 담는다.** 작업 트리가 중간 상태(껍데기 · 되돌린 생성물 · 소스와 생성물의
+어긋남)여도 성립해야 하는 검사다. 생성물 대조 · 테스트 · 빌드 · 묶음 검사(`npm run check` 같은
+것)는 넣지 않는다 — 되돌린 중간 상태와 계약 고정 시점에 늘 실패한다.
+
+**두 곳에서 돈다.** 최종 검증이 「다시 돌릴 명령」 끝에서 계층 명령과 함께 돌리고, 원본을
+`test.final.result`에 함께 담는다. 키를 선언했는데 그 원본이 빠지면 `passed`여도 판정 게이트가
+막는다. 계약 고정 단계 안내는 「기록 전에 돌릴 lint」 묶음을 보이고, 돌린 원본을 `contract-diff`
+기록에 붙이게 한다. 둘 다 `npm run exec -- lint`로 돈다.
+
+**기준선은 lint를 돌리지 않는다.** lint 실패는 늘 `failed`이고 `baseline-only`가 될 수 없다.
+전부터 있던 lint 실패는 기준선이 덮지 않으므로 키를 선언하기 전에 고친다.
+
+`npm run init`은 이 키를 권하지 않는다 — `preflight`와 달리 흐름 시작 전 확인이 아니다 (ADR-0086).

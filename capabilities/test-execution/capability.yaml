@@ -151,6 +151,8 @@ variants:
       쓰지 않고 red를 확인하지 않는다 — 이미 green이었던 것이 여전히 green인지만 본다.
     # 자기 명령이 없다. 형제 변형의 명령을 전부 다시 돌린다 — 단계 안내가 그 목록을 낸다.
     rerunsLayerCommands: true
+    # 프로파일이 lint 키를 선언했으면 계층 명령 뒤에 그 명령도 다시 돌린다. 기준선은 돌리지 않는다 (ADR-0086).
+    lintCommand: rerun
     requires: [test.unit.completed]
     produces:
       - test.final.completed

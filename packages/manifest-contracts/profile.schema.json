@@ -494,7 +494,7 @@
     },
     "commands": {
       "type": "object",
-      "description": "저장소 종속 명령. 공용 하네스는 명령 문자열을 담지 않는다. Capability variant의 commandKey가 여기를 찾는다.",
+      "description": "저장소 종속 명령. 공용 하네스는 명령 문자열을 담지 않는다. Capability variant의 commandKey가 여기를 찾는다. `preflight` · `lint`는 어느 변형도 가리키지 않는 규약 키다. `lint`에는 정적 형식 검사만 담는다 — 생성물 대조 · 테스트를 넣지 않는다 (ADR-0086).",
       "additionalProperties": {
         "type": "object",
         "additionalProperties": false,

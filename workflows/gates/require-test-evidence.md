@@ -136,6 +136,8 @@ PR 본문에 나간다.
 
 `baseline-only`는 기록 명령이 실패 목록을 기준선(`test.baseline.result`)과 견주어 전부 같을 때만 받는다. 같다는 것은 명령 키 · 대상 · 실패 종류 · 테스트 이름이 다 같다는 것이다. 계층 결과(`test.<layer>.result`)의 `baseline-only`도 같다 (ADR-0085).
 
+프로파일이 `lint` 키를 선언했으면 최종 검증이 계층 명령과 함께 그 명령을 돌리고 원본을 `test.final.result`에 함께 담는다. 기준선은 lint를 돌리지 않는다 — lint가 실패하면 `failed`이고 `baseline-only`가 될 수 없으며, 위 `# 명령:` 대조에서 lint 원본은 뺀다. 키를 선언한 저장소에서 lint 원본이 빠진 `test.final.result`는 `passed`여도 **차단**이다 (ADR-0086).
+
 계층별 증거를 대신하지 않는다. red → green의 순서는 계층별 증거가 보이고, 최종 검증은
 그 결과가 끝까지 유지됐는지만 보인다.
 

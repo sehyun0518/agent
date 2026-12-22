@@ -305,6 +305,7 @@ Capability와 프로파일 소스에서 생성합니다.
 | [ADR-0083](docs/adr/0083-lean-briefing-record-returns.md) | 넘어가는 단계의 안내가 뒤이어 넘어가는 단계를 묶어 보이고 승인이 없는 단계에서 멈춥니다. 기록 명령이 같은 단계의 여러 건을 `--and`로 한 번에 받고 하나라도 맞지 않으면 아무것도 적지 않습니다. 쓰기 도구를 선언한 역할의 반환은 1,200바이트 안이고 넘칠 내용은 원본 파일에 둡니다. |
 | [ADR-0084](docs/adr/0084-bugfix-light-workflow.md) | 작은 버그 수정용 6단계 흐름 `bugfix-light`를 둡니다. 자격 넷(unit 한 계층 재현 · 새 모듈 없음 · 문서 영향 해당 없음 · ui · 통합 · E2E 해당 없음)을 판정 단계의 전이 조건으로 보고, `unit-green`이 최종 검증 증거를 함께 남깁니다. 자격 밖이면 `bugfix`를 처음부터 다시 시작합니다. |
 | [ADR-0085](docs/adr/0085-baseline-failures-and-red-after-refreeze.md) | 계층 단계가 있는 네 흐름이 계약 고정 바로 뒤 `baseline` 단계에서 최종 검증과 같은 명령을 한 번 돌려 실패 목록을 남깁니다. 뒤의 실패가 전부 그 목록과 같으면(명령 키 · 대상 · 실패 종류 · 테스트 이름) `baseline-only`로 적고 판정이 열립니다. 계약을 다시 고정한 뒤 남은 구현 때문에 red가 `rejected`면 구현을 패치로 남기고 스캐폴드 단계로 되돌립니다. 스캐폴드가 없는 `bugfix-light`는 자격 밖입니다. |
+| [ADR-0086](docs/adr/0086-remaining-impl-revert-and-lint-key.md) | 남은 구현 때문에 red를 볼 수 없으면 계층(통합 · E2E 포함)과 계기(테스트 설계로 되돌림 포함)를 가리지 않고 구현을 패치로 남겨 구현 전 상태로 되돌립니다. 스캐폴드가 없는 계층은 메인 에이전트가 `git restore`로 되돌리고 패치를 새 `red-proof`에 붙입니다. 되돌리는 명령이 권한에 막히면 다른 표기로 대신하지 않고 멈춥니다. 프로파일에 선택 키 `lint`(정적 형식 검사만)를 두면 최종 검증과 계약 고정 단계 끝이 돌리고, 기준선은 돌리지 않습니다. |
 | [ADR-0069](docs/adr/0069-unattended-run-gaps.md) | 사람 없는 실행이 헛도는 안내 넷을 고칩니다. 프로파일이 선언한 사실은 추론이 아닙니다. |
 | [ADR-0068](docs/adr/0068-briefing-counts-without-git.md) | 단계 안내의 번호는 Git 단계를 빼고 팩이 끼운 단계를 넣어 셉니다. |
 | [ADR-0057](docs/adr/0057-manual-roles-to-run-skills.md) | 프로파일의 수동 역할 넷을 사람이 부를 때만 도는 스킬로 옮깁니다. |

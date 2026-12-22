@@ -110,6 +110,11 @@
         }
       }
     },
+    "lintCommand": {
+      "type": "string",
+      "enum": ["rerun", "before-record"],
+      "description": "프로파일의 lint 키 명령을 언제 돌리는가. rerun은 다시 돌리는 명령 목록 끝에, before-record는 증거를 적기 전에. 프로파일이 키를 선언하지 않으면 아무것도 하지 않는다 (ADR-0086)."
+    },
     "entrypoints": {
       "$ref": "#/$defs/entrypoints"
     },
@@ -233,6 +238,11 @@
             "type": "boolean",
             "default": false,
             "description": "자기 명령 없이 형제 변형의 commandKey 명령을 전부 다시 돌린다. 단계 안내가 그 목록을 낸다 (ADR-0064)."
+          },
+          "lintCommand": {
+            "type": "string",
+            "enum": ["rerun", "before-record"],
+            "description": "프로파일의 lint 키 명령을 언제 돌리는가. rerun은 다시 돌리는 명령 목록 끝에, before-record는 증거를 적기 전에. 프로파일이 키를 선언하지 않으면 아무것도 하지 않는다 (ADR-0086)."
           },
           "commandKey": {
             "type": "string",

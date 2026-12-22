@@ -46,6 +46,11 @@ Specification의 산출물은 이후 테스트와 구현이 공유하는 기준�
 레이어를 완료합니다. `contract-freeze` hook은 계약 산출물이 파일로 존재하는지와 차이가
 기록됐는지를 검사합니다.
 
+프로파일이 `lint` 키를 선언한 저장소에서는 계약 문서를 다 쓴 뒤 `contract-diff`를 적기 전에 그
+lint를 돌리고 원본을 `contract-diff` 기록에 함께 붙입니다. 단계 안내가 「기록 전에 돌릴 lint」로
+명령을 보입니다. 기록 명령은 이것을 강제하지 않고, 판정 전 최종 검증이 같은 lint를 다시 돌립니다
+([ADR-0086](../../docs/adr/0086-remaining-impl-revert-and-lint-key.md)).
+
 문서 영향 판정을 이 레이어가 소유하는 이유는
 [ADR-0005](../../docs/adr/0005-documentation-capability.md) 결정 1이 설명합니다. 실행
 주체가 자기 일의 유무를 스스로 선언하면 그 판정을 검증할 근거가 사라집니다.
