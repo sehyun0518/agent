@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, existsSync, realpathSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, readdirSync, existsSync, realpathSync, cpSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -1316,6 +1316,7 @@ const SPECIFICATION_CANDIDATES = [
   '  changed-files = recorded',
   '  contract-diff = recorded · violated',
   '  documentation-impact = required · not-applicable',
+  '  test.unit.applicability = applicable · not-applicable',
   '  test.ui.applicability = applicable · not-applicable',
   '  test.integration.applicability = applicable · not-applicable',
   '  test.e2e.applicability = applicable · not-applicable',
@@ -1370,7 +1371,7 @@ test('I53: 선언하지 않은 kind는 거절이 아니고 알림만 내며 끼�
     assert.ok(records.some((x) => x.kind === 'contract-deviation'))
     const lines = r.stdout.split('\n')
     assert.ok(lines.includes('알림: contract-deviation 는 specification 단계가 남긴다고 선언한 증거가 아니다.'), r.stdout)
-    assert.ok(lines.includes('  선언된 것: changed-files · contract-diff · documentation-impact · test.ui.applicability · test.integration.applicability · test.e2e.applicability · approval-record'), r.stdout)
+    assert.ok(lines.includes('  선언된 것: changed-files · contract-diff · documentation-impact · test.unit.applicability · test.ui.applicability · test.integration.applicability · test.e2e.applicability · approval-record'), r.stdout)
     assert.doesNotMatch(r.stdout + r.stderr, /단계가 남기는 증거/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
   const packed = evidenceRepo({ records: null })
@@ -4024,3 +4025,412 @@ test('rg I4: lint.docs 키는 고정 메시지로 막힌다', () => {
     assert.ok((r.stdout + r.stderr).includes('commands "lint.docs": 어느 변형의 commandKey도 아니고 규약 키도 아니다.'), r.stdout + r.stderr)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+// unit 계층의 해당 없음 (ADR-0087). 계약 docs/specs/unit-not-applicable.md의 integration 표 I1–I9.
+
+const usVerdict = (layer, status) => ({ kind: `test.${layer}.applicability`, status })
+const US_UNIT_NA = usVerdict('unit', 'not-applicable')
+const US_E2E_RED = { kind: 'test.e2e.red-proof', status: 'confirmed', step: 'e2e-red' }
+const US_E2E_PASSED = { kind: 'test.e2e.result', status: 'passed', step: 'e2e-green' }
+const US_VERDICTS = [US_UNIT_NA, usVerdict('ui', 'not-applicable'), usVerdict('integration', 'not-applicable'), usVerdict('e2e', 'applicable')]
+/** unit을 넘어간 변경이 판정으로 갈 조건을 모두 채운 증거. */
+const US_COMPLETE = [...US_VERDICTS, GRANTED, US_E2E_RED, US_E2E_PASSED]
+const US_ALL_NA = ['unit', 'ui', 'integration', 'e2e'].map((layer) => usVerdict(layer, 'not-applicable'))
+
+const US_ALL_SKIPPED = [
+  '',
+  '알림: 네 계층이 모두 해당 없음으로 판정됐다 — 승인이 있어도 판정으로 갈 수 없다 (ADR-0087).',
+  '  바뀐 것을 확인할 계층을 다시 판정하거나, 멈추고 사람에게 알린다',
+]
+const US_ALL_SKIPPED_HEAD = US_ALL_SKIPPED[1]
+
+const US_REFUSE_APPROVAL = '사람의 승인 기록이 없다 (approval-record = granted · specification 단계)'
+const US_REFUSE_NO_LAYER = 'ui · integration · e2e 가운데 해당 있음으로 판정된 계층이 없다'
+const US_REFUSE_NO_RESULT = 'e2e 계층이 해당 없음이 아닌데 통과한 결과가 없다 (test.e2e.result)'
+const US_REFUSE_NO_RED = '해당 있음인 계층 가운데 실패를 먼저 확인한 것이 없다 (test.<계층>.red-proof = confirmed)'
+const usRefusal = (...texts) =>
+  ['적지 않았다.', ...texts.map((t) => `  unit 계층을 넘어간 변경의 판정을 passed로 적을 수 없다 — ${t} (ADR-0087)`)].join('\n') + '\n'
+
+const usVerdictRecord = (dir, status, flow = 'change', ...extra) =>
+  recordAt(dir, 'r1', flow, 'review', 'review-verdict', status, '--summary', '판정', '--artifact', 'r.md', ...extra)
+
+test('us I1: unit 해당 없음을 적으면 종료 코드 0으로 승인 알림과 적는 법을 낸다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const r = recordApplicability(dir, 'unit')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assertEndsWith(r.stdout, recordNotice('unit', dir))
+    assert.equal(r.stdout.includes(US_ALL_SKIPPED_HEAD), false, r.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('us I1: unit 해당 없음과 승인을 함께 적으면 ✓ 줄을 낸다', () => {
+  const dir = evidenceRepo({ records: null })
+  try {
+    const r = recordApplicability(dir, 'unit', '--and', 'approval-record', 'granted', '--summary', '승인', '--artifact', 'ok.md')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assertEndsWith(r.stdout, [...recordNotice('unit', dir).slice(0, 2), RECORD_GRANTED])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+for (const last of ['unit', 'ui', 'e2e']) {
+  test(`us I2: 넷째 해당 없음(${last})을 적는 순간에만 「네 계층이 모두」 알림이 한 번 나온다`, () => {
+    const dir = evidenceRepo({ records: null })
+    try {
+      for (const layer of ['unit', 'ui', 'integration', 'e2e'].filter((l) => l !== last)) {
+        const early = recordApplicability(dir, layer)
+        assert.equal(early.status, 0, early.stdout + early.stderr)
+        assert.equal(early.stdout.includes(US_ALL_SKIPPED_HEAD), false, `${layer}\n${early.stdout}`)
+      }
+      const r = recordApplicability(dir, last)
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      assert.equal(r.stdout.split('\n').filter((l) => l === US_ALL_SKIPPED_HEAD).length, 1, r.stdout)
+      // 승인 알림 뒤에 온다. ui는 승인 알림이 없다.
+      assertEndsWith(r.stdout, US_ALL_SKIPPED)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+}
+
+test('us I2: 네 판정을 한 호출로 적어도 알림은 한 번이고 하나가 해당 있음이면 없다', () => {
+  const batch = (e2e) => {
+    const dir = evidenceRepo({ records: null })
+    try {
+      const rest = [['ui', 'not-applicable'], ['integration', 'not-applicable'], ['e2e', e2e]]
+        .flatMap(([layer, status]) => ['--and', `test.${layer}.applicability`, status, '--summary', '판정', '--artifact', 'x.md'])
+      const r = recordApplicability(dir, 'unit', ...rest)
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      return r.stdout.split('\n').filter((l) => l === US_ALL_SKIPPED_HEAD).length
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+  assert.equal(batch('not-applicable'), 1)
+  assert.equal(batch('applicable'), 0)
+})
+
+const US_REFUSALS = {
+  '승인 없음': { records: US_COMPLETE.filter((r) => r !== GRANTED), texts: [US_REFUSE_APPROVAL] },
+  '결과 없음': { records: US_COMPLETE.filter((r) => r !== US_E2E_PASSED), texts: [US_REFUSE_NO_RESULT] },
+  'moot만 있음': {
+    records: US_COMPLETE.map((r) => (r === US_E2E_RED ? { ...r, status: 'moot' } : r)),
+    texts: [US_REFUSE_NO_RED],
+  },
+  '네 계층이 모두 해당 없음': { records: [...US_ALL_NA, GRANTED], texts: [US_REFUSE_NO_LAYER] },
+  '승인도 결과도 없음': {
+    records: US_COMPLETE.filter((r) => r !== GRANTED && r !== US_E2E_PASSED),
+    texts: [US_REFUSE_APPROVAL, US_REFUSE_NO_RESULT],
+  },
+}
+
+for (const [name, { records, texts }] of Object.entries(US_REFUSALS)) {
+  test(`us I3: ${name}이면 review-verdict passed가 종료 코드 1이고 증거 파일은 그대로다`, () => {
+    const dir = evidenceRepo({ records })
+    try {
+      const before = readFileSync(evidenceFileOf(dir))
+      for (const extra of [[], ['--dry-run']]) {
+        const r = usVerdictRecord(dir, 'passed', 'change', ...extra)
+        assert.equal(r.status, 1, r.stdout + r.stderr)
+        assert.equal(r.stdout, '')
+        assert.equal(r.stderr, usRefusal(...texts))
+        assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+      }
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+}
+
+test('us I3: 여러 건을 함께 적는 호출은 passed 판정이 거절되면 묶음 전체를 적지 않는다', () => {
+  const dir = evidenceRepo({ records: US_COMPLETE.filter((r) => r !== GRANTED) })
+  try {
+    const before = readFileSync(evidenceFileOf(dir))
+    const r = recordAt(dir, 'r1', 'change', 'review', 'review-findings', 'recorded', '--summary', '의견', '--artifact', 'f.md',
+      '--and', 'review-verdict', 'passed', '--summary', '판정', '--artifact', 'r.md')
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.ok(r.stderr.includes(US_REFUSE_APPROVAL), r.stderr)
+    assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+for (const flow of ['bugfix', 'change-light']) {
+  test(`us I3: ${flow} 흐름의 판정도 같은 까닭으로 거절한다`, () => {
+    const dir = evidenceRepo({ records: US_COMPLETE.filter((r) => r !== GRANTED).map((r) => ({ ...r, workflow: flow })) })
+    try {
+      const r = usVerdictRecord(dir, 'passed', flow)
+      assert.equal(r.status, 1, r.stdout + r.stderr)
+      assert.equal(r.stderr, usRefusal(US_REFUSE_APPROVAL))
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+}
+
+const usLastVerdict = (dir) =>
+  parseYaml(readFileSync(evidenceFileOf(dir), 'utf8')).findLast((r) => r.kind === 'review-verdict')?.status
+
+test('us I4: 조건을 모두 채우면 passed가 적힌다. 수동 검증 결과도 결과로 센다', () => {
+  const manual = [
+    ...US_VERDICTS.filter((r) => r.kind !== 'test.integration.applicability'),
+    usVerdict('integration', 'applicable'),
+    GRANTED, US_E2E_RED, US_E2E_PASSED,
+    { kind: 'test.integration.manual-result', status: 'passed', step: 'integration-green' },
+  ]
+  for (const records of [US_COMPLETE, manual]) {
+    const dir = evidenceRepo({ records })
+    try {
+      const r = usVerdictRecord(dir, 'passed')
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      assert.equal(r.stderr, '')
+      assert.equal(usLastVerdict(dir), 'passed')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+})
+
+test('us I4: 조건이 모자라도 failed 판정은 적힌다', () => {
+  const dir = evidenceRepo({ records: US_ALL_NA })
+  try {
+    const r = usVerdictRecord(dir, 'failed')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.equal(usLastVerdict(dir), 'failed')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const US_UNTOUCHED = {
+  'unit 판정 기록이 없는 옛 증거': { flow: 'change', records: [usVerdict('e2e', 'applicable')] },
+  'unit이 해당 있음': { flow: 'change', records: [usVerdict('unit', 'applicable')] },
+  '갈래가 없는 흐름(bugfix-light)': { flow: 'bugfix-light', records: [{ ...US_UNIT_NA, workflow: 'bugfix-light' }] },
+}
+
+for (const [name, { flow, records }] of Object.entries(US_UNTOUCHED)) {
+  test(`us I5: ${name}에서 review-verdict passed는 지금처럼 종료 코드 0이다`, () => {
+    const dir = evidenceRepo({ records })
+    try {
+      const r = usVerdictRecord(dir, 'passed', flow)
+      assert.equal(r.status, 0, r.stdout + r.stderr)
+      assert.equal(r.stderr, '')
+      assert.equal(usLastVerdict(dir), 'passed')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+}
+
+const US_BASELINE = [
+  { kind: 'contract-diff', status: 'recorded' },
+  { kind: 'test.baseline.result', status: 'passed', step: 'baseline' },
+]
+const US_UNIT_PENDING = 'unit 계층이 해당 없음으로 판정됐다 — 아직 넘어갈 수 없다'
+const US_UNIT_MISSING = '  ⚠ 사람의 승인 기록이 없다 — unit 계층의 해당 없음은 approval-record = granted가 있어야 넘어간다 (ADR-0087)'
+const US_UNIT_JUDGE_MISSING = '  ⚠ 사람의 승인 기록이 없다 — unit 계층의 해당 없음은 approval-record = granted가 있어야 판정을 통과한다'
+const US_PASS_UNIT = [
+  PASS_TITLE,
+  '  unit 계층이 이 변경에 해당 없다고 판정됐다 (ADR-0038)',
+  '  역할을 부르지 않고 증거도 남기지 않는다. 다음 단계로 간다.',
+]
+const usUnitSteps = () =>
+  ['unit-design', 'unit-red', 'logic', 'unit-green'].map((id) => [id, LEAN_NA('unit'), [GRANTED_LINE]])
+
+test('us I6: 승인된 실행의 logic-scaffold 안내가 unit 단계를 묶고 ui가 해당 있음이면 ui-scaffold를 가리킨다', () => {
+  const dir = evidenceRepo({
+    records: [...US_BASELINE, US_UNIT_NA, GRANTED, usVerdict('ui', 'applicable'), LEAN_INT_APPLICABLE, LEAN_E2E_APPLICABLE],
+  })
+  try {
+    const before = readFileSync(evidenceFileOf(dir))
+    const r = stepAt(dir, root, 'change', 'logic-scaffold')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.deepEqual(blockFrom(r.stdout, PASS_TITLE, 3), US_PASS_UNIT)
+    assertLeanBundle(r.stdout, leanBundle(dir, usUnitSteps(), ['ui-scaffold', '할 일이 있다']))
+    assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('us I6: ui도 해당 없음이면 ui 단계까지 묶고 integration-design을 가리킨다', () => {
+  const dir = evidenceRepo({
+    records: [...US_BASELINE, US_UNIT_NA, GRANTED, LEAN_UI_NA, LEAN_INT_APPLICABLE, LEAN_E2E_APPLICABLE],
+  })
+  try {
+    const r = stepAt(dir, root, 'change', 'logic-scaffold')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    const ui = ['ui-scaffold', 'ui-design', 'ui-red', 'ui-implementation', 'ui-green'].map((id) => [id, LEAN_NA('ui')])
+    assertLeanBundle(r.stdout, leanBundle(dir, [...usUnitSteps(), ...ui], ['integration-design', '할 일이 있다']))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('us I7: 승인 없는 실행의 logic-scaffold 안내는 할 일 대신 적는 법을 낸다', () => {
+  const dir = evidenceRepo({ records: [...US_BASELINE, US_UNIT_NA, usVerdict('ui', 'applicable')] })
+  try {
+    const r = stepAt(dir, root, 'change', 'logic-scaffold')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assert.deepEqual(blockFrom(r.stdout, US_UNIT_PENDING, 4), [
+      US_UNIT_PENDING,
+      US_UNIT_MISSING,
+      howToOf(dir),
+      '  이 단계를 수행하지 않고 증거도 남기지 않는다.',
+    ])
+    const lines = r.stdout.split('\n')
+    for (const title of ['돌릴 명령', '이 계층의 규약', '남겨야 하는 증거', PASS_TITLE]) {
+      assert.equal(lines.includes(title), false, `${title}\n${r.stdout}`)
+    }
+    assertNoLeanBundle(r.stdout)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('us I7: 변경이 면제 경로 안이어도 unit의 승인 줄은 남는다', () => {
+  const { top, dir } = exemptRepo({ records: [US_UNIT_NA, ...E2E_ONLY_NA] })
+  try {
+    changeInside(top)
+    const review = briefAt(dir, 'change', 'review')
+    const title = `${APPROVAL_TITLE}  (unit 계층)`
+    assert.deepEqual(blockFrom(review, title, 3), [title, US_UNIT_JUDGE_MISSING, howToOf(dir)])
+    assert.ok(review.split('\n').includes(EXEMPT_TITLE), review)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('us I7: 면제 경로 안의 변경에서도 unit 해당 없음을 적으면 승인이 없다고 알린다', () => {
+  const { top, dir } = exemptRepo({ records: [] })
+  try {
+    changeInside(top)
+    const r = recordApplicability(dir, 'unit')
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+    assertEndsWith(r.stdout, recordNotice('unit', dir))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+const US_CROSS_TITLE = '⚠ unit 계층을 해당 없음으로 판정했는데 unit 계층 파일이 바뀌었다'
+const US_CROSS_CLOSING = '  계약 고정 단계의 판정을 다시 본다 — unit 계층의 둘째 질문 (ADR-0073 · ADR-0087)'
+const US_CROSS_UNKNOWN = '⚠ unit 계층 판정과 변경을 대조하지 못했다 — 작업 트리의 변경을 구하지 못했다: '
+const US_CROSS_BLOCK = ['', US_CROSS_TITLE, '    tests/a.unit.test.ts', '    tests/deep/b.unit.test.ts', US_CROSS_CLOSING]
+
+/** unit 패턴이 통합 파일까지 맞는 저장소. 통합 계층의 파일은 unit 경고에서 빠져야 한다. */
+function usCrossRepo({ records = [US_UNIT_NA], repo = true } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'harness-unit-cross-'))
+  mkdirSync(join(dir, '.agent-harness'))
+  mkdirSync(join(dir, 'tests'))
+  mkdirSync(join(dir, '.harness/runs/r1'), { recursive: true })
+  const layer = (name, pattern) => `    ${name}:\n      libraries: ["node:test"]\n      filePatterns: [${JSON.stringify(pattern)}]\n`
+  writeFileSync(join(dir, '.agent-harness/profile.yaml'),
+    `id: demo\nkind: repository\npacks: []\ntesting:\n  layers:\n${layer('unit', 'tests/**/*.test.ts')}${layer('integration', CROSS_PATTERN)}`)
+  writeFileSync(join(dir, '.gitignore'), '.harness/\n')
+  writeFileSync(join(dir, 'tests/a.unit.test.ts'), 'a\n')
+  writeFileSync(join(dir, 'tests/a.integration.test.ts'), 'a\n')
+  writeFileSync(join(dir, 'README.md'), 'r\n')
+  writeFileSync(evidenceFileOf(dir), evidenceText(records))
+  if (repo) {
+    git(dir, 'init', '-q')
+    git(dir, 'add', '-A')
+    git(dir, 'commit', '-q', '-m', 'init')
+  }
+  return dir
+}
+
+function usDirty(dir) {
+  writeFileSync(join(dir, 'tests/a.unit.test.ts'), 'changed\n')
+  writeFileSync(join(dir, 'tests/a.integration.test.ts'), 'changed\n')
+  writeFileSync(join(dir, 'README.md'), 'changed\n')
+  mkdirSync(join(dir, 'tests/deep'), { recursive: true })
+  writeFileSync(join(dir, 'tests/deep/b.unit.test.ts'), 'new\n')
+}
+
+test('us I8: unit 파일이 바뀐 작업 트리에서 판정 안내가 경고 한 묶음을 내고 종료 코드와 증거 파일은 그대로다', () => {
+  const dir = usCrossRepo()
+  try {
+    const before = readFileSync(evidenceFileOf(dir))
+    usDirty(dir)
+    const r = stepCli(dir, 'change', 'review')
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(blockFrom(r.stdout, US_CROSS_TITLE, 4), US_CROSS_BLOCK.slice(1))
+    assert.equal(lineAt(r.stdout, US_CROSS_TITLE, -1), '')
+    assert.equal(r.stdout.split('\n').filter((l) => l === US_CROSS_TITLE).length, 1)
+    assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('us I8: 통합 경고가 함께 있으면 unit 경고는 그 바로 뒤에 온다', () => {
+  const dir = usCrossRepo({ records: [US_UNIT_NA, usVerdict('integration', 'not-applicable')] })
+  try {
+    usDirty(dir)
+    const r = stepCli(dir, 'change', 'review')
+    assert.equal(r.status, 0, r.stderr)
+    assert.deepEqual(blockFrom(r.stdout, CROSS_TITLE, 3 + US_CROSS_BLOCK.length), [
+      CROSS_TITLE,
+      '    tests/a.integration.test.ts',
+      CROSS_CLOSING,
+      ...US_CROSS_BLOCK,
+    ])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('us I8: unit이 해당 있음이면 경고가 없고 git 저장소가 아니면 대조하지 못했다고 한 줄을 낸다', () => {
+  const applicable = usCrossRepo({ records: [usVerdict('unit', 'applicable')] })
+  const bare = usCrossRepo({ repo: false })
+  try {
+    usDirty(applicable)
+    const quiet = stepCli(applicable, 'change', 'review')
+    assert.equal(quiet.status, 0, quiet.stderr)
+    assert.equal(quiet.stdout.includes(US_CROSS_TITLE), false, quiet.stdout)
+    const r = stepCli(bare, 'change', 'review')
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.stdout.split('\n').filter((l) => l.startsWith(US_CROSS_UNKNOWN)).length, 1, r.stdout)
+  } finally {
+    rmSync(applicable, { recursive: true, force: true })
+    rmSync(bare, { recursive: true, force: true })
+  }
+})
+
+/** 검증기는 자기 위치의 저장소를 읽는다. 흐름을 고쳐 보려면 하네스 사본이 필요하다. */
+function harnessCopy() {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'harness-unit-validate-')))
+  const skipped = new Set(['.git', '.harness', 'node_modules'])
+  for (const name of readdirSync(root)) {
+    if (!skipped.has(name)) cpSync(join(root, name), join(dir, name), { recursive: true })
+  }
+  symlinkSync(realpathSync(join(root, 'node_modules')), join(dir, 'node_modules'), 'dir')
+  return dir
+}
+
+const usValidate = (dir) =>
+  spawnSync(process.execPath, ['tooling/validators/validate.mjs'], { cwd: dir, encoding: 'utf8', env: CLI_ENV })
+
+/** change 흐름의 한 단계에서 조건 줄 하나(첫 것)를 뺀다. 못 찾으면 단언 실패다. */
+function usDropLine(dir, stepId, needle) {
+  const path = join(dir, 'workflows/change.yaml')
+  const lines = readFileSync(path, 'utf8').split('\n')
+  const start = lines.indexOf(`  - id: ${stepId}`)
+  assert.notEqual(start, -1, stepId)
+  const at = lines.findIndex((l, i) => i > start && l.includes(needle))
+  const end = lines.findIndex((l, i) => i > start && l.startsWith('    produces:'))
+  assert.ok(at !== -1 && at < end, `${stepId}: ${needle}`)
+  lines.splice(at, 1)
+  writeFileSync(path, lines.join('\n'))
+}
+
+const US_VALIDATE_CASES = {
+  '승인 조건': {
+    stepId: 'unit-design',
+    needle: 'evidence: approval-record',
+    message: 'step:unit-design: unit 해당 없음 묶음에 approval-record = granted가 없다. 승인 없이 unit을 넘어간다. (ADR-0087)',
+  },
+  '해당 없음 조건': {
+    stepId: 'unit-design',
+    needle: 'evidence: test.unit.applicability',
+    message: 'step:unit-design: test.unit.applicability = not-applicable 묶음이 없다. unit을 넘어간 실행이 이 단계에서 선다. (ADR-0087)',
+  },
+  '기준선 조건': {
+    stepId: 'logic-scaffold',
+    // 해당 없음 묶음의 첫 기준선 줄이다. 한 줄짜리 묶음(`- conditions: [...]`)에는 맞지 않는다.
+    needle: '          - { evidence: test.baseline.result',
+    message: 'step:logic-scaffold: unit 해당 없음 묶음에 기준선 또는 최종 검증 조건이 빠졌다. (ADR-0087)',
+  },
+}
+
+test('us I9: 고치지 않은 하네스 사본은 validate를 통과한다', () => {
+  const dir = harnessCopy()
+  try {
+    const r = usValidate(dir)
+    assert.equal(r.status, 0, r.stdout + r.stderr)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+for (const [name, { stepId, needle, message }] of Object.entries(US_VALIDATE_CASES)) {
+  test(`us I9: ${name}을 뺀 흐름에서 validate가 종료 코드 1과 고정 글자를 낸다`, () => {
+    const dir = harnessCopy()
+    try {
+      usDropLine(dir, stepId, needle)
+      const r = usValidate(dir)
+      assert.equal(r.status, 1, r.stdout + r.stderr)
+      assert.ok((r.stdout + r.stderr).includes(message), r.stdout + r.stderr)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+}

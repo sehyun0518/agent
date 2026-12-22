@@ -12,7 +12,7 @@
 
 | 층 | 통과 조건 |
 |---|---|
-| unit | `test.unit.result`가 존재한다. 생략 불가 |
+| unit | `test.unit.result`가 존재한다. 없으면 계약 고정 단계가 `test.unit.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있으며** 아래 「unit을 넘어간 변경」의 조건을 모두 채워야 한다 |
 | ui | `test.ui.result`가 있거나, 계약 고정 단계가 `test.ui.applicability`를 `not-applicable`로 판정함 |
 | integration | `test.integration.result` 또는 `test.integration.manual-result`가 있거나, 계약 고정 단계가 `test.integration.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있음** |
 | e2e | `test.e2e.result` 또는 `test.e2e.manual-result`가 있거나, 계약 고정 단계가 `test.e2e.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있거나 승인이 면제됨** (아래 「e2e의 승인 면제」 행) |
@@ -42,6 +42,19 @@
 **이 요구는 규약이지 장치가 아니다.** 전에는 `skippable.approvalRequired`가 선언에
 있었지만 그것도 어휘에 `approval-record`가 있는지만 봤을 뿐 실제 승인을 강제하지
 않았다. 강제 수준은 그대로이고 적히는 자리만 옮겼다.
+
+## unit을 넘어간 변경 — 다른 계층이 확인해야 한다
+
+unit의 해당 없음은 아래가 모두 참일 때만 통과다 (ADR-0087). 하나라도 빠지면 **차단**이다.
+
+1. 사람의 승인(`approval-record: granted`)이 있다. 면제는 없다 — `e2eExemptPaths`는 unit에 적용되지 않는다.
+2. ui · integration · e2e 가운데 하나 이상이 `applicable`이다. 넷이 모두 해당 없음이면 승인이 있어도 차단이다.
+3. `not-applicable`이 아닌 계층마다 통과한 결과가 있다. `changed-files`와 `human-check`는 결과가 아니다.
+4. `applicable`인 계층 가운데 하나 이상의 `red-proof`가 `confirmed`다. `moot`만으로는 모자란다.
+5. 사유가 unit 계층의 두 질문(계약 고정 역할 문서의 해당 여부 판정)에 각각 답하고 둘 다 거짓이다. 사람이 읽어 본다.
+
+1 – 4는 도구가 본다. 판정 단계의 안내가 모자란 것을 말하고 기록 명령이 `review-verdict: passed`를 거절한다.
+5와 승인이 unit에 대한 것인지는 판정 역할이 원본을 읽어 본다. `test.unit.applicability` 기록이 없으면 해당 있음이다.
 
 ## 대상별 명령 — 계획이 지목한 대상마다 결과가 있어야 한다
 

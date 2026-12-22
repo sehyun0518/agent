@@ -34,6 +34,8 @@ Specification의 산출물은 이후 테스트와 구현이 공유하는 기준�
 | 완료 신호 | `specification.completed` | 계약 고정이 완료됐음을 알립니다. |
 | 증거 | `changed-files`, `contract-diff` | 계약 파일과 이전 고정본의 차이를 기록합니다. |
 | 증거 | `documentation-impact` | 이 변경이 어떤 문서를 낡게 만드는지 판정합니다. |
+| 증거 | `test.<layer>.applicability` | 네 계층(unit · ui · integration · e2e)이 이 변경에 해당되는지 판정합니다. |
+| 증거(선택) | `approval-record` | unit · 통합 · E2E의 해당 없음에 사람이 준 승인을 기록합니다. 역할이 만들지 않습니다. |
 
 ## 실행 단위
 
@@ -42,9 +44,13 @@ Specification의 산출물은 이후 테스트와 구현이 공유하는 기준�
 
 ## 완료와 실패
 
-`changed-files`, `contract-diff: recorded`, `documentation-impact`가 모두 기록되어야
-레이어를 완료합니다. `contract-freeze` hook은 계약 산출물이 파일로 존재하는지와 차이가
-기록됐는지를 검사합니다.
+`changed-files`, `contract-diff: recorded`, `documentation-impact`와 네 계층의
+`test.<layer>.applicability`가 모두 기록되어야 레이어를 완료합니다. `contract-freeze` hook은 계약
+산출물이 파일로 존재하는지와 차이가 기록됐는지를 검사합니다.
+
+unit은 해당 있음이 기본입니다. 입력과 출력이 있는 동작이 하나도 바뀌지 않을 때만 해당 없음이고,
+그때는 사람의 승인과 다른 계층의 확인이 있어야 합니다
+([ADR-0087](../../docs/adr/0087-unit-not-applicable.md)).
 
 프로파일이 `lint` 키를 선언한 저장소에서는 계약 문서를 다 쓴 뒤 `contract-diff`를 적기 전에 그
 lint를 돌리고 원본을 `contract-diff` 기록에 함께 붙입니다. 단계 안내가 「기록 전에 돌릴 lint」로

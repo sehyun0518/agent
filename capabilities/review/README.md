@@ -32,7 +32,7 @@ contract + test-plan + implementation patch + test evidence → Review → verdi
 | 입력 | `implementation.patch` | 실제 변경 diff를 검토합니다. |
 | 입력 신호 | `specification.completed` | 계약이 고정됐음을 확인합니다. |
 | 입력 신호 | `implementation.completed` | 구현이 완료됐음을 확인합니다. |
-| 입력 신호 | `test.unit.completed` | 필수 Unit 테스트가 실행됐음을 확인합니다. |
+| 입력 신호 | `test.unit.completed` | Unit 테스트가 실행됐음을 확인합니다. unit이 해당 없음이면 아래 승인과 확인 조건을 대신 봅니다. |
 | 출력 | `review.verdict` | PASS 또는 FAIL과 근거를 생성합니다. |
 | 완료 신호 | `review.completed` | 최종 판정이 끝났음을 알립니다. |
 | 증거 | `review-findings` | 검토 결과와 수정 소유자를 기록합니다. |
@@ -40,6 +40,11 @@ contract + test-plan + implementation patch + test evidence → Review → verdi
 Integration과 E2E는 명시적으로 생략할 수 있으므로 root `requires`에 고정하지 않습니다.
 워크플로의 `require-test-evidence` 게이트가 UI, Integration, E2E 결과 또는 승인된 생략
 증거를 확인합니다.
+
+unit을 해당 없음으로 넘어간 변경은 사람의 승인이 있고 다른 계층이 하나 이상 확인했을 때만 `passed`로
+판정합니다. 확인이 모자라면 기록 명령이 `review-verdict: passed`를 거절합니다. 사유가 맞는지와 승인이
+unit에 대한 것인지는 이 레이어가 원본을 읽어 판단합니다
+([ADR-0087](../../docs/adr/0087-unit-not-applicable.md)).
 
 ## 실행 단위
 

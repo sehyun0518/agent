@@ -158,6 +158,7 @@ const REFUSAL = {
   'baseline-unusable': (d) => `기준선과 견줄 수 없다 — ${d}. 실패를 failed로 적는다`,
   'not-in-baseline': (d) => `기준선에 없는 실패가 있다 — ${d}. failed로 적는다`,
   'baseline-late': (d) => `기준선은 다음 단계의 기록보다 먼저 있어야 한다 — 이미 ${d} 단계의 기록이 있다`,
+  'unit-skip': (d) => `unit 계층을 넘어간 변경의 판정을 passed로 적을 수 없다 — ${d} (ADR-0087)`,
 }
 
 /**
@@ -295,10 +296,26 @@ export function declaredOnRefusal(input) {
   return ['', `${stepId} 단계가 남기는 증거  (kind = status 후보)`, ...lines]
 }
 
-const NOTICE_LAYERS = { 'test.integration.applicability': 'integration', 'test.e2e.applicability': 'e2e' }
+/**
+ * 네 계층이 모두 해당 없음으로 판정됐을 때의 알림.
+ * @returns {string[]}
+ */
+export function allSkippedRecordNotice() {
+  return [
+    '',
+    '알림: 네 계층이 모두 해당 없음으로 판정됐다 — 승인이 있어도 판정으로 갈 수 없다 (ADR-0087).',
+    '  바뀐 것을 확인할 계층을 다시 판정하거나, 멈추고 사람에게 알린다',
+  ]
+}
+
+const NOTICE_LAYERS = {
+  'test.unit.applicability': 'unit',
+  'test.integration.applicability': 'integration',
+  'test.e2e.applicability': 'e2e',
+}
 
 /**
- * 통합 · E2E의 해당 없음을 적었을 때 승인이 필요한지 · 있는지 · 면제인지를 알린다.
+ * unit · 통합 · E2E의 해당 없음을 적었을 때 승인이 필요한지 · 있는지 · 면제인지를 알린다.
  * @param {{kind?: string, status?: string, approval?: 'granted'|'missing', howTo?: string, finding?: object|null}} input
  * @returns {string[]}
  */

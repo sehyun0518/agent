@@ -290,6 +290,12 @@
         "moot"
       ]
     },
+    "test.unit.applicability": {
+      "statuses": [
+        "applicable",
+        "not-applicable"
+      ]
+    },
     "test.ui.applicability": {
       "statuses": [
         "applicable",

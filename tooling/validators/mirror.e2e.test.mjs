@@ -660,6 +660,54 @@ for (const dir of ['.claude']) {
   })
 }
 
+// ADR-0087 — unit 계층의 해당 없음. 계약 C8의 문장이다.
+const UNIT_APPLICABILITY_SENTENCES = [
+  '**unit 계층은 해당 있음이 기본이고, 아래 가운데 하나라도 참이면 해당 있음입니다** (ADR-0087).',
+  '1. 입력과 출력이 있는 동작(계산 · 판정 · 변환 · 상태 전이)이 하나라도 바뀌는가.',
+  '2. 프로파일이 unit 계층에 배정한 파일(`testing.layers.unit.filePatterns`)이 이 변경이 바꾸는 값 · 동작을 이미 단언하는가.',
+  '둘 다 거짓일 때만 해당 없음입니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를 사유에 적습니다. 「테스트를 쓰기 귀찮다」 · 「작은 변경이다」는 까닭이 아닙니다. 어떤 단언이 실패를 먼저 보일 수 없다는 것도 까닭이 아닙니다 — 그때 unit은 해당 있음입니다.',
+  '**unit을 해당 없음으로 판정하면 조건 둘이 붙습니다** (ADR-0087). 사람의 승인이 있어야 하고, 이 승인에는 면제가 없습니다 — `e2eExemptPaths`는 unit에 적용되지 않습니다. 그리고 ui · 통합 · E2E 가운데 적어도 하나가 해당 있음이고 그 계층이 실패를 먼저 확인한 뒤 통과해야 합니다. 넷이 모두 해당 없음이면 승인이 있어도 끝까지 갈 수 없습니다. 판정을 굽히지 않고 반환의 막힌 것 칸에 적습니다. 승인이 필요하면 지어내지 않고 같은 칸에 올립니다.',
+  'unit을 해당 없음으로 판정했으면 테스트 계획에 구현을 할 계층을 적습니다. ui · 통합 · E2E 순서로 처음 해당 있음인 계층입니다. 그 계층의 테스트는 구현 전에 실패해야 합니다. 이런 변경이 데이터 레이어도 바꾸면 통합 계층은 해당 있음입니다.',
+]
+
+test('una E1: 커밋된 계약 고정 역할 문서가 unit 해당 여부 문단을 통합 문단 앞에 담고 unit을 판정 대상에 넣는다', () => {
+  const text = read('.claude/agents/spec.md')
+  inOrder(text, [
+    '증거로 남기는 것은 넷이고 `required`는 `applicable`로 적습니다 (아래 해당 여부 판정)',
+    '동작 변경 작업의 unit은 `not-applicable`로 둘 수 없습니다. unit의 해당 없음은 그런 동작이 하나도 바뀌지 않을 때만입니다.',
+    '`test.unit.applicability` · `test.ui.applicability`',
+    ...UNIT_APPLICABILITY_SENTENCES,
+    '**통합 계층은 아래 가운데 하나라도 참이면 해당 있음입니다** (ADR-0072).',
+  ])
+  assert.doesNotMatch(text, phrase('`unit`은 해당 여부 증거가 없습니다'))
+})
+
+const UNIT_IMPLEMENTATION_SENTENCE =
+  '앞 계층이 해당 없음이어서 넘어왔으면, 처음 해당 있음인 계층의 변형이 이 변경의 구현을 합니다. 그때도 그 계층의 red 증거가 먼저입니다. 데이터 레이어의 변경은 그것을 쓸 수 있는 변형이 자기 계층의 red 뒤에 합니다. 그 변형이 해당 없음으로 넘어가면 쓰지 않고 멈춰 계약 고정으로 되돌립니다 (ADR-0087).'
+const UNIT_RUNNER_SENTENCES = [
+  '해당 없음으로 판정된 계층과 수동으로 검증한 계층은 돌리지 않는다. unit은 해당 없음으로 판정됐어도 돌린다 — 있던 테스트가 깨지지 않았는지 본다 (ADR-0087).',
+  '## 4. 해당 없음 (unit · ui · integration · e2e)',
+  'unit의 해당 없음에는 사람의 승인이 있어야 하고, 다른 계층이 하나는 확인해야 한다 (ADR-0087).',
+]
+const UNIT_REVIEW_SENTENCE =
+  '`test.unit.result` 또는 해당 없음 판정(`test.unit.applicability: not-applicable`). 해당 없음이면 넷을 봅니다. 사람의 승인 원본이 unit 계층에 대한 것인가. 사유가 unit 계층의 두 질문에 답하고 둘 다 거짓인가. diff에 입력과 출력이 있는 동작의 변화가 없는가. 해당 있음인 계층의 테스트가 이 변경을 실제로 보는가. 하나라도 아니면 `passed`로 판정하지 않습니다 (ADR-0087).'
+
+test('una E2: 커밋된 구현 · 테스트 실행 · 판정 역할 문서가 unit 해당 없음 문장을 담고 생략 불가라는 옛 문장이 없다', () => {
+  inOrder(read('.claude/agents/implementation.md'), [
+    '`e2e`: 사용자 여정을 막는 마지막 애플리케이션 연결만 구현합니다.',
+    UNIT_IMPLEMENTATION_SENTENCE,
+    BASELINE_IMPLEMENTATION_SENTENCE,
+  ])
+
+  const runner = read('.claude/agents/test-runner.md')
+  inOrder(runner, UNIT_RUNNER_SENTENCES)
+  assert.doesNotMatch(runner, phrase('unit은 생략할 수 없다.'))
+
+  const review = read('.claude/agents/review.md')
+  inOrder(review, [UNIT_REVIEW_SENTENCE, '`test.final.result` — 생략 불가.'])
+  assert.doesNotMatch(review, phrase('`test.unit.result` — 생략 불가'))
+})
+
 test('rg E2: 커밋된 생성물이 지금 소스로 다시 생성한 결과와 같다', async () => {
   const { spawnSync } = await import('node:child_process')
   const r = spawnSync(process.execPath, ['tooling/generators/generate.mjs', '--check'], {

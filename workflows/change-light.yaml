@@ -34,7 +34,7 @@ steps:
       - { evidence: contract-diff, status: recorded, from: specification }
     produces: [test.baseline.completed]
 
-  # unit — 동작 변경 작업에서 생략할 수 없다.
+  # unit — 입력과 출력이 있는 동작이 바뀌면 생략할 수 없다. 해당 없음은 사람의 승인이 있어야 넘어간다 (ADR-0087).
   #
   # 스캐폴드가 테스트보다 앞에 온다. 계약이 신규 모듈을 도입하면 그 파일이 없는 동안
   # 테스트는 import를 해석하지 못하고, 모듈 해석 실패는 red가 아니다(test-runner 2절).
@@ -53,6 +53,18 @@ steps:
       - conditions: [{ evidence: test.baseline.result, status: passed, from: baseline }]
       - conditions: [{ evidence: test.baseline.result, status: failed, from: baseline }]
       - conditions: [{ evidence: test.baseline.result, status: errored, from: baseline }]
+      - conditions:
+          - { evidence: test.baseline.result, status: passed, from: baseline }
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
+      - conditions:
+          - { evidence: test.baseline.result, status: failed, from: baseline }
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
+      - conditions:
+          - { evidence: test.baseline.result, status: errored, from: baseline }
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
     produces: [implementation.patch, implementation.summary, implementation.completed, implementation.logic-scaffold.completed]
 
   - id: unit-design
@@ -60,8 +72,11 @@ steps:
     variant: unit
     trigger: automatic
     dependsOn: [logic-scaffold]
-    expect:
-      - { evidence: changed-files, status: recorded, from: logic-scaffold }
+    expectAnyOf:
+      - conditions: [{ evidence: changed-files, status: recorded, from: logic-scaffold }]
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
     produces: [test-design.unit.suite, test-design.unit.completed]
 
   - id: unit-red
@@ -69,8 +84,11 @@ steps:
     variant: unit
     trigger: automatic
     dependsOn: [unit-design]
-    expect:
-      - { evidence: changed-files, status: recorded, from: unit-design }
+    expectAnyOf:
+      - conditions: [{ evidence: changed-files, status: recorded, from: unit-design }]
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
     produces: [test.unit.red-confirmed]
 
   - id: logic
@@ -79,8 +97,11 @@ steps:
     gate: require-red-evidence
     trigger: automatic
     dependsOn: [unit-red]
-    expect:
-      - { evidence: test.unit.red-proof, status: confirmed, from: unit-red }
+    expectAnyOf:
+      - conditions: [{ evidence: test.unit.red-proof, status: confirmed, from: unit-red }]
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
     produces: [implementation.patch, implementation.summary, implementation.completed, implementation.logic.completed]
 
   - id: unit-green
@@ -88,11 +109,14 @@ steps:
     variant: unit
     trigger: automatic
     dependsOn: [logic]
-    expect:
-      - { evidence: changed-files, status: recorded, from: logic }
+    expectAnyOf:
+      - conditions: [{ evidence: changed-files, status: recorded, from: logic }]
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
     produces: [test.unit.completed]
 
-  # ui — test-plan에서 not-applicable이면 이 계층 전체가 같은 사유로 생략된다.
+  # ui — 해당 없음이면 구현 단계까지 전부 넘어간다. 구현은 처음 해당 있음인 계층의 구현 단계에서 한다 (ADR-0087).
   - id: ui-scaffold
     capability: implementation
     variant: ui-scaffold
@@ -101,6 +125,9 @@ steps:
     expectAnyOf:
       - conditions: [{ evidence: test.unit.result, status: passed, from: unit-green }]
       - conditions: [{ evidence: test.unit.result, status: baseline-only, from: unit-green }]
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
       - conditions: [{ evidence: test.ui.applicability, status: not-applicable, from: specification }]
     produces: [implementation.patch, implementation.summary, implementation.completed, implementation.ui-scaffold.completed]
 
@@ -196,6 +223,14 @@ steps:
           - { evidence: test.final.result, status: passed, from: final-verification }
       - conditions:
           - { evidence: test.unit.result, status: baseline-only, from: unit-green }
+          - { evidence: test.final.result, status: baseline-only, from: final-verification }
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
+          - { evidence: test.final.result, status: passed, from: final-verification }
+      - conditions:
+          - { evidence: test.unit.applicability, status: not-applicable, from: specification }
+          - { evidence: approval-record, status: granted, from: specification }
           - { evidence: test.final.result, status: baseline-only, from: final-verification }
     produces: [review.verdict, review.completed]
 

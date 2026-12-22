@@ -1,4 +1,4 @@
-// 통합 계층 해당 없음 판정과 작업 트리 변경의 대조. 순수 함수만 둔다.
+// 통합 · unit 계층 해당 없음 판정과 작업 트리 변경의 대조. 순수 함수만 둔다.
 
 const APPLICABILITY_KIND = 'test.integration.applicability'
 
@@ -48,6 +48,52 @@ export function crossCheckTarget({ capability, evidence, filePatterns } = {}) {
   if (last?.status !== 'not-applicable') return null
   const patterns = [...new Set((Array.isArray(filePatterns) ? filePatterns : []).filter(isText))]
   return patterns.length > 0 ? { patterns } : null
+}
+
+/**
+ * @param {{capability?: string|null, evidence?: object[]|null, filePatterns?: string[]|null, otherPatterns?: string[]|null}} input
+ * @returns {{patterns: string[], except: string[]} | null}
+ */
+export function unitCrossCheckTarget(input) {
+  const { capability, evidence, filePatterns, otherPatterns } = input ?? {}
+  if (capability !== 'review' || !Array.isArray(evidence)) return null
+  const last = evidence.findLast((record) => record?.kind === 'test.unit.applicability')
+  if (last?.status !== 'not-applicable') return null
+  const unique = (list) => [...new Set((Array.isArray(list) ? list : []).filter(isText))]
+  const patterns = unique(filePatterns)
+  return patterns.length > 0 ? { patterns, except: unique(otherPatterns) } : null
+}
+
+/**
+ * @param {{patterns: string[], except: string[], changes?: {files: string[]} | {error: string}} | null | undefined} check
+ * @returns {null | {files: string[]} | {error: string}}
+ */
+export function findUnitCrossCheck(check) {
+  const changes = check?.changes
+  if (!changes) return null
+  if (isText(changes.error)) return { error: changes.error }
+  const hits = (file, patterns) =>
+    (Array.isArray(patterns) ? patterns : []).some((pattern) => matchesFilePattern(file, pattern))
+  const files = (Array.isArray(changes.files) ? changes.files : []).filter(
+    (file) => hits(file, check.patterns) && !hits(file, check.except),
+  )
+  return files.length > 0 ? { files: [...new Set(files)].sort() } : null
+}
+
+/** @returns {string[]} */
+export function renderUnitCrossCheck(finding) {
+  if (!finding) return []
+  if (isText(finding.error)) {
+    const why = finding.error.split('\n')[0]
+    return ['', `⚠ unit 계층 판정과 변경을 대조하지 못했다 — 작업 트리의 변경을 구하지 못했다: ${why}`]
+  }
+  if (!Array.isArray(finding.files)) return []
+  return [
+    '',
+    '⚠ unit 계층을 해당 없음으로 판정했는데 unit 계층 파일이 바뀌었다',
+    ...finding.files.map((file) => `    ${file}`),
+    '  계약 고정 단계의 판정을 다시 본다 — unit 계층의 둘째 질문 (ADR-0073 · ADR-0087)',
+  ]
 }
 
 /**

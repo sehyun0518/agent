@@ -2951,7 +2951,7 @@ test('계층 단계를 id로 가린다', () => {
   assert.equal(layerOfStep('e2e'), 'e2e')
   assert.equal(layerOfStep('integration-design'), 'integration')
   assert.equal(layerOfStep('e2e-red'), 'e2e')
-  assert.equal(layerOfStep('unit-red'), null) // unit은 판정 대상이 아니다 (ADR-0004)
+  assert.equal(layerOfStep('unit-red'), null)
   assert.equal(layerOfStep('review'), null)
   assert.equal(layerOfStep(undefined), null)
 })
@@ -4351,7 +4351,7 @@ test('프론트엔드 프로파일에는 역할이 없고 수동 넷은 manual �
     )
   })
   test('unit 결과와 자기 계층의 결과는 대상이 아니다', () => {
-    // unit은 판정 대상이 아니라 결과가 항상 있다. 자기 계층의 결과는 들어오는 길이 아니다.
+    // 자기 계층의 결과는 들어오는 길이 아니다.
     assert.deepEqual(
       findLayerEntriesBlockedByPreviousLayer([
         { id: 'ui-scaffold', expectAnyOf: [결과('unit', 'unit-green'), 해당없음('ui')] },
@@ -5455,7 +5455,7 @@ test('도구 없는 역할의 단계는 원본 파일을 누가 쓰는지 안내
 const { approvalOf, APPROVAL_LAYERS } = await import('../briefing/step.mjs')
 
 test('통합 · E2E의 해당 없음에는 승인이 필요하고, 있는지 없는지를 가린다', () => {
-  assert.deepEqual(APPROVAL_LAYERS, ['integration', 'e2e'])
+  assert.deepEqual(APPROVAL_LAYERS, ['unit', 'integration', 'e2e'])
   const na = (layer) => ({ reason: 'not-applicable', layer })
   assert.equal(approvalOf(na('e2e'), []), 'missing')
   assert.equal(approvalOf(na('integration'), [{ kind: 'approval-record', status: 'granted' }]), 'granted')
@@ -5596,12 +5596,21 @@ test('계약 고정 단계가 승인 기록을 남길 수 있다고 선언하고
       assert.ok(has(`test.${layer}.applicability`, 'not-applicable', 'specification'), `${layer} 해당 없음을 보지 않는다`)
     }
     const groups = lightStep('review').expectAnyOf ?? []
-    assert.equal(groups.length, 4)
+    assert.equal(groups.length, 6)
     assert.ok(groups.some((g) => g.conditions.some((c) => c.evidence === 'test.unit.result' && c.status === 'passed' && c.from === 'unit-green')))
     // 두 계층을 언제나 건너뛰는 흐름이다. 승인이 전이 조건에 있어야 판정 전에 드러난다.
     assert.ok(has('approval-record', 'granted', 'specification'))
-    // 조건이 하나라도 빠져도 되는 갈래가 없어야 한다 — 네 묶음은 모두 unit · final 둘을 담는다.
-    for (const g of groups) assert.equal(g.conditions.length, 2)
+    // 조건이 하나라도 빠져도 되는 갈래가 없어야 한다 — 앞 네 묶음은 unit · final 둘을 담고,
+    // 뒤 두 묶음은 unit 결과 대신 승인된 해당 없음과 final을 담는다 (ADR-0087).
+    for (const g of groups.slice(0, 4)) assert.equal(g.conditions.length, 2)
+    assert.deepEqual(
+      groups.slice(4).map((g) => g.conditions),
+      ['passed', 'baseline-only'].map((status) => [
+        { evidence: 'test.unit.applicability', status: 'not-applicable', from: 'specification' },
+        { evidence: 'approval-record', status: 'granted', from: 'specification' },
+        { evidence: 'test.final.result', status, from: 'final-verification' },
+      ]),
+    )
   })
 
   // 최종 검증과 판정 증거는 change와 같다 (ADR-0043). 가벼운 흐름이라고 빼지 않는다.
@@ -6274,7 +6283,10 @@ test('승인 기록에는 사람이 준다고 표시한다 — 실제 rollout의
     // 머리 행 · 구분 행을 뺀 자료 행.
     const data = rows.slice(2)
     assert.equal(data.length, 7)
-    assert.equal(data[0], '| unit | `test.unit.result`가 존재한다. 생략 불가 |')
+    assert.equal(
+      data[0],
+      '| unit | `test.unit.result`가 존재한다. 없으면 계약 고정 단계가 `test.unit.applicability`를 `not-applicable`로 판정했고 **`approval-record: granted`가 있으며** 아래 「unit을 넘어간 변경」의 조건을 모두 채워야 한다 |',
+    )
     assert.equal(data[1], '| ui | `test.ui.result`가 있거나, 계약 고정 단계가 `test.ui.applicability`를 `not-applicable`로 판정함 |')
     assert.equal(
       data[2],
@@ -8557,6 +8569,7 @@ test('recordSelectors: 셸이 풀 글자가 든 경로는 작은따옴표로 글
         '  changed-files = recorded',
         '  contract-diff = recorded · violated',
         '  documentation-impact = required · not-applicable',
+        '  test.unit.applicability = applicable · not-applicable',
         '  test.ui.applicability = applicable · not-applicable',
         '  test.integration.applicability = applicable · not-applicable',
         '  test.e2e.applicability = applicable · not-applicable',
@@ -9417,7 +9430,7 @@ test('rerunArtifacts: 대상별 명령은 대상마다 한 건이고, 한 계층
     const evidence = [logicDone(), unitGreen(), finalResult(), logicDone()]
     assert.deepEqual(realBrief('review', evidence).staleNotice, {
       expects: [],
-      anyOf: [[LOGIC_MARK('unit-green'), LOGIC_MARK('final-verification')], [null, null], [null, null], [null, null]],
+      anyOf: [[LOGIC_MARK('unit-green'), LOGIC_MARK('final-verification')], [null, null], [null, null], [null, null], [null, null, null], [null, null, null]],
       rerun: ['unit-green', 'final-verification'],
       judge: true,
     })
@@ -10327,7 +10340,7 @@ test('rerunArtifacts: 대상별 명령은 대상마다 한 건이고, 한 계층
     )
   })
 
-  test('U34 approval-record를 전이 조건으로 둔 곳은 bugfix-light · change-light의 review와 rollout의 apply뿐이다', () => {
+  test('U34 approval-record를 전이 조건으로 둔 곳은 unit 해당 없음 갈래의 단계, bugfix-light의 review, rollout의 apply뿐이다', () => {
     const found = []
     for (const wf of realFlows) {
       for (const step of wf?.steps ?? []) {
@@ -10335,7 +10348,16 @@ test('rerunArtifacts: 대상별 명령은 대상마다 한 건이고, 한 계층
         if (conditions.some((c) => c?.evidence === 'approval-record')) found.push(`${wf.id}/${step.id}`)
       }
     }
-    assert.deepEqual(found.sort(), ['bugfix-light/review', 'change-light/review', 'rollout/apply'])
+    // unit 해당 없음 갈래(ADR-0087)를 둔 세 흐름의 단계. review는 change-light의 expect에 있던 것과 겹친다.
+    const unitSkipSteps = (design, implementation) => [
+      'logic-scaffold', design, 'unit-red', implementation, 'unit-green', 'ui-scaffold', 'review',
+    ]
+    const unitSkip = [
+      ['change', unitSkipSteps('unit-design', 'logic')],
+      ['bugfix', unitSkipSteps('unit-reproduction', 'logic-fix')],
+      ['change-light', unitSkipSteps('unit-design', 'logic')],
+    ].flatMap(([flow, ids]) => ids.map((id) => `${flow}/${id}`))
+    assert.deepEqual(found.sort(), [...unitSkip, 'bugfix-light/review', 'rollout/apply'].sort())
   })
 }
 
@@ -12524,7 +12546,14 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
       const wf = blFlow(id)
       assert.deepEqual(wf.steps.map((step) => step.id), expected.ids, id)
       assert.deepEqual(wf.steps.find((step) => step.id === 'review').expect ?? [], expected.expect, id)
-      assert.deepEqual(wf.steps.find((step) => step.id === 'review').expectAnyOf, blPairs(['test.unit.result', 'unit-green'], ['test.final.result', 'final-verification']), id)
+      const skipped = ['passed', 'baseline-only'].map((status) => ({
+        conditions: [
+          { evidence: 'test.unit.applicability', status: 'not-applicable', from: 'specification' },
+          { evidence: 'approval-record', status: 'granted', from: 'specification' },
+          { evidence: 'test.final.result', status, from: 'final-verification' },
+        ],
+      }))
+      assert.deepEqual(wf.steps.find((step) => step.id === 'review').expectAnyOf, [...blPairs(['test.unit.result', 'unit-green'], ['test.final.result', 'final-verification']), ...skipped], id)
     }
   })
 
@@ -12955,16 +12984,22 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     }
   })
 
-  test('br U10 baseline 다음 단계는 baseline에 기대고 세 묶음 가운데 하나를 요구한다', () => {
+  test('br U10 baseline 다음 단계는 baseline에 기대고 기준선 결과를 담은 묶음 하나를 요구한다', () => {
     for (const id of BR_FLOWS) {
       const steps = brFlow(id).steps
       const next = steps.find((s) => s.id === BR_NEXT[id])
       assert.deepEqual(next?.dependsOn, ['baseline'], id)
-      assert.deepEqual(
-        next?.expectAnyOf,
-        ['passed', 'failed', 'errored'].map((status) => ({ conditions: [{ evidence: 'test.baseline.result', status, from: 'baseline' }] })),
-        id,
-      )
+      const statuses = ['passed', 'failed', 'errored']
+      const base = (status) => ({ evidence: 'test.baseline.result', status, from: 'baseline' })
+      const plain = statuses.map((status) => ({ conditions: [base(status)] }))
+      const skipped = statuses.map((status) => ({
+        conditions: [
+          base(status),
+          { evidence: 'test.unit.applicability', status: 'not-applicable', from: 'specification' },
+          { evidence: 'approval-record', status: 'granted', from: 'specification' },
+        ],
+      }))
+      assert.deepEqual(next?.expectAnyOf, id === 'bugfix-light' ? plain : [...plain, ...skipped], id)
     }
   })
 
@@ -13035,15 +13070,22 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     return groups
   }
 
-  test('br U11 판정 단계의 네 묶음과 expect에 남은 조건이 계약대로다', () => {
+  test('br U11 판정 단계의 묶음과 expect에 남은 조건이 계약대로다', () => {
     const final = [['test.unit.result', 'unit-green'], ['test.final.result', 'final-verification']]
+    const skipped = ['passed', 'baseline-only'].map((status) => ({
+      conditions: [
+        { evidence: 'test.unit.applicability', status: 'not-applicable', from: 'specification' },
+        { evidence: 'approval-record', status: 'granted', from: 'specification' },
+        { evidence: 'test.final.result', status, from: 'final-verification' },
+      ],
+    }))
     for (const id of ['change', 'bugfix']) {
       const review = brFlow(id).steps.find((s) => s.id === 'review')
-      assert.deepEqual(review.expectAnyOf, brPairs(...final), id)
+      assert.deepEqual(review.expectAnyOf, [...brPairs(...final), ...skipped], id)
       assert.deepEqual(review.expect ?? [], [], id)
     }
     const light = brFlow('change-light').steps.find((s) => s.id === 'review')
-    assert.deepEqual(light.expectAnyOf, brPairs(...final))
+    assert.deepEqual(light.expectAnyOf, [...brPairs(...final), ...skipped])
     assert.deepEqual(light.expect, [
       { evidence: 'test.integration.applicability', status: 'not-applicable', from: 'specification' },
       { evidence: 'test.e2e.applicability', status: 'not-applicable', from: 'specification' },
@@ -14309,5 +14351,650 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     for (const block of [docBefore(keys, 'export const LINT_KEY'), docBefore(step, 'export function lintCommandFor')]) {
       assert.doesNotMatch(block, /ADR-|#\d+/)
     }
+  })
+}
+
+// ---- unit 계층의 해당 없음 (ADR-0087)
+{
+  const us = await import('../briefing/unit-skip.mjs')
+  const usStepMod = await import('../briefing/step.mjs')
+  const usCross = await import('../briefing/cross-check.mjs')
+  const usRecord = await import('../briefing/record.mjs')
+  const usLayer = await import('./layer-applicability.mjs')
+  const { loadCapabilities } = await import('../briefing/load.mjs')
+  const { readFileSync, readdirSync } = await import('node:fs')
+
+  const usText = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const usFold = (text) => text.replace(/\s+/g, ' ')
+  const usFlows = readdirSync(new URL('../../workflows/', import.meta.url))
+    .filter((name) => name.endsWith('.yaml'))
+    .map((name) => parseYaml(usText(`workflows/${name}`)))
+  const usFlow = (id) => structuredClone(usFlows.find((wf) => wf.id === id))
+  const usCaps = loadCapabilities()
+  const US_THREE = ['change', 'bugfix', 'change-light']
+  const US_UNIT_STEPS = {
+    change: ['logic-scaffold', 'unit-design', 'unit-red', 'logic', 'unit-green'],
+    bugfix: ['logic-scaffold', 'unit-reproduction', 'unit-red', 'logic-fix', 'unit-green'],
+    'change-light': ['logic-scaffold', 'unit-design', 'unit-red', 'logic', 'unit-green'],
+  }
+
+  const rec = (kind, status, step = 'specification') => ({ kind, status, step })
+  const judged = (layer, status, step) => rec(`test.${layer}.applicability`, status, step)
+  const NA = (layer, step) => judged(layer, 'not-applicable', step)
+  const YES = (layer, step) => judged(layer, 'applicable', step)
+  const OK = (step) => rec('approval-record', 'granted', step)
+  const red = (layer, status = 'confirmed') => rec(`test.${layer}.red-proof`, status, `${layer}-red`)
+  const result = (layer, status = 'passed') => rec(`test.${layer}.result`, status, `${layer}-green`)
+  const BASE = rec('test.baseline.result', 'passed', 'baseline')
+  const CONTRACT = rec('contract-diff', 'recorded')
+  // unit은 넘어가고 E2E만 해당 있음이다.
+  const SKIPPED = [NA('unit'), NA('ui'), NA('integration'), YES('e2e')]
+  const APPROVED = [CONTRACT, ...SKIPPED, OK(), BASE]
+  const ALL_NA = [CONTRACT, NA('unit'), NA('ui'), NA('integration'), NA('e2e'), OK(), BASE]
+  const steps = () => usFlow('change').steps
+  const problems = (evidence, list = steps()) => us.unitSkipProblems({ steps: list, evidence })
+
+  const usProfile = {
+    id: 'repo',
+    kind: 'repository',
+    namespace: 'x',
+    commands: {
+      'test.unit': { command: 'run-unit' },
+      'test.ui': { command: 'run-ui' },
+      'test.integration': { command: 'run-integration' },
+      'test.e2e': { command: 'run-e2e' },
+    },
+    testing: {
+      layers: {
+        unit: { filePatterns: ['src/**/*.test.mjs', 'e2e/shared/*'] },
+        e2e: { filePatterns: ['e2e/**'] },
+      },
+    },
+    e2eExemptPaths: ['docs/**'],
+  }
+  const brief = (flow, stepId, evidence, extra = {}) =>
+    usStepMod.buildStepBriefing({
+      workflow: usFlow(flow),
+      stepId,
+      capabilities: usCaps,
+      profiles: [usProfile],
+      evidence,
+      evidencePositions: evidence.map((_, i) => i + 1),
+      ...extra,
+    })
+  const render = (b) => usStepMod.renderStepBriefing(b)
+  const lines = (b) => render(b).split('\n')
+  const workSteps = (flow) => usFlow(flow).steps.filter((s) => s.capability !== 'git-operations').map((s) => s.id)
+
+  test('us C1: 어휘와 계약 고정의 선언이 unit 해당 여부를 ui보다 앞에 둔다', () => {
+    const vocabulary = JSON.parse(usText('packages/manifest-contracts/vocabulary.json'))
+    const all = JSON.stringify(vocabulary)
+    assert.match(all, /"test\.unit\.applicability":\{"statuses":\["applicable","not-applicable"\]\}/)
+    assert.equal(all.indexOf('"test.unit.applicability"') < all.indexOf('"test.ui.applicability"'), true)
+    const spec = parseYaml(usText('capabilities/specification/capability.yaml'))
+    const kinds = spec.evidence.map((e) => e.kind)
+    const at = kinds.indexOf('test.ui.applicability')
+    assert.deepEqual(spec.evidence[at - 1], { kind: 'test.unit.applicability', required: true, artifactRequired: true })
+    const required = spec.completion.requiresEvidence
+    assert.equal(required[required.indexOf('test.ui.applicability') - 1], 'test.unit.applicability')
+  })
+
+  test('us U1 unitEscapeJudge: 갈래가 있으면 판정 단계, 없으면 null이다', () => {
+    for (const id of US_THREE) assert.equal(us.unitEscapeJudge(usFlow(id).steps), 'specification', id)
+    assert.equal(us.unitEscapeJudge(usFlow('bugfix-light').steps), null)
+    assert.equal(us.unitEscapeJudge(usFlow('review').steps), null)
+    for (const input of [null, undefined, [], 'x', [null, { id: 'a', expectAnyOf: 'x' }]]) {
+      assert.equal(us.unitEscapeJudge(input), null)
+    }
+  })
+
+  test('us U2 unitSkipProblems: 대상이 아니면 null이다', () => {
+    const bare = [CONTRACT, BASE]
+    assert.equal(problems(bare), null)
+    assert.equal(problems([YES('unit')]), null)
+    assert.equal(problems([NA('unit'), YES('unit')]), null)
+    assert.equal(problems([NA('unit', 'review')]), null)
+    assert.equal(problems(null), null)
+    assert.equal(problems(undefined), null)
+    assert.equal(us.unitSkipProblems({ steps: usFlow('bugfix-light').steps, evidence: SKIPPED }), null)
+    assert.equal(us.unitSkipProblems({ steps: null, evidence: SKIPPED }), null)
+    // 대상이 되는 입력은 배열이다.
+    assert.equal(Array.isArray(problems(SKIPPED)), true)
+  })
+
+  test('us U3 unitSkipProblems: 승인과 다른 계층의 확인이 있으면 빈 배열이고 입력을 고치지 않는다', () => {
+    const evidence = [...APPROVED, red('e2e'), result('e2e')]
+    const before = structuredClone(evidence)
+    assert.deepEqual(problems(evidence), [])
+    assert.deepEqual(evidence, before)
+    assert.deepEqual(problems([...APPROVED, red('e2e'), result('e2e', 'baseline-only')]), [])
+    const manual = [NA('unit'), NA('ui'), YES('integration'), NA('e2e'), OK(), red('integration'), rec('test.integration.manual-result', 'passed', 'integration-green')]
+    assert.deepEqual(problems(manual), [])
+  })
+
+  test('us U4 unitSkipProblems: 모자란 것을 하나씩 말한다', () => {
+    const done = [red('e2e'), result('e2e')]
+    assert.deepEqual(problems([...SKIPPED, ...done]), [{ code: 'approval' }])
+    assert.deepEqual(problems([...SKIPPED, OK(), rec('approval-record', 'refused'), ...done]), [{ code: 'approval' }])
+    assert.deepEqual(problems([...SKIPPED, OK('review'), ...done]), [{ code: 'approval' }])
+    assert.deepEqual(problems([NA('unit'), NA('ui'), NA('integration'), NA('e2e'), OK()]), [{ code: 'no-layer' }])
+
+    const noResult = [{ code: 'no-result', layer: 'e2e' }]
+    const front = [...SKIPPED, OK(), red('e2e')]
+    assert.deepEqual(problems(front), noResult)
+    assert.deepEqual(problems([...front, result('e2e', 'failed')]), noResult)
+    assert.deepEqual(problems([...front, rec('changed-files', 'recorded', 'e2e-green')]), noResult)
+    assert.deepEqual(problems([...front, rec('test.e2e.human-check', 'passed', 'e2e-green')]), noResult)
+    // 결과 기록이 있으면 수동 결과는 보지 않는다.
+    assert.deepEqual(
+      problems([...front, result('e2e', 'failed'), rec('test.e2e.manual-result', 'passed', 'e2e-green')]),
+      noResult,
+    )
+    assert.deepEqual(problems([...SKIPPED, OK(), red('e2e', 'moot'), result('e2e')]), [{ code: 'no-red' }])
+    // ui는 판정 기록이 없다 — 해당 없음이 아니므로 결과가 있어야 한다.
+    assert.deepEqual(problems([NA('unit'), NA('integration'), YES('e2e'), OK(), ...done]), [{ code: 'no-result', layer: 'ui' }])
+    assert.deepEqual(problems([NA('unit'), YES('ui'), YES('integration'), YES('e2e')]), [
+      { code: 'approval' },
+      { code: 'no-result', layer: 'ui' },
+      { code: 'no-result', layer: 'integration' },
+      { code: 'no-result', layer: 'e2e' },
+      { code: 'no-red' },
+    ])
+  })
+
+  test('us U4 unitSkipProblemText: 코드마다 정한 글자를 낸다', () => {
+    assert.equal(us.unitSkipProblemText({ code: 'approval' }, 'specification'), '사람의 승인 기록이 없다 (approval-record = granted · specification 단계)')
+    assert.equal(us.unitSkipProblemText({ code: 'no-layer' }, 'specification'), 'ui · integration · e2e 가운데 해당 있음으로 판정된 계층이 없다')
+    assert.equal(
+      us.unitSkipProblemText({ code: 'no-result', layer: 'integration' }, 'specification'),
+      'integration 계층이 해당 없음이 아닌데 통과한 결과가 없다 (test.integration.result)',
+    )
+    assert.equal(
+      us.unitSkipProblemText({ code: 'no-red' }, 'specification'),
+      '해당 있음인 계층 가운데 실패를 먼저 확인한 것이 없다 (test.<계층>.red-proof = confirmed)',
+    )
+  })
+
+  test('us U5 allLayersSkippedBy: 네 계층이 모두 해당 없음일 때만 판정 단계를 낸다', () => {
+    const all = (evidence, list = steps()) => us.allLayersSkippedBy({ steps: list, evidence })
+    assert.equal(all(ALL_NA), 'specification')
+    assert.equal(all(APPROVED), null)
+    assert.equal(all([NA('unit'), NA('ui'), NA('integration')]), null)
+    assert.equal(all(ALL_NA, usFlow('bugfix-light').steps), null)
+    assert.equal(all(null), null)
+  })
+
+  test('us U6 unitVerdictBlock: 갈래 없는 흐름의 unit 해당 없음은 blocked 항목이 된다', () => {
+    const block = (flow, evidence) => us.unitVerdictBlock({ steps: usFlow(flow).steps, evidence, judge: 'specification' })
+    assert.deepEqual(block('bugfix-light', [NA('unit')]), {
+      step: 'logic-fix',
+      evidence: 'test.unit.applicability',
+      wanted: 'applicable',
+      actual: 'not-applicable',
+      from: 'specification',
+    })
+    assert.equal(block('bugfix-light', [NA('unit'), YES('unit')]), null)
+    assert.equal(block('change', [NA('unit')]), null)
+    assert.equal(block('review', [NA('unit')]), null)
+    assert.equal(block('bugfix-light', null), null)
+  })
+
+  test('us U7 unitSkipPendingOf · lacksEarlierRed: 참과 거짓', () => {
+    const pending = (stepId, evidence, passThrough = null, flow = 'change') => {
+      const list = usFlow(flow).steps
+      return us.unitSkipPendingOf({ step: list.find((s) => s.id === stepId), steps: list, evidence, passThrough })
+    }
+    assert.deepEqual(pending('logic', [NA('unit')]), { reason: 'approval', judge: 'specification' })
+    assert.deepEqual(pending('logic-scaffold', [NA('unit'), OK()]), { reason: 'entry', judge: 'specification' })
+    assert.equal(pending('logic', [NA('unit')], { reason: 'not-applicable', layer: 'unit' }), null)
+    assert.equal(pending('ui-scaffold', [NA('unit')]), null)
+    assert.equal(pending('logic', [YES('unit')]), null)
+    assert.equal(pending('logic-fix', [NA('unit')], null, 'bugfix-light'), null)
+
+    const lacks = (evidence, flow = 'change') => us.lacksEarlierRed({ steps: usFlow(flow).steps, evidence })
+    assert.equal(lacks(SKIPPED), true)
+    assert.equal(lacks([...SKIPPED, red('integration', 'moot')]), true)
+    assert.equal(lacks([...SKIPPED, red('ui')]), true)
+    assert.equal(lacks([NA('unit'), NA('ui'), YES('integration'), YES('e2e'), red('integration')]), false)
+    assert.equal(lacks([YES('unit')]), false)
+    assert.equal(lacks(SKIPPED, 'bugfix-light'), false)
+    assert.equal(lacks(null), false)
+  })
+
+  test('us U7 대상별 결과: 대상마다 마지막 결과가 통과여야 한다', () => {
+    const at = (target, status) => ({ ...result('e2e', status), target })
+    const codes = (...results) => problems([...APPROVED, red('e2e'), ...results]).map((p) => p.code)
+    assert.deepEqual(codes(at('a', 'failed'), at('b', 'passed')), ['no-result'])
+    assert.deepEqual(codes(at('a', 'failed'), at('b', 'passed'), at('a', 'passed')), [])
+    assert.deepEqual(codes(at('a', 'passed'), at('b', 'baseline-only')), [])
+    assert.deepEqual(codes(result('e2e', 'failed'), at('a', 'passed')), [])
+    assert.deepEqual(codes(at('a', 'passed'), result('e2e', 'failed')), ['no-result'])
+  })
+
+  test('us U7 logic-scaffold: 계약 기록이 성립하지 않으면 승인된 해당 없음도 넘어가지 않는다', () => {
+    for (const flow of US_THREE) {
+      assert.deepEqual(brief(flow, 'logic-scaffold', APPROVED).passThrough, { reason: 'not-applicable', layer: 'unit' }, flow)
+      const broken = brief(flow, 'logic-scaffold', [...APPROVED, rec('contract-diff', 'violated')])
+      assert.equal(broken.passThrough, null, flow)
+      assert.deepEqual(broken.unitSkip?.pending, { reason: 'entry', judge: 'specification' }, flow)
+    }
+  })
+
+  test('us U7 요구 토큰: 승인된 unit 해당 없음이면 unit 단계의 토큰에 채우지 않는다고 적는다', () => {
+    const MARK = 'test.unit.completed   (unit 계층 해당 없음 — 이 실행에서는 채워지지 않는다)'
+    const lines = (stepId, evidence) => render(usStepMod.buildStepBriefing({ workflow: usFlow('change'), stepId, capabilities: usCaps, profiles: [], evidence }))
+    for (const stepId of ['final-verification', 'review']) {
+      assert.ok(lines(stepId, APPROVED).includes(MARK), stepId)
+      for (const evidence of [[CONTRACT, ...SKIPPED, BASE], [CONTRACT, YES('unit'), OK(), BASE], null]) {
+        const text = lines(stepId, evidence)
+        assert.ok(text.includes('test.unit.completed'), stepId)
+        assert.ok(!text.includes(MARK), stepId)
+      }
+    }
+    assert.ok(!lines('review', APPROVED).includes('implementation.patch   (unit'))
+  })
+
+  test('us U8 isUnitLayerStep: unit · logic과 그 접두사만 참이다', () => {
+    for (const id of ['unit', 'unit-red', 'logic', 'logic-fix', 'logic-scaffold']) assert.equal(usLayer.isUnitLayerStep(id), true, id)
+    for (const id of ['ui-red', 'units', 'logical', '', null, undefined]) assert.equal(usLayer.isUnitLayerStep(id), false, String(id))
+  })
+
+  const stepOf = (wf, id) => wf.steps.find((s) => s.id === id)
+  const hasNa = (group) => group.conditions.some((c) => c.evidence === 'test.unit.applicability' && c.status === 'not-applicable')
+  const mutate = (change) => {
+    const wf = usFlow('change')
+    change(wf)
+    return usLayer.findUnitSkipProblems(wf.steps)
+  }
+  const dropFromNaGroups = (wf, id, match) => {
+    for (const group of (stepOf(wf, id).expectAnyOf ?? []).filter(hasNa)) group.conditions = group.conditions.filter((c) => !match(c))
+  }
+
+  test('us U9 findUnitSkipProblems: 실제 흐름은 흠이 없고 갈래 없는 입력은 빈 배열이다', () => {
+    for (const wf of usFlows) assert.deepEqual(usLayer.findUnitSkipProblems(wf.steps), [], wf.id)
+    for (const input of [null, undefined, []]) assert.deepEqual(usLayer.findUnitSkipProblems(input), [])
+  })
+
+  test('us U9 findUnitSkipProblems: 묶음 · 승인 · 기준선 · 최종 검증을 빼면 흠을 낸다', () => {
+    assert.deepEqual(
+      mutate((wf) => {
+        const step = stepOf(wf, 'unit-red')
+        step.expectAnyOf = (step.expectAnyOf ?? []).filter((g) => !hasNa(g))
+      }),
+      [{ step: 'unit-red', problem: 'no-branch' }],
+    )
+    assert.deepEqual(
+      mutate((wf) => dropFromNaGroups(wf, 'ui-scaffold', (c) => c.evidence === 'approval-record')),
+      [{ step: 'ui-scaffold', problem: 'no-approval' }],
+    )
+    assert.deepEqual(
+      mutate((wf) => {
+        for (const g of (stepOf(wf, 'logic').expectAnyOf ?? []).filter(hasNa)) {
+          g.conditions = g.conditions.map((c) => (c.evidence === 'approval-record' ? { ...c, from: 'review' } : c))
+        }
+      }),
+      [{ step: 'logic', problem: 'no-approval' }],
+    )
+    assert.deepEqual(
+      mutate((wf) => dropFromNaGroups(wf, 'logic-scaffold', (c) => c.evidence === 'test.baseline.result')),
+      [{ step: 'logic-scaffold', problem: 'dropped-condition' }],
+    )
+    assert.deepEqual(
+      mutate((wf) => dropFromNaGroups(wf, 'review', (c) => c.evidence === 'test.final.result' || c.evidence === 'approval-record')),
+      [{ step: 'review', problem: 'no-approval' }, { step: 'review', problem: 'dropped-condition' }],
+    )
+    assert.deepEqual(
+      mutate((wf) => {
+        stepOf(wf, 'ui-scaffold').expect = [{ evidence: 'test.unit.result', status: 'passed', from: 'unit-green' }]
+      }),
+      [{ step: 'ui-scaffold', problem: 'no-branch' }],
+    )
+  })
+
+  const usNa = { evidence: 'test.unit.applicability', status: 'not-applicable', from: 'specification' }
+  const usOk = { evidence: 'approval-record', status: 'granted', from: 'specification' }
+  const cond = (evidence, status, from) => ({ evidence, status, from })
+  const group = (...conditions) => ({ conditions })
+
+  test('us U10 세 흐름의 전이 조건이 계약과 글자 그대로 같다', () => {
+    for (const id of US_THREE) {
+      const wf = usFlow(id)
+      const [scaffold, design, redStep, logic, green] = US_UNIT_STEPS[id].map((s) => stepOf(wf, s))
+      const statuses = ['passed', 'failed', 'errored']
+      const base = (status) => cond('test.baseline.result', status, 'baseline')
+      assert.deepEqual(scaffold.expect, [cond('contract-diff', 'recorded', 'specification')], id)
+      assert.deepEqual(scaffold.expectAnyOf, [...statuses.map((s) => group(base(s))), ...statuses.map((s) => group(base(s), usNa, usOk))], id)
+
+      const before = [
+        [design, cond('changed-files', 'recorded', 'logic-scaffold')],
+        [redStep, cond('changed-files', 'recorded', design.id)],
+        [logic, cond('test.unit.red-proof', 'confirmed', 'unit-red')],
+        [green, cond('changed-files', 'recorded', logic.id)],
+      ]
+      for (const [step, own] of before) {
+        assert.equal('expect' in step, false, `${id}/${step.id}`)
+        assert.deepEqual(step.expectAnyOf, [group(own), group(usNa, usOk)], `${id}/${step.id}`)
+      }
+
+      assert.deepEqual(
+        stepOf(wf, 'ui-scaffold').expectAnyOf,
+        [
+          group(cond('test.unit.result', 'passed', 'unit-green')),
+          group(cond('test.unit.result', 'baseline-only', 'unit-green')),
+          group(usNa, usOk),
+          group(cond('test.ui.applicability', 'not-applicable', 'specification')),
+        ],
+        id,
+      )
+      const review = stepOf(wf, 'review').expectAnyOf
+      assert.equal(review.length, 6, id)
+      assert.deepEqual(
+        review.slice(4),
+        ['passed', 'baseline-only'].map((s) => group(usNa, usOk, cond('test.final.result', s, 'final-verification'))),
+        id,
+      )
+    }
+  })
+
+  test('us U11 승인된 실행의 unit 단계 다섯은 넘어가고 묶음은 처음 할 일이 있는 단계에서 멈춘다', () => {
+    const pass = { reason: 'not-applicable', layer: 'unit' }
+    for (const id of US_THREE) {
+      for (const stepId of US_UNIT_STEPS[id]) {
+        assert.deepEqual(brief(id, stepId, APPROVED).passThrough, pass, `${id}/${stepId}`)
+      }
+    }
+    const bundle = (evidence) => {
+      const ids = workSteps('change')
+      const following = ids.slice(ids.indexOf('logic-scaffold') + 1).map((s) => brief('change', s, evidence))
+      return usStepMod.passThroughBundleOf(brief('change', 'logic-scaffold', evidence), following)
+    }
+    assert.deepEqual(bundle(APPROVED)?.next, { step: 'e2e-design', stop: null })
+    const withUi = [CONTRACT, NA('unit'), YES('ui'), NA('integration'), NA('e2e'), OK(), BASE]
+    assert.deepEqual(bundle(withUi)?.next, { step: 'ui-scaffold', stop: null })
+    assert.match(render(brief('change', 'unit-red', APPROVED)), /unit 계층이 이 변경에 해당 없다고 판정됐다/)
+  })
+
+  test('us U11 unit 단계에는 moot가 통하지 않는다', () => {
+    const moot = [[{ expectation: { evidence: 'test.unit.red-proof', status: 'moot' }, found: {} }]]
+    assert.equal(usStepMod.passThroughOf({ id: 'logic' }, moot), null)
+  })
+
+  test('us U12 승인 없는 unit 단계는 할 일을 보이지 않고 적는 법을 보인다', () => {
+    const evidence = [CONTRACT, ...SKIPPED, BASE]
+    for (const stepId of US_UNIT_STEPS.change) {
+      const b = brief('change', stepId, evidence)
+      assert.deepEqual(b.unitSkip, { pending: { reason: 'approval', judge: 'specification' } }, stepId)
+      assert.deepEqual(usStepMod.bundleRoleOf(b), { role: 'stop', reasons: ['approval'] }, stepId)
+      const out = render(b)
+      assert.match(out, /\nunit 계층이 해당 없음으로 판정됐다 — 아직 넘어갈 수 없다\n/, stepId)
+      assert.match(out, / {2}⚠ 사람의 승인 기록이 없다 — unit 계층의 해당 없음은 approval-record = granted가 있어야 넘어간다 \(ADR-0087\)\n/, stepId)
+      assert.match(out, / {4}적는 법 {2}npm run record -- change specification approval-record granted --summary "<누가 언제 승인했나>" --artifact <경로>/, stepId)
+      assert.match(out, / {2}이 단계를 수행하지 않고 증거도 남기지 않는다\./, stepId)
+      assert.doesNotMatch(out, /\n돌릴 명령|\n이 계층의 규약|\n남겨야 하는 증거/, stepId)
+    }
+  })
+
+  test('us U12 승인은 있고 기준선이 없으면 entry다', () => {
+    const b = brief('change', 'logic-scaffold', [CONTRACT, ...SKIPPED, OK()])
+    assert.deepEqual(b.unitSkip, { pending: { reason: 'entry', judge: 'specification' } })
+    assert.deepEqual(usStepMod.bundleRoleOf(b), { role: 'stop', reasons: ['entry'] })
+    const out = render(b)
+    assert.match(out, / {2}⚠ 넘어가기 전에 있어야 하는 기록이 없다 — 아래 「먼저 있어야 하는 것」을 본다\n/)
+    assert.doesNotMatch(out, /적는 법 {2}npm run record -- change specification approval-record/)
+    const bundled = usStepMod.renderPassThroughBundle({ steps: [], next: { step: 'logic-scaffold', stop: ['entry'] } }, 'change').join('\n')
+    assert.match(bundled, /먼저 있어야 하는 기록이 아직 없다 \(ADR-0087\)/)
+  })
+
+  const NO_CHECK = [
+    '  네 계층(unit · ui · integration · e2e)이 모두 해당 없음으로 판정됐다 — 승인이 있어도 판정으로 갈 수 없다 (ADR-0087)',
+    '  바뀐 것을 확인할 계층을 다시 판정하거나, 멈추고 사람에게 알린다',
+  ]
+  const BLOCK_TITLE = '⚠ 이 흐름으로는 끝까지 갈 수 없다'
+  const REFERENCE = /아래는 참고다\. 이 단계를 수행하지 않고 증거도 남기지 않는다\./
+
+  test('us U13 네 계층이 모두 해당 없음이면 모든 단계에 두 줄이 나오고 판정 단계에만 참고 줄이 없다', () => {
+    for (const stepId of workSteps('change')) {
+      const b = brief('change', stepId, ALL_NA)
+      assert.deepEqual(b.noCheck, { judge: 'specification' }, stepId)
+      const out = lines(b)
+      assert.equal(out.filter((l) => l === BLOCK_TITLE).length, 1, stepId)
+      for (const line of NO_CHECK) assert.equal(out.includes(line), true, `${stepId}: ${line}`)
+      assert.equal(REFERENCE.test(out.join('\n')), stepId !== 'specification', stepId)
+      if (b.passThrough) assert.deepEqual(usStepMod.bundleRoleOf(b), { role: 'stop', reasons: ['blocked'] }, stepId)
+    }
+    assert.match(render(brief('change', 'specification', ALL_NA)), /\n남겨야 하는 증거\n/)
+    assert.match(render(brief('change', 'review', ALL_NA)), /남겨야 하는 증거 {2}\(이 흐름에서는 남기지 않는다 — 위 경고\)/)
+  })
+
+  test('us U13 bugfix-light의 unit 해당 없음은 흐름을 옮기라고 한다', () => {
+    const b = brief('bugfix-light', 'unit-red', [CONTRACT, NA('unit'), NA('ui'), NA('integration'), YES('e2e'), BASE])
+    assert.equal(b.blocked.some((x) => x.evidence === 'test.unit.applicability' && x.step === 'logic-fix'), true)
+    const out = render(b)
+    assert.match(out, /test\.unit\.applicability 가 not-applicable 로 판정됐는데 logic-fix 단계는 applicable 여야 열린다/)
+    assert.match(out, /판정을 굽히지 않는다\. 여기서 멈추고 그 판정으로 끝까지 갈 수 있는 흐름으로 옮긴다 \(ADR-0067 · ADR-0084\)\./)
+  })
+
+  const SHORT_TITLE = '⚠ 판정으로 갈 수 없다 — unit 계층을 넘어간 변경인데 확인이 모자란다 (ADR-0087)'
+
+  test('us U14 판정 단계는 모자람을 문제마다 한 줄로 알림 묶음 앞에 낸다', () => {
+    const b = brief('change', 'review', [CONTRACT, ...SKIPPED, BASE])
+    assert.deepEqual(b.unitShortage, {
+      problems: [{ code: 'approval' }, { code: 'no-result', layer: 'e2e' }, { code: 'no-red' }],
+      judge: 'specification',
+    })
+    const out = lines(b)
+    const at = out.indexOf(SHORT_TITLE)
+    assert.ok(at > 0, '모자람 제목')
+    assert.deepEqual(out.slice(at + 1, at + 5), [
+      '  · 사람의 승인 기록이 없다 (approval-record = granted · specification 단계)',
+      '  · e2e 계층이 해당 없음이 아닌데 통과한 결과가 없다 (test.e2e.result)',
+      '  · 해당 있음인 계층 가운데 실패를 먼저 확인한 것이 없다 (test.<계층>.red-proof = confirmed)',
+      '  이대로는 review-verdict = passed를 기록 명령이 거절한다',
+    ])
+    const approval = out.findIndex((l) => l.startsWith('해당 없음 판정의 승인'))
+    assert.ok(approval > at, '알림 묶음 앞')
+  })
+
+  test('us U14 모자란 것이 없거나 네 계층이 해당 없음이면 모자람 제목이 없다', () => {
+    const done = brief('change', 'review', [...APPROVED, red('e2e'), result('e2e')])
+    assert.equal('unitShortage' in done, false)
+    assert.equal(render(done).includes(SHORT_TITLE), false)
+    const none = brief('change', 'review', ALL_NA)
+    assert.deepEqual(none.noCheck, { judge: 'specification' })
+    assert.equal(render(none).includes(SHORT_TITLE), false)
+  })
+
+  test('us U15 E2E 면제가 성립해도 unit의 승인 줄은 남는다', () => {
+    const b = brief('change', 'review', [CONTRACT, NA('unit'), NA('ui'), NA('integration'), NA('e2e'), BASE])
+    const exempt = {
+      ...b.exemption,
+      profileFiles: ['.agent-harness/profile.yaml'],
+      changes: { files: ['docs/a.md'] },
+      head: { topLevel: true, committed: ['.agent-harness/profile.yaml'] },
+    }
+    const out = render({ ...b, exemption: exempt })
+    assert.match(out, /해당 없음 판정의 승인 {2}\(unit · integration 계층\)/)
+    assert.match(out, /⚠ 사람의 승인 기록이 없다 — unit · integration 계층의 해당 없음은/)
+  })
+
+  test('us U16 unit이 해당 없음이어도 기준선 · 최종 검증은 unit 명령을 돌린다', () => {
+    for (const stepId of ['baseline', 'final-verification']) {
+      const b = brief('change', stepId, APPROVED)
+      const layer = (id) => b.rerun?.find((l) => l.layer === id)
+      assert.equal(layer('unit')?.notApplicable, false, stepId)
+      assert.equal(layer('ui')?.notApplicable, true, stepId)
+      const out = render(b)
+      assert.match(out, /unit\s+run-unit/, stepId)
+      assert.match(out, /ui\s+해당 없음으로 판정됐다 — 돌리지 않는다/, stepId)
+    }
+  })
+
+  test('us U17 unit을 넘어간 실행은 앞에 confirmed가 없으면 moot를 지목하지 못한다', () => {
+    const changed = rec('changed-files', 'recorded', 'integration-implementation')
+    const front = [CONTRACT, NA('unit'), NA('ui'), YES('integration'), YES('e2e'), OK(), BASE, changed]
+    const none = brief('change', 'e2e-red', front)
+    assert.deepEqual(none.mootCandidates, { candidates: [] })
+    assert.match(render(none), /지목할 앞 단계가 없다/)
+    const some = brief('change', 'e2e-red', [...front, red('integration')])
+    assert.deepEqual(some.mootCandidates?.candidates.map((c) => c.step), ['integration-implementation'])
+  })
+
+  const UNIT_PATTERNS = ['src/**/*.test.mjs', 'e2e/shared/*']
+  const CROSS_TITLE = '⚠ unit 계층을 해당 없음으로 판정했는데 unit 계층 파일이 바뀌었다'
+
+  test('us U18 unitCrossCheckTarget: unit 해당 없음의 판정 단계만 대상이다', () => {
+    const input = { capability: 'review', evidence: [NA('unit')], filePatterns: UNIT_PATTERNS, otherPatterns: ['e2e/**'] }
+    assert.deepEqual(usCross.unitCrossCheckTarget(input), { patterns: UNIT_PATTERNS, except: ['e2e/**'] })
+    assert.equal(usCross.unitCrossCheckTarget({ ...input, capability: 'documentation' }), null)
+    assert.equal(usCross.unitCrossCheckTarget({ ...input, evidence: [NA('unit'), YES('unit')] }), null)
+    assert.equal(usCross.unitCrossCheckTarget({ ...input, evidence: [NA('integration')] }), null)
+    assert.equal(usCross.unitCrossCheckTarget({ ...input, filePatterns: [] }), null)
+    assert.equal(usCross.unitCrossCheckTarget(), null)
+  })
+
+  test('us U18 findUnitCrossCheck · renderUnitCrossCheck: 다른 계층 파일을 빼고 두 글자를 낸다', () => {
+    const check = {
+      patterns: UNIT_PATTERNS,
+      except: ['e2e/**'],
+      changes: { files: ['src/b/z.test.mjs', 'e2e/shared/a.mjs', 'src/a.test.mjs', 'src/a.test.mjs', 'README.md'] },
+    }
+    const found = usCross.findUnitCrossCheck(check)
+    assert.deepEqual(found, { files: ['src/a.test.mjs', 'src/b/z.test.mjs'] })
+    assert.deepEqual(usCross.renderUnitCrossCheck(found), [
+      '',
+      CROSS_TITLE,
+      '    src/a.test.mjs',
+      '    src/b/z.test.mjs',
+      '  계약 고정 단계의 판정을 다시 본다 — unit 계층의 둘째 질문 (ADR-0073 · ADR-0087)',
+    ])
+    assert.deepEqual(usCross.renderUnitCrossCheck(usCross.findUnitCrossCheck({ ...check, changes: { error: 'boom\nmore' } })), [
+      '',
+      '⚠ unit 계층 판정과 변경을 대조하지 못했다 — 작업 트리의 변경을 구하지 못했다: boom',
+    ])
+    assert.equal(usCross.findUnitCrossCheck({ ...check, changes: { files: ['e2e/shared/a.mjs'] } }), null)
+    assert.equal(usCross.findUnitCrossCheck(null), null)
+    assert.deepEqual(usCross.renderUnitCrossCheck(null), [])
+  })
+
+  test('us U18 판정 안내가 unit 대조를 통합 대조 뒤에 낸다', () => {
+    const b = brief('change', 'review', APPROVED)
+    assert.deepEqual(b.unitCrossCheck, { patterns: UNIT_PATTERNS, except: ['e2e/**'] })
+    const changes = { files: ['src/a.test.mjs', 'it/x.mjs'] }
+    const out = lines({ ...b, crossCheck: { patterns: ['it/**'], changes }, unitCrossCheck: { ...b.unitCrossCheck, changes } })
+    const integration = out.indexOf('⚠ 통합 계층을 해당 없음으로 판정했는데 통합 계층 파일이 바뀌었다')
+    assert.ok(integration > 0)
+    assert.equal(out.indexOf(CROSS_TITLE), integration + 4)
+  })
+
+  test('us U19 unit 해당 없음의 기록 알림은 계층 이름만 다르다', () => {
+    const howTo = 'npm run record -- change specification approval-record granted'
+    for (const approval of ['missing', 'granted']) {
+      const of = (layer) => usRecord.applicabilityRecordNotice({ kind: `test.${layer}.applicability`, status: 'not-applicable', approval, howTo })
+      const expected = of('integration').map((l) => l.replace('integration 계층', 'unit 계층'))
+      assert.ok(expected.length > 0)
+      assert.deepEqual(of('unit'), expected, approval)
+    }
+    assert.deepEqual(usRecord.applicabilityRecordNotice({ kind: 'test.unit.applicability', status: 'applicable' }), [])
+  })
+
+  test('us U19 네 계층 알림과 unit-skip 거절의 글자', () => {
+    assert.deepEqual(usRecord.allSkippedRecordNotice(), [
+      '',
+      '알림: 네 계층이 모두 해당 없음으로 판정됐다 — 승인이 있어도 판정으로 갈 수 없다 (ADR-0087).',
+      '  바뀐 것을 확인할 계층을 다시 판정하거나, 멈추고 사람에게 알린다',
+    ])
+    assert.equal(
+      usRecord.describeRefusal({ problem: 'unit-skip', detail: '까닭' }),
+      'unit 계층을 넘어간 변경의 판정을 passed로 적을 수 없다 — 까닭 (ADR-0087)',
+    )
+  })
+
+  test('us U20 unit 판정이 없는 옛 기록에는 새 키와 글자가 없다', () => {
+    const old = [CONTRACT, NA('ui'), NA('integration'), NA('e2e'), OK(), BASE]
+    for (const id of US_THREE) {
+      for (const stepId of workSteps(id)) {
+        const b = brief(id, stepId, old)
+        for (const key of ['noCheck', 'unitSkip', 'unitShortage', 'unitCrossCheck']) {
+          assert.equal(key in b, false, `${id}/${stepId}: ${key}`)
+        }
+        assert.doesNotMatch(
+          render(b),
+          /unit 계층이 해당 없|unit 계층을 해당 없음|unit 계층을 넘어간|네 계층\(unit|unit 계층의 해당 없음/,
+          `${id}/${stepId}`,
+        )
+      }
+    }
+  })
+
+  const US_SPEC = 'capabilities/specification/agents/spec.md'
+  const US_UNIT_PARAGRAPHS = [
+    '**unit 계층은 해당 있음이 기본이고, 아래 가운데 하나라도 참이면 해당 있음입니다** (ADR-0087).',
+    '1. 입력과 출력이 있는 동작(계산 · 판정 · 변환 · 상태 전이)이 하나라도 바뀌는가.',
+    '2. 프로파일이 unit 계층에 배정한 파일(`testing.layers.unit.filePatterns`)이 이 변경이 바꾸는 값 · 동작을 이미 단언하는가.',
+    '둘 다 거짓일 때만 해당 없음입니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를 사유에 적습니다. 「테스트를 쓰기 귀찮다」 · 「작은 변경이다」는 까닭이 아닙니다. 어떤 단언이 실패를 먼저 보일 수 없다는 것도 까닭이 아닙니다 — 그때 unit은 해당 있음입니다.',
+    '**unit을 해당 없음으로 판정하면 조건 둘이 붙습니다** (ADR-0087). 사람의 승인이 있어야 하고, 이 승인에는 면제가 없습니다 — `e2eExemptPaths`는 unit에 적용되지 않습니다. 그리고 ui · 통합 · E2E 가운데 적어도 하나가 해당 있음이고 그 계층이 실패를 먼저 확인한 뒤 통과해야 합니다. 넷이 모두 해당 없음이면 승인이 있어도 끝까지 갈 수 없습니다. 판정을 굽히지 않고 반환의 막힌 것 칸에 적습니다. 승인이 필요하면 지어내지 않고 같은 칸에 올립니다.',
+    'unit을 해당 없음으로 판정했으면 테스트 계획에 구현을 할 계층을 적습니다. ui · 통합 · E2E 순서로 처음 해당 있음인 계층입니다. 그 계층의 테스트는 구현 전에 실패해야 합니다. 이런 변경이 데이터 레이어도 바꾸면 통합 계층은 해당 있음입니다.',
+  ]
+  const US_ROLE_SENTENCES = [
+    [US_SPEC, '증거로 남기는 것은 넷이고 `required`는 `applicable`로 적습니다 (아래 해당 여부 판정)'],
+    [US_SPEC, '동작 변경 작업의 unit은 `not-applicable`로 둘 수 없습니다. unit의 해당 없음은 그런 동작이 하나도 바뀌지 않을 때만입니다.'],
+    ...US_UNIT_PARAGRAPHS.map((s) => [US_SPEC, s]),
+    ['capabilities/implementation/agents/implementation.md', '앞 계층이 해당 없음이어서 넘어왔으면, 처음 해당 있음인 계층의 변형이 이 변경의 구현을 합니다. 그때도 그 계층의 red 증거가 먼저입니다. 데이터 레이어의 변경은 그것을 쓸 수 있는 변형이 자기 계층의 red 뒤에 합니다. 그 변형이 해당 없음으로 넘어가면 쓰지 않고 멈춰 계약 고정으로 되돌립니다 (ADR-0087).'],
+    ['capabilities/test-execution/agents/test-runner.md', 'unit은 해당 없음으로 판정됐어도 돌린다 — 있던 테스트가 깨지지 않았는지 본다 (ADR-0087).'],
+    ['capabilities/test-execution/agents/test-runner.md', '(unit · ui · integration · e2e)'],
+    ['capabilities/test-execution/agents/test-runner.md', 'unit의 해당 없음에는 사람의 승인이 있어야 하고, 다른 계층이 하나는 확인해야 한다 (ADR-0087).'],
+    ['capabilities/review/agents/review.md', '`test.unit.result` 또는 해당 없음 판정(`test.unit.applicability: not-applicable`). 해당 없음이면 넷을 봅니다. 사람의 승인 원본이 unit 계층에 대한 것인가. 사유가 unit 계층의 두 질문에 답하고 둘 다 거짓인가. diff에 입력과 출력이 있는 동작의 변화가 없는가. 해당 있음인 계층의 테스트가 이 변경을 실제로 보는가. 하나라도 아니면 `passed`로 판정하지 않습니다 (ADR-0087).'],
+  ]
+
+  test('us U21 역할 문서 넷에 계약의 문장이 있고 이웃 id가 없다', () => {
+    const neighbor = /logic-scaffold|test-design|test-execution|bugfix-light|(?<![-\w])baseline(?![-\w])|\b(unit|ui|integration|e2e)-(red|green|design|scaffold|reproduction|implementation)\b/
+    for (const [file, sentence] of US_ROLE_SENTENCES) {
+      assert.equal(usFold(usText(file)).includes(usFold(sentence)), true, `${file}: ${sentence}`)
+      assert.doesNotMatch(sentence, neighbor, file)
+    }
+    const spec = usFold(usText(US_SPEC))
+    assert.equal(spec.indexOf(US_UNIT_PARAGRAPHS[0]) < spec.indexOf('**통합 계층은 아래 가운데'), true)
+    assert.equal(spec.includes('`unit`은 해당 여부 증거가 없습니다'), false)
+    assert.equal(usText('capabilities/review/agents/review.md').includes('`test.unit.result` — 생략 불가'), false)
+  })
+
+  test('us U21 게이트 문서 둘에 계약의 문장이 있다', () => {
+    const evidenceGate = usText('workflows/gates/require-test-evidence.md')
+    const heading = '## unit을 넘어간 변경 — 다른 계층이 확인해야 한다'
+    const at = evidenceGate.indexOf(heading)
+    assert.ok(at > 0, '절')
+    assert.equal(at < evidenceGate.indexOf('## 대상별 명령'), true)
+    const section = usFold(evidenceGate.slice(at, evidenceGate.indexOf('## 대상별 명령')))
+    for (const sentence of [
+      'unit의 해당 없음은 아래가 모두 참일 때만 통과다 (ADR-0087). 하나라도 빠지면 **차단**이다.',
+      '1. 사람의 승인(`approval-record: granted`)이 있다. 면제는 없다 — `e2eExemptPaths`는 unit에 적용되지 않는다.',
+      '2. ui · integration · e2e 가운데 하나 이상이 `applicable`이다. 넷이 모두 해당 없음이면 승인이 있어도 차단이다.',
+      '3. `not-applicable`이 아닌 계층마다 통과한 결과가 있다. `changed-files`와 `human-check`는 결과가 아니다.',
+      '4. `applicable`인 계층 가운데 하나 이상의 `red-proof`가 `confirmed`다. `moot`만으로는 모자란다.',
+      '5. 사유가 unit 계층의 두 질문(계약 고정 역할 문서의 해당 여부 판정)에 각각 답하고 둘 다 거짓이다. 사람이 읽어 본다.',
+      '1 – 4는 도구가 본다. 판정 단계의 안내가 모자란 것을 말하고 기록 명령이 `review-verdict: passed`를 거절한다. 5와 승인이 unit에 대한 것인지는 판정 역할이 원본을 읽어 본다. `test.unit.applicability` 기록이 없으면 해당 있음이다.',
+    ]) {
+      assert.equal(section.includes(sentence), true, sentence)
+    }
+    assert.equal(
+      usFold(usText('workflows/gates/require-red-evidence.md')).includes(
+        '**unit을 해당 없음으로 넘어갔으면 구현은 처음 해당 있음인 계층에서 시작하고, 그 계층의 `red-proof`가 `confirmed`여야 한다** (ADR-0087). 앞에 구현 단계가 없었으므로 첫 실행부터 통과하면 `moot`의 조건 2가 성립하지 않는다 — `rejected`다. 해당 없음은 `moot`가 아니다.',
+      ),
+      true,
+    )
+  })
+
+  test('us U21 바뀌는 tooling 파일에 리뷰 봇 업체 이름이 없다', () => {
+    const files = [
+      'tooling/briefing/unit-skip.mjs',
+      'tooling/briefing/step.mjs',
+      'tooling/briefing/record.mjs',
+      'tooling/briefing/record-cli.mjs',
+      'tooling/briefing/cross-check.mjs',
+      'tooling/briefing/step-output.mjs',
+      'tooling/validators/layer-applicability.mjs',
+      'tooling/validators/validate.mjs',
+    ].map((path) => ({ path, text: usText(path) }))
+    assert.deepEqual(findVendorNames(files), [])
   })
 }
