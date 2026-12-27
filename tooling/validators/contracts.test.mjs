@@ -15192,10 +15192,19 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     ])
   })
 
-  test('tc U5 countLines: problem이 있으면 첫 줄 하나와 0개 줄만 낸다', () => {
+  test('tc U5 countLines: problem이 있으면 첫 줄 다음에 자리마다 있는 쪽의 수를 낸다', () => {
     const rows = [tcRow('a', null, 3), tcRow('b', null, 0)]
-    assert.deepEqual(tcCount.countLines({ problem: '기준선 기록이 없다', rows }), [warn(tcCannot('기준선 기록이 없다')), warn(tcZero('b'))])
-    assert.deepEqual(tcCount.countLines(tcCompare([], ['test.unit 0'], [])), [warn(tcCannot('기준선 기록이 없다')), warn(tcZero('test.unit'))])
+    assert.deepEqual(tcCount.countLines({ problem: '기준선 기록이 없다', rows }), [
+      warn(tcCannot('기준선 기록이 없다')),
+      warn(tcNoBefore('a', 3)),
+      warn(tcNoBefore('b', 0)),
+      warn(tcZero('b')),
+    ])
+    assert.deepEqual(tcCount.countLines(tcCompare([], ['test.unit 0'], [])), [
+      warn(tcCannot('기준선 기록이 없다')),
+      warn(tcNoBefore('test.unit', 0)),
+      warn(tcZero('test.unit')),
+    ])
   })
 
   // ---- U6
@@ -15263,12 +15272,15 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
       `알림: ${tcNoAfter('test.e2e', 2)}`,
     ])
     assert.deepEqual(tcCheck(tcFinal(['test.unit 0']), [tcBase(['test.unit 0'])]).notices, [`알림: ${tcZero('test.unit')}`])
-    assert.deepEqual(tcCheck(tcFinal(['test.unit 1']), []).notices, [`알림: ${tcCannot('기준선 기록이 없다')}`])
+    assert.deepEqual(tcCheck(tcFinal(['test.unit 1']), []).notices, [
+      `알림: ${tcCannot('기준선 기록이 없다')}`,
+      `알림: ${tcNoBefore('test.unit', 1)}`,
+    ])
     assert.deepEqual(tcCheck(tcFinal(['test.unit 12', 'test.integration 6', 'test.e2e 2']), evidence), { problems: [], notices: [] })
   })
 
   // ---- U8
-  test('tc U8 buildRecord: counts는 failures처럼 다듬고 failures 뒤 producedBy 앞이다', () => {
+  test('tc U8 buildRecord: counts는 빈 값을 남기고 다듬으며 failures 뒤 producedBy 앞이다', () => {
     const record = tcRecord.buildRecord({
       producedBy: 'p',
       counts: [' test.unit 12 ', 'test.unit 12', '', '  ', 3, null, 'test.ui unknown'],
@@ -15278,9 +15290,10 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
       status: 'ok',
       kind: 'k.x',
     })
-    assert.deepEqual(record.counts, ['test.unit 12', 'test.ui unknown'])
+    assert.deepEqual(record.counts, ['test.unit 12', '', 'test.ui unknown'])
     assert.deepEqual(Object.keys(record), ['kind', 'status', 'step', 'artifact', 'artifacts', 'failures', 'counts', 'producedBy'])
-    for (const counts of [[], ['', '  '], 'test.unit 1', undefined, null]) {
+    assert.deepEqual(tcRecord.buildRecord({ kind: 'k.x', status: 's', step: 'a', counts: ['', '  '] }).counts, [''])
+    for (const counts of [[], 'test.unit 1', undefined, null]) {
       assert.deepEqual(tcRecord.buildRecord({ kind: 'k.x', status: 's', step: 'a', counts }), { kind: 'k.x', status: 's', step: 'a' })
     }
   })

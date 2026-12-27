@@ -14,7 +14,7 @@ const scalar = (value) =>
 const FIELDS = ['kind', 'status', 'step', 'workflow', 'summary', 'tree', 'artifact', 'artifacts', 'failures', 'counts', 'producedBy']
 
 /**
- * 빈 값은 필드를 두지 않는다 — `summary: ""`는 적은 것처럼 보인다.
+ * 빈 값은 필드를 두지 않는다 — `summary: ""`는 적은 것처럼 보인다. `counts`의 빈 항목은 남긴다 — 모양 검사가 거절한다.
  * @param {{kind?: string, status?: string, step?: string, workflow?: string, summary?: string, tree?: string, artifact?: string|string[], failures?: string[], counts?: string[], producedBy?: string}} input
  * @returns {Record<string, string|string[]>} 원본이 둘 이상이면 `artifacts`가 더해진다. 실패 항목이 있으면 `failures`가, 돈 테스트 수가 있으면 `counts`가 더해진다
  */
@@ -25,7 +25,7 @@ export function buildRecord(input) {
     const value = input?.[field]
     if (field === 'failures' || field === 'counts') {
       const list = Array.isArray(value)
-        ? [...new Set(value.filter((v) => typeof v === 'string').map((v) => v.trim()).filter((v) => v !== ''))]
+        ? [...new Set(value.filter((v) => typeof v === 'string').map((v) => v.trim()).filter((v) => v !== '' || field === 'counts'))]
         : []
       if (list.length > 0) record[field] = list
     } else if (field === 'artifact' && Array.isArray(value)) {

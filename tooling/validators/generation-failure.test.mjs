@@ -4541,6 +4541,11 @@ const TC_REFUSALS = [
     text: '--count 값의 모양이 틀렸다 — "<명령 키>[#<대상>] <수>", 수를 모르면 unknown (test.unit 1,204)',
   },
   {
+    name: '빈 값',
+    args: ['change', 'final-verification', 'test.final.result', 'passed', ...tcCounts('test.unit 12', '  ')],
+    text: '--count 값의 모양이 틀렸다 — "<명령 키>[#<대상>] <수>", 수를 모르면 unknown ()',
+  },
+  {
     name: '허용되지 않는 kind',
     args: ['change', 'unit-green', 'test.unit.result', 'passed', ...tcCounts('test.unit 12')],
     text: '--count는 test.unit.result 에 붙일 수 없다 — test.baseline.result · test.final.result에만 붙인다',

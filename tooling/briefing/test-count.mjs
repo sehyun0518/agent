@@ -63,7 +63,7 @@ export function countLines(result) {
   return [
     ...head,
     ...listOf(result?.rows).flatMap((row) => [
-      ...(problem === null ? [compareLine(row)] : []),
+      compareLine(row),
       ...(row.after === 0 ? [{ warn: true, text: zeroText(row.place) }] : []),
     ]),
   ]

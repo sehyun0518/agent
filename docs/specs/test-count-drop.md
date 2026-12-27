@@ -78,7 +78,8 @@
 - 항목은 `<명령 키>[#<대상>] <수>`다. 자리는 `--failure`와 같은 정규식이고, 수는 `0`, 앞에 0이 없는 십진수, `unknown` 가운데
   하나다. 쉼표 · 부호 · 소수는 틀린 모양이다.
 - `counts`는 `failures` 바로 뒤, `producedBy` 앞이다. 없으면 필드를 두지 않는다.
-- `buildRecord`가 `failures`와 똑같이 다듬는다(문자열만 · 앞뒤 공백 · 빈 값과 똑같은 글자의 중복 제거).
+- `buildRecord`가 `failures`처럼 다듬는다(문자열만 · 앞뒤 공백 · 똑같은 글자의 중복 제거). 빈 값은 빼지 않는다 —
+  `--count ""`가 조용히 사라지지 않고 `count-malformed`로 거절된다.
 - `parseRecordArgs`가 `--count`를 값 있는 옵션으로 반복해 받는다. 건마다 `counts` 배열이고, 없는 건에는 키가 없다. 값이
   없으면 `{error: 'missing-value', flag: '--count'}`다.
 - 어휘 파일과 capability 선언은 바꾸지 않는다. 증거 레코드의 필드는 거기에 없다.
@@ -131,8 +132,8 @@ export function checkCountRecord(input)
 3. `problem`은 견줄 것이 아예 없을 때의 까닭이다. 기준선 레코드를 쓸 수 없으면 `baselineProblemText`가 내는 글자, 쓸 수 있는데 두
    쪽 다 읽히는 항목이 하나도 없으면 `기준선에도 이 기록에도 돈 테스트 수가 없다`이다. 아니면 `null`이다.
 
-`countLines`의 글자. `problem`이 있으면 첫 줄 하나를 내고, 자리마다는 0개 줄만 낸다. 자리 하나에 첫 줄과 0개 줄이 이 순서로
-함께 나올 수 있다.
+`countLines`의 글자. `problem`이 있으면 그 줄을 맨 앞에 내고, 자리마다의 줄은 그대로 낸다 — 있는 쪽의 수가 보인다(D7).
+자리 하나에 견줌 줄과 0개 줄이 이 순서로 함께 나올 수 있다.
 
 | 경우 | warn | 글자 |
 |---|---|---|
@@ -304,10 +305,10 @@ P1 · P2 · P4는 서로 기다리지 않는다. P3 · P5는 시그니처만 있
 | U2 | `baselineRecordOf` | `passed` · `failed` · `errored` 모두 레코드를 낸다. 경계 앞의 마지막 것을 쓴다. `no-baseline-step` · `missing` · `late` |
 | U3 | `compareCounts` | 줄음 · 같음 · 늘음, 자리 순서, 한쪽만 있는 자리, `unknown`, 대상이 다른 자리는 따로, 틀린 항목 무시, `problem`의 네 까닭 |
 | U4 | `compareCounts`와 기준선의 status | 같은 수면 기준선이 `passed` · `failed` · `errored` 어느 것이어도 결과가 같다 |
-| U5 | `countLines` | C3 표의 일곱 글자 그대로. 줄어서 0이면 두 줄. `problem`이 있으면 자리의 견줌 줄은 없고 0개 줄은 남는다 |
+| U5 | `countLines` | C3 표의 일곱 글자 그대로. 줄어서 0이면 두 줄. `problem`이 있으면 그 줄 다음에 자리마다의 줄이 나온다 |
 | U6 | `checkCountRecord` 문제 | 틀린 모양, 허용되지 않는 kind(`test.unit.result` · `review-verdict`), 겹친 자리. 줄었거나 0이거나 모르거나 없는 것은 문제가 아니다 |
 | U7 | `checkCountRecord` 알림 | 기준선에 수가 없음 · 0개, 최종 검증의 줄음 · 견주지 못함. 다 같거나 늘었으면 빈 배열 |
-| U8 | `buildRecord` · `renderRecord` · `appendRecord` | 필드 자리, 따옴표 친 목록, 왕복, 없으면 키 없음 |
+| U8 | `buildRecord` · `renderRecord` · `appendRecord` | 필드 자리, 따옴표 친 목록, 왕복, 없으면 키 없음, 빈 항목은 남김 |
 | U9 | `parseRecordArgs` · `describeRefusal` | `--count`의 반복과 건마다 나눔, 값 없음, 거절 글자 셋 |
 | U10 | 다시 돌릴 명령의 줄 | 기준선 · 최종 검증 · `bugfix-light`의 `unit-green`에 한 번 나오고 자리가 C5와 같다. `change`의 `unit-green`에는 없다 |
 | U11 | 판정 안내의 묶음 | C5의 글자와 자리. 꼬리 두 줄은 판정 단계에만. 최종 결과가 없으면 묶음이 없다 |
@@ -328,7 +329,7 @@ P1 · P2 · P4는 서로 기다리지 않는다. P3 · P5는 시그니처만 있
 | I1 | 기록 → 증거 파일 | 기준선과 최종 검증에 준 `--count`가 `counts`에 그대로 남고 다시 읽힌다 |
 | I2 | 기록 → 표준 출력 | 12개에서 9개로 줄면 종료 0, 레코드가 적히고, 알림이 자리와 두 수를 말한다. 대상 자리도 같다 |
 | I3 | 기록 → 표준 출력 | 0개면 종료 0과 0개 알림. 기준선에 수가 없으면 종료 0과 알림 |
-| I4 | 기록 → 거절 | 틀린 모양 · 허용되지 않는 kind · 겹친 자리는 종료 1이고 증거 파일이 그대로다 |
+| I4 | 기록 → 거절 | 틀린 모양 · 빈 값 · 허용되지 않는 kind · 겹친 자리는 종료 1이고 증거 파일이 그대로다 |
 | I5 | 기록 → 판정 안내 | I2의 증거로 `review` 안내가 같은 줄과 꼬리 두 줄을 낸다. 종료 0이고 승인을 요구하는 줄이 늘지 않는다 |
 | I6 | 옛 기록 | 수가 없는 증거에서 기록은 종료 0과 「견주지 못했다」, 판정 안내도 「견주지 못했다」. 통과 묶음은 그대로 성립한다 |
 | I7 | `bugfix-light` | `unit-green`에 적은 `test.final.result`가 기준선과 견줘지고 `review` 안내가 보인다 |
