@@ -14998,3 +14998,505 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     assert.deepEqual(findVendorNames(files), [])
   })
 }
+
+// ---------------------------------------------------------------- 돈 테스트 수를 기준선과 견주기
+{
+  const { readFileSync: tcRead } = await import('node:fs')
+  const tcCount = await import('../briefing/test-count.mjs')
+  const { baselineRecordOf } = await import('../briefing/baseline.mjs')
+  const tcRecord = await import('../briefing/record.mjs')
+  const tcStep = await import('../briefing/step.mjs')
+  const { loadCapabilities: tcLoadCapabilities, loadEvidenceVocabulary: tcLoadVocabulary } = await import('../briefing/load.mjs')
+
+  const tcText = (path) => tcRead(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const tcFold = (text) => text.replace(/\s+/g, ' ').trim()
+  const tcFlow = (id) => parseYaml(tcText(`workflows/${id}.yaml`))
+
+  const TC_STEPS = [
+    { id: 'specification', capability: 'specification' },
+    { id: 'baseline', capability: 'test-execution', variant: 'baseline', dependsOn: ['specification'] },
+    { id: 'logic-scaffold', capability: 'implementation', variant: 'logic-scaffold', dependsOn: ['baseline'] },
+    { id: 'final-verification', capability: 'test-execution', variant: 'final', dependsOn: ['logic-scaffold'] },
+    {
+      id: 'review',
+      capability: 'review',
+      dependsOn: ['final-verification'],
+      expectAnyOf: ['passed', 'failed', 'baseline-only'].map((status) => ({
+        conditions: [{ evidence: 'test.final.result', status, from: 'final-verification' }],
+      })),
+    },
+    {
+      id: 'after-final',
+      capability: 'implementation',
+      variant: 'logic',
+      dependsOn: ['final-verification'],
+      expect: [{ evidence: 'test.final.result', status: 'passed', from: 'final-verification' }],
+    },
+  ]
+  const tcBase = (counts, extra = {}) => ({
+    kind: 'test.baseline.result',
+    status: 'passed',
+    step: 'baseline',
+    ...(counts ? { counts } : {}),
+    ...extra,
+  })
+  const tcFinal = (counts, extra = {}) => ({
+    kind: 'test.final.result',
+    status: 'passed',
+    step: 'final-verification',
+    ...(counts ? { counts } : {}),
+    ...extra,
+  })
+  const tcScaffold = { kind: 'changed-files', status: 'recorded', step: 'logic-scaffold' }
+  const tcCompare = (before, after, evidence = [tcBase(before)], steps = TC_STEPS) =>
+    tcCount.compareCounts({ record: tcFinal(after), steps, evidence })
+  const tcRow = (place, before, after) => ({ place, before, after })
+
+  const tcZero = (place) => `${place} — 돈 테스트가 0개다. 통과로 끝났어도 확인한 것이 없다`
+  const tcDropped = (place, b, a) => `${place} — 돈 테스트가 기준선 ${b}개에서 ${a}개로 줄었다`
+  const tcKept = (place, b, a) => `${place} — 돈 테스트가 기준선 ${b}개, 지금 ${a}개다`
+  const tcNoBefore = (place, a) => `${place} — 돈 테스트 수를 견주지 못했다: 기준선에 수가 없다 (지금 ${a}개)`
+  const tcNoAfter = (place, b) => `${place} — 돈 테스트 수를 견주지 못했다: 이 기록에 수가 없다 (기준선 ${b}개)`
+  const tcNeither = (place) => `${place} — 돈 테스트 수를 견주지 못했다: 기준선에도 이 기록에도 수가 없다`
+  const tcCannot = (why) => `돈 테스트 수를 견주지 못했다 — ${why}`
+  const TC_NONE = '기준선에도 이 기록에도 돈 테스트 수가 없다'
+  const TC_BASE_NOTICE = '알림: 기준선에 돈 테스트 수(--count)가 없다 — 최종 검증이 견주지 못한다'
+  const warn = (text) => ({ warn: true, text })
+  const fine = (text) => ({ warn: false, text })
+
+  // ---- U1
+  test('tc U1 parseCount: 자리와 수로 나누고 unknown은 null이다', () => {
+    assert.deepEqual(
+      ['test.unit 12', 'test.e2e#web 0', 'test.unit unknown', '  test.unit    812  '].map((t) => tcCount.parseCount(t)),
+      [
+        { place: 'test.unit', count: 12 },
+        { place: 'test.e2e#web', count: 0 },
+        { place: 'test.unit', count: null },
+        { place: 'test.unit', count: 812 },
+      ],
+    )
+    assert.equal(tcCount.FINAL_KIND, 'test.final.result')
+  })
+
+  test('tc U1 parseCount: 모양이 틀리면 null이다', () => {
+    assert.notEqual(tcCount.parseCount('test.unit 1'), null)
+    const bad = ['test.unit 1,204', 'test.unit -1', 'test.unit +1', 'test.unit 007', 'test.unit 1.5', 'test.unit', 'test.unit 1 2', 'test.unit many', 'test.unit# 1', '-bad 1', '', 12, null, undefined, {}]
+    assert.deepEqual(bad.map((t) => tcCount.parseCount(t)), bad.map(() => null))
+  })
+
+  // ---- U2
+  test('tc U2 baselineRecordOf: status를 보지 않고 경계 앞의 마지막 기준선 레코드를 낸다', () => {
+    for (const status of ['passed', 'failed', 'errored']) {
+      const record = tcBase(undefined, { status })
+      assert.deepEqual(baselineRecordOf(TC_STEPS, [record]), { ok: true, step: 'baseline', record }, status)
+    }
+    const first = tcBase(['test.unit 1'])
+    const second = tcBase(['test.unit 2'])
+    const third = tcBase(['test.unit 3'])
+    const found = baselineRecordOf(TC_STEPS, [first, second, tcScaffold, third])
+    assert.equal(found.ok, true)
+    assert.equal(found.record, second)
+  })
+
+  test('tc U2 baselineRecordOf: 기준선 단계가 없음 · 기록 없음 · 늦음을 가른다', () => {
+    const shape = (r) => [r.ok, r.problem]
+    assert.deepEqual(shape(baselineRecordOf([{ id: 'specification', capability: 'specification' }], [tcBase()])), [false, 'no-baseline-step'])
+    assert.deepEqual(shape(baselineRecordOf(undefined, undefined)), [false, 'no-baseline-step'])
+    assert.deepEqual(shape(baselineRecordOf(TC_STEPS, [])), [false, 'missing'])
+    assert.deepEqual(shape(baselineRecordOf(TC_STEPS, undefined)), [false, 'missing'])
+    assert.deepEqual(shape(baselineRecordOf(TC_STEPS, [tcScaffold, tcBase()])), [false, 'late'])
+  })
+
+  // ---- U3
+  test('tc U3 compareCounts: 줄음 · 같음 · 늘음을 기준선의 자리 순서, 그다음 이 기록에만 있는 자리 순서로 낸다', () => {
+    const before = ['test.e2e#web 14', 'test.unit 12', 'test.integration 5', 'test.ui 3']
+    const after = ['test.lint 1', 'test.integration 6', 'test.e2e#app 2', 'test.unit 9', 'test.e2e#web 14']
+    assert.deepEqual(tcCompare(before, after), {
+      problem: null,
+      rows: [
+        tcRow('test.e2e#web', 14, 14),
+        tcRow('test.unit', 12, 9),
+        tcRow('test.integration', 5, 6),
+        tcRow('test.ui', 3, null),
+        tcRow('test.lint', null, 1),
+        tcRow('test.e2e#app', null, 2),
+      ],
+    })
+  })
+
+  test('tc U3 compareCounts: unknown은 null이고 틀린 항목은 무시하며 같은 자리는 나중 것이다', () => {
+    const out = tcCompare(
+      ['test.unit 3', '모양 틀림', 'test.unit 12', 'test.ui unknown'],
+      ['test.unit unknown', 'test.ui 4', 'test.e2e 1,204', 7],
+    )
+    assert.deepEqual(out, { problem: null, rows: [tcRow('test.unit', 12, null), tcRow('test.ui', null, 4)] })
+  })
+
+  test('tc U3 compareCounts: 한쪽에만 읽히는 항목이 있으면 problem이 없다', () => {
+    assert.deepEqual(tcCompare(['test.unit 2'], undefined), { problem: null, rows: [tcRow('test.unit', 2, null)] })
+    assert.deepEqual(tcCompare(undefined, ['test.unit 2']), { problem: null, rows: [tcRow('test.unit', null, 2)] })
+    assert.deepEqual(tcCompare(['test.unit unknown'], undefined), { problem: null, rows: [tcRow('test.unit', null, null)] })
+  })
+
+  test('tc U3 compareCounts: 견줄 것이 없는 까닭 넷을 낸다', () => {
+    const noStep = [{ id: 'specification', capability: 'specification' }]
+    assert.equal(tcCompare([], ['test.unit 1'], [], noStep).problem, '이 흐름에 기준선 단계가 없다')
+    assert.equal(tcCompare([], ['test.unit 1'], []).problem, '기준선 기록이 없다')
+    assert.equal(tcCompare([], ['test.unit 1'], [tcScaffold, tcBase(['test.unit 2'])]).problem, '기준선이 다음 단계의 기록보다 늦게 적혔다')
+    assert.equal(tcCompare(undefined, undefined).problem, TC_NONE)
+    assert.equal(tcCompare(['모양 틀림'], 'test.unit 1').problem, TC_NONE)
+  })
+
+  test('tc U3 compareCounts: 배열이 아닌 입력에 던지지 않고 입력을 고치지 않는다', () => {
+    assert.equal(tcCount.compareCounts({ record: tcFinal(), steps: 'x', evidence: 3 }).problem, '이 흐름에 기준선 단계가 없다')
+    assert.equal(tcCount.compareCounts({ record: tcFinal({}), steps: TC_STEPS, evidence: {} }).problem, '기준선 기록이 없다')
+    const input = { record: tcFinal(['test.unit 1']), steps: TC_STEPS, evidence: [tcBase(['test.unit 2'])] }
+    const copy = structuredClone(input)
+    assert.deepEqual(tcCount.compareCounts(input).rows, [tcRow('test.unit', 2, 1)])
+    assert.deepEqual(input, copy)
+  })
+
+  // ---- U4
+  test('tc U4 compareCounts: 기준선의 status는 결과를 바꾸지 않는다', () => {
+    for (const status of ['passed', 'failed', 'errored']) {
+      assert.deepEqual(
+        tcCompare([], ['test.unit 9'], [tcBase(['test.unit 12'], { status })]),
+        { problem: null, rows: [tcRow('test.unit', 12, 9)] },
+        status,
+      )
+    }
+  })
+
+  // ---- U5
+  test('tc U5 countLines: 견줌 글자가 그대로다', () => {
+    const rows = [tcRow('a', 12, 9), tcRow('b', 5, 5), tcRow('c', 5, 6), tcRow('d', null, 4), tcRow('e', 3, null), tcRow('f', null, null)]
+    assert.deepEqual(tcCount.countLines({ problem: null, rows }), [
+      warn(tcDropped('a', 12, 9)),
+      fine(tcKept('b', 5, 5)),
+      fine(tcKept('c', 5, 6)),
+      warn(tcNoBefore('d', 4)),
+      warn(tcNoAfter('e', 3)),
+      warn(tcNeither('f')),
+    ])
+  })
+
+  test('tc U5 countLines: 0개면 견줌 줄 다음에 0개 줄이 함께 나온다', () => {
+    const rows = [tcRow('a', 12, 0), tcRow('b', null, 0), tcRow('c', 0, 0)]
+    assert.deepEqual(tcCount.countLines({ problem: null, rows }), [
+      warn(tcDropped('a', 12, 0)),
+      warn(tcZero('a')),
+      warn(tcNoBefore('b', 0)),
+      warn(tcZero('b')),
+      fine(tcKept('c', 0, 0)),
+      warn(tcZero('c')),
+    ])
+  })
+
+  test('tc U5 countLines: problem이 있으면 첫 줄 다음에 자리마다 있는 쪽의 수를 낸다', () => {
+    const rows = [tcRow('a', null, 3), tcRow('b', null, 0)]
+    assert.deepEqual(tcCount.countLines({ problem: '기준선 기록이 없다', rows }), [
+      warn(tcCannot('기준선 기록이 없다')),
+      warn(tcNoBefore('a', 3)),
+      warn(tcNoBefore('b', 0)),
+      warn(tcZero('b')),
+    ])
+    assert.deepEqual(tcCount.countLines(tcCompare([], ['test.unit 0'], [])), [
+      warn(tcCannot('기준선 기록이 없다')),
+      warn(tcNoBefore('test.unit', 0)),
+      warn(tcZero('test.unit')),
+    ])
+  })
+
+  // ---- U6
+  const tcCheck = (record, evidence = [tcBase(['test.unit 12'])]) => tcCount.checkCountRecord({ record, steps: TC_STEPS, evidence })
+
+  test('tc U6 checkCountRecord: 틀린 모양은 항목 순서로 count-malformed다', () => {
+    assert.deepEqual(tcCheck(tcFinal(['test.unit 1,204', 'test.unit 12', 'test.ui -1'])).problems, [
+      { problem: 'count-malformed', detail: 'test.unit 1,204' },
+      { problem: 'count-malformed', detail: 'test.ui -1' },
+    ])
+  })
+
+  test('tc U6 checkCountRecord: 붙일 수 없는 kind는 counts-not-allowed다', () => {
+    for (const kind of ['test.unit.result', 'test.unit.red-proof', 'review-verdict']) {
+      const out = tcCheck({ kind, status: 'passed', step: 'logic-scaffold', counts: ['test.unit 1', 'test.unit 2'] })
+      assert.deepEqual(out, { problems: [{ problem: 'counts-not-allowed', detail: kind }], notices: [] }, kind)
+    }
+  })
+
+  test('tc U6 checkCountRecord: 같은 자리에 다른 수를 주면 자리마다 하나의 count-repeated다', () => {
+    const counts = ['test.unit 1', 'test.e2e#web 3', 'test.unit 2', 'test.unit unknown', 'test.e2e#web 4', 'bad']
+    for (const record of [tcFinal(counts), tcBase(counts)]) {
+      assert.deepEqual(tcCheck(record, []).problems, [
+        { problem: 'count-malformed', detail: 'bad' },
+        { problem: 'count-repeated', detail: 'test.unit' },
+        { problem: 'count-repeated', detail: 'test.e2e#web' },
+      ])
+    }
+  })
+
+  test('tc U6 checkCountRecord: 줄었거나 0개거나 모르거나 없는 것은 문제가 아니다', () => {
+    for (const counts of [['test.unit 1'], ['test.unit 0'], ['test.unit unknown'], undefined]) {
+      for (const record of [tcFinal(counts), tcFinal(counts, { status: 'failed' })]) {
+        const out = tcCheck(record)
+        assert.deepEqual(out.problems, [], String(counts))
+        assert.ok(out.notices.length > 0, `알림만 낸다: ${counts}`)
+      }
+    }
+  })
+
+  // ---- U7
+  test('tc U7 checkCountRecord: 기준선에 읽히는 수가 없으면 알린다', () => {
+    for (const counts of [undefined, [], 'test.unit 1']) {
+      assert.deepEqual(tcCheck(tcBase(counts), []), { problems: [], notices: [TC_BASE_NOTICE] }, String(counts))
+    }
+    assert.deepEqual(tcCheck(tcBase(['test.unit 3']), []).notices, [])
+    assert.deepEqual(tcCheck(tcBase(['test.unit unknown']), []).notices, [])
+    assert.deepEqual(tcCheck(tcBase(['모양 틀림']), []).notices, [TC_BASE_NOTICE])
+  })
+
+  test('tc U7 checkCountRecord: 기준선의 0개는 status와 상관없이 자리마다 알린다', () => {
+    for (const status of ['passed', 'failed', 'errored']) {
+      assert.deepEqual(
+        tcCheck(tcBase(['test.unit 0', 'test.integration 4', 'test.e2e#web 0'], { status }), []).notices,
+        [`알림: ${tcZero('test.unit')}`, `알림: ${tcZero('test.e2e#web')}`],
+        status,
+      )
+    }
+  })
+
+  test('tc U7 checkCountRecord: 최종 검증은 warn인 줄만 알린다', () => {
+    const evidence = [tcBase(['test.unit 12', 'test.integration 5', 'test.e2e 2'])]
+    assert.deepEqual(tcCheck(tcFinal(['test.unit 9', 'test.integration 6']), evidence).notices, [
+      `알림: ${tcDropped('test.unit', 12, 9)}`,
+      `알림: ${tcNoAfter('test.e2e', 2)}`,
+    ])
+    assert.deepEqual(tcCheck(tcFinal(['test.unit 0']), [tcBase(['test.unit 0'])]).notices, [`알림: ${tcZero('test.unit')}`])
+    assert.deepEqual(tcCheck(tcFinal(['test.unit 1']), []).notices, [
+      `알림: ${tcCannot('기준선 기록이 없다')}`,
+      `알림: ${tcNoBefore('test.unit', 1)}`,
+    ])
+    assert.deepEqual(tcCheck(tcFinal(['test.unit 12', 'test.integration 6', 'test.e2e 2']), evidence), { problems: [], notices: [] })
+  })
+
+  // ---- U8
+  test('tc U8 buildRecord: counts는 빈 값을 남기고 다듬으며 failures 뒤 producedBy 앞이다', () => {
+    const record = tcRecord.buildRecord({
+      producedBy: 'p',
+      counts: [' test.unit 12 ', 'test.unit 12', '', '  ', 3, null, 'test.ui unknown'],
+      failures: ['a b'],
+      artifact: ['x.txt', 'y.txt'],
+      step: 'st',
+      status: 'ok',
+      kind: 'k.x',
+    })
+    assert.deepEqual(record.counts, ['test.unit 12', '', 'test.ui unknown'])
+    assert.deepEqual(Object.keys(record), ['kind', 'status', 'step', 'artifact', 'artifacts', 'failures', 'counts', 'producedBy'])
+    assert.deepEqual(tcRecord.buildRecord({ kind: 'k.x', status: 's', step: 'a', counts: ['', '  '] }).counts, [''])
+    for (const counts of [[], 'test.unit 1', undefined, null]) {
+      assert.deepEqual(tcRecord.buildRecord({ kind: 'k.x', status: 's', step: 'a', counts }), { kind: 'k.x', status: 's', step: 'a' })
+    }
+  })
+
+  test('tc U8 renderRecord · appendRecord: counts를 따옴표 친 목록으로 쓰고 왕복한다', () => {
+    const record = { kind: 'test.final.result', status: 'passed', step: 'final-verification', counts: ['test.unit 812', 'test.e2e#web 14'] }
+    assert.equal(
+      tcRecord.renderRecord(record),
+      ['- kind: test.final.result', '  status: passed', '  step: final-verification', '  counts:', '    - "test.unit 812"', '    - "test.e2e#web 14"', ''].join('\n'),
+    )
+    const out = tcRecord.appendRecord('', record, parseYaml)
+    assert.equal(typeof out.text, 'string', out.error)
+    assert.deepEqual(parseYaml(out.text), [record])
+  })
+
+  // ---- U9
+  const TC_ARGS = ['change', 'final-verification', 'test.final.result', 'passed']
+  test('tc U9 parseRecordArgs: --count를 반복해 받고 건마다 나누며 없는 건에는 키가 없다', () => {
+    const r = tcRecord.parseRecordArgs([
+      ...TC_ARGS, '--count', 'test.unit 1', '--count', 'test.ui unknown',
+      '--and', 'x.y', 'z', '--summary', 's',
+      '--and', 'test.baseline.result', 'passed', '--count', 'test.unit 2',
+    ])
+    assert.deepEqual(r.entries?.map((e) => e.counts), [['test.unit 1', 'test.ui unknown'], undefined, ['test.unit 2']])
+    assert.deepEqual(r.entries.map((e) => Object.hasOwn(e, 'counts')), [true, false, true])
+  })
+
+  test('tc U9 parseRecordArgs: --count 값이 없으면 missing-value다', () => {
+    assert.deepEqual(tcRecord.parseRecordArgs([...TC_ARGS, '--count']), { error: 'missing-value', flag: '--count' })
+    assert.deepEqual(tcRecord.parseRecordArgs([...TC_ARGS, '--count', '--summary', 's']), { error: 'missing-value', flag: '--count' })
+  })
+
+  test('tc U9 describeRefusal: 거절 글자 셋이 정해져 있다', () => {
+    const say = (problem, detail) => tcRecord.describeRefusal({ problem, detail })
+    assert.deepEqual(
+      [say('count-malformed', 'x'), say('counts-not-allowed', 'review-verdict'), say('count-repeated', 'test.e2e#web')],
+      [
+        '--count 값의 모양이 틀렸다 — "<명령 키>[#<대상>] <수>", 수를 모르면 unknown (x)',
+        '--count는 review-verdict 에 붙일 수 없다 — test.baseline.result · test.final.result에만 붙인다',
+        'test.e2e#web 의 --count가 둘 이상이다 — 명령(대상)마다 하나만 준다',
+      ],
+    )
+  })
+
+  // ---- U10 – U13
+  const tcCapabilities = tcLoadCapabilities()
+  const tcVocabulary = tcLoadVocabulary()
+  const TC_PROFILES = [{ id: 'p', kind: 'repository', commands: { 'test.unit': { command: 'node --test u.mjs' } } }]
+  const tcBrief = (stepId, evidence, workflow = { id: 'change', steps: TC_STEPS }) => {
+    const b = tcStep.buildStepBriefing({
+      workflow,
+      stepId,
+      capabilities: tcCapabilities,
+      profiles: TC_PROFILES,
+      evidence,
+      evidenceVocabulary: tcVocabulary,
+    })
+    assert.ok(b, `${stepId} 안내가 있다`)
+    const text = tcStep.renderStepBriefing({ ...b, profilePaths: ['.agent-harness/profile.yaml'], runId: 'r' })
+    return { b, text, lines: text.split('\n') }
+  }
+
+  const TC_RERUN_LINE =
+    '  · 명령(대상)마다 돈 테스트 수를 --count "<명령 키>[#<대상>] <수>"로 붙인다 — 통과와 실패를 더한 수다. skip · todo는 세지 않고, 러너가 수를 내지 않으면 수 자리에 unknown을 적는다 (ADR-0088)'
+  const TC_HEAD = '돈 테스트 수  (기준선과 견준 것)'
+  const TC_TAIL = [
+    '  · 줄었거나 0개면 까닭이 계약이나 diff로 설명되는지 본다. 설명되지 않으면 판정은 failed다 (ADR-0088)',
+    '  · 견주지 못한 명령과 여기 없는 명령은 줄지 않았다는 뜻이 아니다 — 두 원본의 러너 요약을 읽어 직접 견준다',
+  ]
+  const tcBlock = (lines) => {
+    const at = lines.indexOf(TC_HEAD)
+    assert.ok(at > 0, '돈 테스트 수 묶음이 있다')
+    assert.equal(lines[at - 1], '')
+    const end = lines.indexOf('', at)
+    return { at, body: lines.slice(at + 1, end === -1 ? lines.length : end) }
+  }
+
+  test('tc U10 다시 돌릴 명령: 기준선 · 최종 검증 · 최종 검증을 대신하는 단계에 한 줄이 제자리에 있다', () => {
+    for (const [flow, stepId, skip] of [
+      ['change', 'baseline', 0],
+      ['change', 'final-verification', 0],
+      ['bugfix-light', 'unit-green', 2],
+    ]) {
+      const { lines } = tcBrief(stepId, [], tcFlow(flow))
+      const heading = lines.indexOf('다시 돌릴 명령  (계층별)')
+      assert.ok(heading >= 0, `${flow}/${stepId}`)
+      assert.equal(lines[heading + 1 + skip], TC_RERUN_LINE, `${flow}/${stepId}`)
+      assert.match(lines[heading + 2 + skip], /^ {2}unit /, `${flow}/${stepId}`)
+      assert.equal(lines.filter((l) => l === TC_RERUN_LINE).length, 1, `${flow}/${stepId}`)
+    }
+    assert.equal(tcBrief('unit-green', [], tcFlow('change')).text.includes('--count'), false)
+  })
+
+  test('tc U11 판정 안내: 묶음의 글자 · 표시 · 꼬리 두 줄이 그대로다', () => {
+    const evidence = [tcBase(['test.unit 12', 'test.integration 5']), tcFinal(['test.unit 9', 'test.integration 6'])]
+    const { b, lines } = tcBrief('review', evidence)
+    assert.deepEqual(b.testCounts, [warn(tcDropped('test.unit', 12, 9)), fine(tcKept('test.integration', 5, 6))])
+    assert.deepEqual(tcBlock(lines).body, [
+      `  ⚠ ${tcDropped('test.unit', 12, 9)}`,
+      `  · ${tcKept('test.integration', 5, 6)}`,
+      ...TC_TAIL,
+    ])
+    const at = tcBlock(lines).at
+    assert.ok(lines.findIndex((l) => l.startsWith('  expectAnyOf')) < at)
+    assert.ok(lines.findIndex((l) => l.startsWith('남겨야 하는 증거')) > at)
+  })
+
+  test('tc U11 판정 안내: 「기준선과 견준 결과」 묶음 바로 뒤에 나온다', () => {
+    const failure = 'test.unit assertion a'
+    const evidence = [
+      tcBase(['test.unit 12'], { status: 'failed', failures: [failure] }),
+      tcFinal(['test.unit 12'], { status: 'baseline-only', failures: [failure] }),
+    ]
+    const { lines } = tcBrief('review', evidence)
+    const head = lines.indexOf('기준선과 견준 결과')
+    assert.ok(head > 0)
+    assert.equal(tcBlock(lines).at, lines.indexOf('', head) + 1)
+  })
+
+  test('tc U11 판정 단계가 아니면 꼬리 두 줄이 없고, 최종 결과가 없으면 묶음이 없다', () => {
+    const evidence = [tcBase(['test.unit 12']), tcFinal(['test.unit 9'])]
+    const other = tcBrief('after-final', evidence)
+    assert.deepEqual(tcBlock(other.lines).body, [`  ⚠ ${tcDropped('test.unit', 12, 9)}`])
+
+    for (const evidenceWithout of [[tcBase(['test.unit 12'])], undefined]) {
+      const none = tcBrief('review', evidenceWithout)
+      assert.equal('testCounts' in none.b, false)
+      assert.equal(none.lines.includes(TC_HEAD), false)
+    }
+    assert.ok(tcBrief('review', evidence).lines.includes(TC_HEAD))
+  })
+
+  test('tc U12 실제 change와 bugfix-light의 review 안내가 같은 수를 견준다', () => {
+    const flows = [
+      ['change', 'unit-green', 'final-verification'],
+      ['bugfix-light', 'unit-green', 'unit-green'],
+    ]
+    for (const [flow, unitStep, finalStep] of flows) {
+      const evidence = [
+        tcBase(['test.unit 12']),
+        { kind: 'test.unit.result', status: 'passed', step: unitStep },
+        tcFinal(['test.unit 9'], { step: finalStep }),
+      ]
+      const { b, lines } = tcBrief('review', evidence, tcFlow(flow))
+      assert.deepEqual(b.testCounts, [warn(tcDropped('test.unit', 12, 9))], flow)
+      assert.deepEqual(tcBlock(lines).body, [`  ⚠ ${tcDropped('test.unit', 12, 9)}`, ...TC_TAIL], flow)
+    }
+  })
+
+  test('tc U13 counts가 없는 옛 기록은 「견주지 못했다」 한 줄이고 전이 조건은 그대로 성립한다', () => {
+    const { b, lines } = tcBrief('review', [tcBase(), tcFinal()])
+    assert.deepEqual(b.testCounts, [warn(tcCannot(TC_NONE))])
+    assert.deepEqual(tcBlock(lines).body, [`  ⚠ ${tcCannot(TC_NONE)}`, ...TC_TAIL])
+    assert.equal(lines.some((l) => /줄었다|지금 \d+개다/.test(l)), false)
+    assert.ok(lines.includes('  expectAnyOf  아래 묶음 중 하나가 성립하면 된다 — 성립했다'))
+
+    const noBaseline = tcBrief('review', [tcFinal()])
+    assert.deepEqual(noBaseline.b.testCounts, [warn(tcCannot('기준선 기록이 없다'))])
+  })
+
+  // ---- U14
+  const TC_RUNNER = 'capabilities/test-execution/agents/test-runner.md'
+  const TC_REVIEW = 'capabilities/review/agents/review.md'
+  const TC_GATE = 'workflows/gates/require-test-evidence.md'
+  const TC_RUNNER_ITEM =
+    '- 명령마다(대상별 명령이면 대상마다) 실제로 돈 테스트 수를 원본 출력의 러너 요약에서 옮겨 적습니다. 기록 명령의 `--count "<명령 키>[#<대상>] <수>"`를 명령마다 한 번씩 붙이고, 반환의 증거에도 같은 글자를 적습니다. 수는 통과와 실패를 더한 것입니다. skip · todo처럼 돌지 않은 테스트와 취소된 테스트는 세지 않습니다. 파일 수가 아니라 테스트 수이고, 요약이 여럿이면 더합니다. 러너가 수를 내지 않거나 명령이 돌지 못했으면 짐작하지 않고 수 자리에 `unknown`을 적습니다. lint에는 붙이지 않습니다 (ADR-0088).'
+  const TC_BASE_ITEM = '- 돈 테스트 수를 3.1절과 똑같이 명령마다 붙입니다. 수가 없으면 최종 검증이 견주지 못합니다 (ADR-0088).'
+  const TC_REVIEW_ITEM =
+    '- 이 단계의 안내가 「돈 테스트 수」를 보입니다. 기준선보다 줄었거나 0개면 까닭이 계약이나 diff로 설명되는지 확인하고, 설명되지 않으면 `passed`로 판정하지 않습니다. 설명되면 그 까닭을 판정에 적습니다. 「견주지 못했다」와 묶음에 없는 명령은 줄지 않았다는 뜻이 아닙니다 — 기준선과 최종 검증의 원본에서 러너 요약을 읽어 직접 견줍니다. 기준선에서 돈 명령이 최종 검증에서 돌지 않았으면 줄어든 것으로 봅니다. 읽어도 알 수 없으면 견주지 못했다고 후속 항목으로 싣습니다 (ADR-0088).'
+  const TC_GATE_TEXT =
+    '최종 검증에서 돈 테스트 수가 기준선보다 적거나 0개면 판정 역할이 까닭을 확인한다. 계약이나 diff로 설명되지 않으면 `passed`로 판정하지 않는다. 수를 견주지 못한 것은 줄지 않았다는 뜻이 아니다. 기록 명령은 알리기만 한다 — 거절하지 않고 사람의 승인도 요구하지 않는다 (ADR-0088).'
+  const tcHas = (file, sequence) => assert.equal(tcFold(tcText(file)).includes(tcFold(sequence)), true, `${file}: ${sequence.slice(0, 50)}`)
+
+  test('tc U14 test-runner.md: 3.1절의 lint 항목 바로 뒤와 3.3절 목록 끝에 문장이 있다', () => {
+    tcHas(TC_RUNNER, `되돌릴 곳은 실패한 파일을 쓴 단계라고 반환에 적습니다 (ADR-0086). ${TC_RUNNER_ITEM}`)
+    tcHas(TC_RUNNER, `늦으면 기록 명령이 거절합니다. ${TC_BASE_ITEM} ## 4. 해당 없음`)
+    const doc = tcFold(tcText(TC_RUNNER))
+    assert.ok(doc.indexOf(tcFold(TC_RUNNER_ITEM)) < doc.indexOf('## 3.2 '))
+  })
+
+  test('tc U14 review.md: baseline-only 항목과 test.ui.result 항목 사이에 문장이 있다', () => {
+    tcHas(TC_REVIEW, `기준선의 실패를 후속 항목으로 싣습니다 (ADR-0085). ${TC_REVIEW_ITEM} - \`test.ui.result\``)
+  })
+
+  test('tc U14 게이트 문서: lint 문단 바로 뒤에 문단이 있다', () => {
+    tcHas(TC_GATE, `\`passed\`여도 **차단**이다 (ADR-0086). ${TC_GATE_TEXT}`)
+  })
+
+  test('tc U14 새 문장에 이웃 capability id와 단계 id가 없다', () => {
+    for (const sentence of [TC_RUNNER_ITEM, TC_BASE_ITEM, TC_REVIEW_ITEM, TC_GATE_TEXT]) {
+      assert.doesNotMatch(
+        sentence,
+        /logic-scaffold|test-design|test-execution|bugfix-light|(?<![-\w])baseline(?![-\w])|\b(unit|ui|integration|e2e)-(red|green|design|scaffold|reproduction|implementation)\b|`implementation`|`specification`/,
+      )
+    }
+  })
+
+  test('tc U14 바뀐 tooling 파일에 리뷰 봇 업체 이름이 없고 새 모듈에 이력 · 번호 주석이 없다', () => {
+    const files = ['test-count', 'baseline', 'record', 'record-cli', 'step'].map((name) => {
+      const path = `tooling/briefing/${name}.mjs`
+      return { path, text: tcText(path) }
+    })
+    assert.deepEqual(findVendorNames(files), [])
+    assert.doesNotMatch(files[0].text, /ADR-\d|#\d+/)
+  })
+}

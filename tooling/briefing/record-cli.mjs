@@ -18,6 +18,7 @@ import { TREE_KINDS, workingTreeSha, workingTreeChanges, headFacts } from './tre
 import { exemptionTarget, findExemption } from './exemption.mjs'
 import { readEvidenceRecords } from './evidence.mjs'
 import { checkBaselineRecord } from './baseline.mjs'
+import { checkCountRecord } from './test-count.mjs'
 import { allLayersSkippedBy, unitEscapeJudge, unitSkipProblems, unitSkipProblemText } from './unit-skip.mjs'
 import {
   applicabilityRecordNotice,
@@ -131,6 +132,7 @@ const items = entries.map((entry) => {
     tree: TREE_KINDS.includes(entry.kind) ? treeResult?.tree : undefined,
     artifact: entry.artifacts.length > 1 ? entry.artifacts : entry.artifacts[0],
     failures: entry.failures,
+    counts: entry.counts,
     producedBy: entry.producedBy ?? producer,
   })
   return { entry, record, external }
@@ -203,6 +205,9 @@ const baselineChecks = records.map((record, i) => ({
   status: items[i].entry.status,
   ...checkBaselineRecord({ record, steps: workflow?.steps ?? [], evidence: currentEvidence }),
 }))
+const countChecks = records.map((record) =>
+  checkCountRecord({ record, steps: workflow?.steps ?? [], evidence: currentEvidence }),
+)
 // unit을 넘어간 변경은 다른 계층의 확인이 모자라면 passed 판정을 적지 않는다 (ADR-0087).
 // 이번 묶음에서 함께 적는 증거까지 센다.
 const isPassedVerdict = (record) => record.kind === 'review-verdict' && record.status === 'passed'
@@ -220,7 +225,7 @@ const refusedAgainstEvidence = baselineChecks
     index: c.index,
     kind: c.kind,
     status: c.status,
-    problems: [...c.problems, ...(isPassedVerdict(records[i]) ? unitRefusals : [])],
+    problems: [...c.problems, ...countChecks[i].problems, ...(isPassedVerdict(records[i]) ? unitRefusals : [])],
   }))
   .filter((c) => c.problems.length > 0)
 if (refusedAgainstEvidence.length > 0) {
@@ -233,6 +238,7 @@ if (refusedAgainstEvidence.length > 0) {
   process.exit(1)
 }
 const baselineNotices = baselineChecks.flatMap((c) => c.notices)
+const countNotices = countChecks.flatMap((c) => c.notices)
 
 if (dryRun) {
   const lines =
@@ -268,7 +274,7 @@ for (const { entry, record, external } of items) {
     console.log(`  선언된 것: ${stray.declared.join(' · ')}`)
   }
 }
-for (const line of baselineNotices) console.log(`\n${line}`)
+for (const line of [...baselineNotices, ...countNotices]) console.log(`\n${line}`)
 const notice = insertedStepNotice(stepId, inserted)
 if (notice !== null) {
   console.log(`\n${notice}`)

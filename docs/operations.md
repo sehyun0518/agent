@@ -171,6 +171,8 @@ E2E 해당 없음의 승인 면제는 이 흐름의 전이 조건을 바꾸지 �
 
 프로파일의 `lint` 키는 기준선이 돌리지 않는다 — 최종 검증과 계약 고정 단계 끝만 돌린다 (ADR-0086).
 
+**돈 테스트 수.** 기준선과 최종 검증은 명령(대상)마다 돈 테스트 수를 `--count`로 함께 남긴다. 최종 검증의 수가 기준선보다 적거나 0개면 기록 명령과 판정 단계의 안내가 알리고, 판정 역할은 까닭이 계약이나 diff로 설명되지 않으면 `passed`로 판정하지 않는다. 「견주지 못했다」는 줄지 않았다는 뜻이 아니다 — 두 원본의 러너 요약을 읽어 직접 견준다. 수 때문에 기록을 거절하거나 승인을 요구하지 않는다 (ADR-0088).
+
 ### 1.3 각 게이트에서 실제로 볼 것
 
 **2번 — 계약이 고정됐나**
@@ -411,6 +413,7 @@ npm run record -- change final-verification test.final.result passed \
   --artifact .harness/runs/<runId>/final-verification-unit.txt \
   --artifact .harness/runs/<runId>/final-verification-integration.txt \
   --artifact .harness/runs/<runId>/final-verification-e2e.txt \
+  --count "test.unit 142" --count "test.integration 23" --count "test.e2e 11" \
   --profile <프로파일> --run <runId>
 ```
 
@@ -419,8 +422,24 @@ npm run record -- change final-verification test.final.result passed \
   정규화하지 않는다 — `./a.txt`와 `a.txt`는 다른 경로다.
 - 둘 이상 주면서 빈 값을 섞으면 **적지 않는다.** 조용히 빼지 않는다.
 - `--summary` · `--produced-by` · `--run`은 여러 번 줘도 마지막 값만 남는다. 모으는 것은
-  `--artifact`뿐이다.
+  `--artifact` · `--failure` · `--count`다.
 - 원본들을 나열한 색인 파일을 따로 만들어 그것을 가리키지 않는다. 레코드가 원본을 직접 가리킨다.
+
+**돈 테스트 수는 `--count`로 붙인다** (ADR-0088). 기준선과 최종 검증의 결과에만 붙고, 무엇을 세는지는
+`docs/vocabulary.md` §5의 `counts`에 있다. 알릴 것이 있으면 적은 레코드 뒤에 줄마다 나온다. 종료 코드는 0이고
+`--dry-run`에서도 나온다.
+
+```text
+알림: test.unit — 돈 테스트가 기준선 142개에서 120개로 줄었다
+
+알림: test.integration — 돈 테스트 수를 견주지 못했다: 기준선에 수가 없다 (지금 23개)
+
+알림: test.e2e — 돈 테스트가 0개다. 통과로 끝났어도 확인한 것이 없다
+```
+
+기준선에 수를 하나도 붙이지 않으면 그 자리에서 `알림: 기준선에 돈 테스트 수(--count)가 없다 — 최종 검증이 견주지 못한다`가
+나온다. 다음 단계의 기록이 생기면 기준선을 다시 적을 수 없으므로 그때 바로 다시 적는다. 모양이 틀린 `--count`, 다른
+kind에 붙은 것, 같은 자리에 다른 수를 둘 준 것은 적지 않고 종료 코드 1로 끝난다.
 
 **테스트 명령은 도구로 돌린다** (ADR-0077). 테스트 실행 역할은 쓰기 도구가 없고, 리다이렉트나
 이어 붙인 명령은 권한 확인에 걸리기 쉽다. 그래서 프로파일의 명령을 직접 치지 않고 키로 부른다.

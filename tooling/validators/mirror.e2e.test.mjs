@@ -716,3 +716,34 @@ test('rg E2: 커밋된 생성물이 지금 소스로 다시 생성한 결과와 
   })
   assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`)
 })
+
+const COUNT_RUNNER_SENTENCE =
+  '- 명령마다(대상별 명령이면 대상마다) 실제로 돈 테스트 수를 원본 출력의 러너 요약에서 옮겨 적습니다. 기록 명령의 `--count "<명령 키>[#<대상>] <수>"`를 명령마다 한 번씩 붙이고, 반환의 증거에도 같은 글자를 적습니다. 수는 통과와 실패를 더한 것입니다. skip · todo처럼 돌지 않은 테스트와 취소된 테스트는 세지 않습니다. 파일 수가 아니라 테스트 수이고, 요약이 여럿이면 더합니다. 러너가 수를 내지 않거나 명령이 돌지 못했으면 짐작하지 않고 수 자리에 `unknown`을 적습니다. lint에는 붙이지 않습니다 (ADR-0088).'
+const COUNT_BASELINE_SENTENCE =
+  '- 돈 테스트 수를 3.1절과 똑같이 명령마다 붙입니다. 수가 없으면 최종 검증이 견주지 못합니다 (ADR-0088).'
+const COUNT_REVIEW_SENTENCE =
+  '- 이 단계의 안내가 「돈 테스트 수」를 보입니다. 기준선보다 줄었거나 0개면 까닭이 계약이나 diff로 설명되는지 확인하고, 설명되지 않으면 `passed`로 판정하지 않습니다. 설명되면 그 까닭을 판정에 적습니다. 「견주지 못했다」와 묶음에 없는 명령은 줄지 않았다는 뜻이 아닙니다 — 기준선과 최종 검증의 원본에서 러너 요약을 읽어 직접 견줍니다. 기준선에서 돈 명령이 최종 검증에서 돌지 않았으면 줄어든 것으로 봅니다. 읽어도 알 수 없으면 견주지 못했다고 후속 항목으로 싣습니다 (ADR-0088).'
+
+/** `from` 제목부터 `to` 제목 앞까지. */
+const between = (text, from, to) => {
+  const start = text.indexOf(from)
+  const end = text.indexOf(to, start + from.length)
+  assert.ok(start >= 0 && end > start, `${from} … ${to} 절이 있다`)
+  return text.slice(start, end)
+}
+
+test('tc E1: 커밋된 test-runner 본문이 3.1절의 lint 항목 바로 뒤와 3.3절 목록 끝에 돈 테스트 수 문장을 담는다', () => {
+  const text = read('.claude/agents/test-runner.md')
+  const final = between(text, '## 3.1 최종 검증', '## 3.2 ')
+  assert.match(final, phrase(`${REMAINING_RUNNER_SENTENCES[1]} ${COUNT_RUNNER_SENTENCE} ${RECORD_SENTENCES[0]}`))
+  const baseline = between(text, '## 3.3 기준선', '## 4. 해당 없음')
+  assert.match(baseline, phrase(`${BASELINE_TEST_RUNNER_SENTENCES.at(-1)} ${COUNT_BASELINE_SENTENCE}`))
+  assert.match(baseline.trimEnd(), new RegExp(`${phrase(COUNT_BASELINE_SENTENCE).source}$`))
+})
+
+test('tc E2: 커밋된 review 본문이 baseline-only 항목과 ui 결과 항목 사이에 돈 테스트 수 문장을 담는다', () => {
+  assert.match(
+    read('.claude/agents/review.md'),
+    phrase(`${BASELINE_REVIEW_SENTENCE} ${COUNT_REVIEW_SENTENCE} - \`test.ui.result\``),
+  )
+})

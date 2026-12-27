@@ -4434,3 +4434,199 @@ for (const [name, { stepId, needle, message }] of Object.entries(US_VALIDATE_CAS
     } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 }
+
+const TC_TITLE = '돈 테스트 수  (기준선과 견준 것)'
+const TC_TAIL = [
+  '  · 줄었거나 0개면 까닭이 계약이나 diff로 설명되는지 본다. 설명되지 않으면 판정은 failed다 (ADR-0088)',
+  '  · 견주지 못한 명령과 여기 없는 명령은 줄지 않았다는 뜻이 아니다 — 두 원본의 러너 요약을 읽어 직접 견준다',
+]
+const TC_DROPPED = 'test.unit — 돈 테스트가 기준선 12개에서 9개로 줄었다'
+const TC_DROPPED_TARGET = 'test.e2e#web — 돈 테스트가 기준선 14개에서 3개로 줄었다'
+const TC_ZERO = (place) => `${place} — 돈 테스트가 0개다. 통과로 끝났어도 확인한 것이 없다`
+const TC_NO_BASELINE = '알림: 기준선에 돈 테스트 수(--count)가 없다 — 최종 검증이 견주지 못한다'
+const TC_NO_COUNTS = '돈 테스트 수를 견주지 못했다 — 기준선에도 이 기록에도 돈 테스트 수가 없다'
+const tcCounts = (...list) => list.flatMap((c) => ['--count', c])
+const tcNotices = (stdout) => stdout.split('\n').filter((l) => l.startsWith('알림:'))
+const tcRecords = (dir) => (existsSync(evidenceFileOf(dir)) ? parseYaml(readFileSync(evidenceFileOf(dir), 'utf8')) : [])
+
+/** 종료 코드 0을 단언하고 결과를 돌려준다. */
+function tcRecord(dir, flow, step, kind, status, ...extra) {
+  const r = brRecord(dir, flow, step, kind, status, ...extra)
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  return r
+}
+const tcBaseline = (dir, ...counts) => tcRecord(dir, 'change', 'baseline', 'test.baseline.result', 'passed', ...tcCounts(...counts))
+const tcFinal = (dir, ...counts) => tcRecord(dir, 'change', 'final-verification', 'test.final.result', 'passed', ...tcCounts(...counts))
+const tcUnit = (dir) => tcRecord(dir, 'change', 'unit-green', 'test.unit.result', 'passed')
+
+function tcReview(dir, flow = 'change') {
+  const r = stepAt(dir, root, flow, 'review')
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  return r.stdout
+}
+
+test('tc I1: 기준선과 최종 검증에 준 --count가 증거 파일의 counts에 준 순서대로 남고 다시 읽힌다', () => {
+  const dir = treeRepo()
+  try {
+    const before = ['test.unit 12', 'test.e2e#web 14', 'test.integration unknown']
+    const after = ['test.unit 13', 'test.e2e#web 14', 'test.integration 0']
+    tcBaseline(dir, ...before)
+    tcFinal(dir, ...after)
+    assert.deepEqual(tcRecords(dir).map((r) => [r.kind, r.counts]), [
+      ['test.baseline.result', before],
+      ['test.final.result', after],
+    ])
+  } finally { cleanup(dir) }
+})
+
+test('tc I2: 기준선보다 줄어든 최종 검증은 적히고 종료 코드 0으로 자리와 두 수를 알린다', () => {
+  const dir = treeRepo()
+  try {
+    tcBaseline(dir, 'test.unit 12', 'test.e2e#web 14', 'test.integration 5')
+    const r = tcFinal(dir, 'test.unit 9', 'test.e2e#web 3', 'test.integration 6')
+    assert.deepEqual(tcNotices(r.stdout), [`알림: ${TC_DROPPED}`, `알림: ${TC_DROPPED_TARGET}`])
+    assert.ok(r.stdout.endsWith(`\n\n알림: ${TC_DROPPED}\n\n알림: ${TC_DROPPED_TARGET}\n`), r.stdout)
+    assert.equal(tcRecords(dir).at(-1).kind, 'test.final.result')
+  } finally { cleanup(dir) }
+})
+
+test('tc I2: --dry-run도 줄어든 것을 알리고 증거 파일을 고치지 않는다', () => {
+  const dir = treeRepo()
+  try {
+    tcBaseline(dir, 'test.unit 12')
+    const before = readFileSync(evidenceFileOf(dir))
+    const r = tcRecord(dir, 'change', 'final-verification', 'test.final.result', 'passed', ...tcCounts('test.unit 9'), '--dry-run')
+    assert.deepEqual(tcNotices(r.stdout), [`알림: ${TC_DROPPED}`])
+    assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+  } finally { cleanup(dir) }
+})
+
+test('tc I3: 0개인 최종 검증은 종료 코드 0으로 줄어든 것과 0개를 차례로 알린다', () => {
+  const dir = treeRepo()
+  try {
+    tcBaseline(dir, 'test.unit 12')
+    const r = tcFinal(dir, 'test.unit 0')
+    assert.deepEqual(tcNotices(r.stdout), [
+      '알림: test.unit — 돈 테스트가 기준선 12개에서 0개로 줄었다',
+      `알림: ${TC_ZERO('test.unit')}`,
+    ])
+    assert.deepEqual(tcRecords(dir).at(-1).counts, ['test.unit 0'])
+  } finally { cleanup(dir) }
+})
+
+test('tc I3: 0개인 기준선과 수가 없는 기준선은 종료 코드 0으로 적히고 알린다', () => {
+  const zero = treeRepo()
+  const none = treeRepo()
+  try {
+    assert.deepEqual(tcNotices(tcBaseline(zero, 'test.unit 0', 'test.integration 5').stdout), [`알림: ${TC_ZERO('test.unit')}`])
+    assert.deepEqual(tcNotices(tcBaseline(none).stdout), [TC_NO_BASELINE])
+    assert.equal(tcRecords(none).length, 1)
+  } finally { cleanup(zero, none) }
+})
+
+test('tc I3: 수의 알림은 기준선 실패 목록의 알림 뒤에 온다', () => {
+  const dir = treeRepo()
+  try {
+    const r = tcRecord(dir, 'change', 'baseline', 'test.baseline.result', 'failed')
+    const notices = tcNotices(r.stdout)
+    assert.equal(notices.length, 2, r.stdout)
+    assert.equal(notices[1], TC_NO_BASELINE)
+  } finally { cleanup(dir) }
+})
+
+const TC_REFUSALS = [
+  {
+    name: '모양이 틀린 수',
+    args: ['change', 'final-verification', 'test.final.result', 'passed', ...tcCounts('test.unit 1,204')],
+    text: '--count 값의 모양이 틀렸다 — "<명령 키>[#<대상>] <수>", 수를 모르면 unknown (test.unit 1,204)',
+  },
+  {
+    name: '빈 값',
+    args: ['change', 'final-verification', 'test.final.result', 'passed', ...tcCounts('test.unit 12', '  ')],
+    text: '--count 값의 모양이 틀렸다 — "<명령 키>[#<대상>] <수>", 수를 모르면 unknown ()',
+  },
+  {
+    name: '허용되지 않는 kind',
+    args: ['change', 'unit-green', 'test.unit.result', 'passed', ...tcCounts('test.unit 12')],
+    text: '--count는 test.unit.result 에 붙일 수 없다 — test.baseline.result · test.final.result에만 붙인다',
+  },
+  {
+    name: '같은 자리에 다른 수 둘',
+    args: ['change', 'final-verification', 'test.final.result', 'passed', ...tcCounts('test.unit 12', 'test.unit 9')],
+    text: 'test.unit 의 --count가 둘 이상이다 — 명령(대상)마다 하나만 준다',
+  },
+]
+
+for (const c of TC_REFUSALS) {
+  test(`tc I4: ${c.name} — 종료 코드 1로 거절하고 증거 파일이 그대로다`, () => {
+    const dir = treeRepo()
+    try {
+      tcBaseline(dir, 'test.unit 12')
+      const before = readFileSync(evidenceFileOf(dir))
+      const r = recordAt(dir, 'r1', ...c.args, '--summary', '기록', '--artifact', 'x.txt')
+      assert.equal(r.status, 1, r.stdout + r.stderr)
+      assert.equal(r.stderr, `적지 않았다.\n  ${c.text}\n`)
+      assert.equal(r.stdout, '')
+      assert.deepEqual(readFileSync(evidenceFileOf(dir)), before)
+    } finally { cleanup(dir) }
+  })
+}
+
+test('tc I4: 여러 건 가운데 하나의 --count가 틀리면 묶음 전체를 적지 않는다', () => {
+  const dir = treeRepo()
+  try {
+    const r = recordAt(dir, 'r1', 'change', 'final-verification',
+      'test.final.result', 'passed', '--summary', '기록', '--artifact', 'x.txt', ...tcCounts('test.unit 007'),
+      '--and', 'approval-record', 'granted', '--summary', '승인', '--artifact', 'y.txt')
+    assert.equal(r.status, 1, r.stdout + r.stderr)
+    assert.ok(r.stderr.includes('--count 값의 모양이 틀렸다'), r.stderr)
+    assert.equal(existsSync(evidenceFileOf(dir)), false)
+  } finally { cleanup(dir) }
+})
+
+test('tc I5: 줄어든 증거로 review 안내가 같은 줄과 꼬리 두 줄을 내고 승인을 요구하는 줄이 늘지 않는다', () => {
+  const dropped = treeRepo()
+  const same = treeRepo()
+  try {
+    for (const [dir, unit] of [[dropped, 'test.unit 9'], [same, 'test.unit 12']]) {
+      tcBaseline(dir, 'test.unit 12', 'test.integration 5')
+      tcUnit(dir)
+      tcFinal(dir, unit, 'test.integration 6')
+    }
+    const out = tcReview(dropped)
+    assert.deepEqual(blockFrom(out, TC_TITLE, 5), [
+      TC_TITLE,
+      `  ⚠ ${TC_DROPPED}`,
+      '  · test.integration — 돈 테스트가 기준선 5개, 지금 6개다',
+      ...TC_TAIL,
+    ])
+    assert.equal(lineAt(out, TC_TITLE, -1), '')
+    const approvals = (text) => text.split('\n').filter((l) => /approval|승인/.test(l) && !l.includes('--profile'))
+    assert.deepEqual(approvals(out), approvals(tcReview(same)))
+    assert.ok(out.split('\n').includes(`${brGroup('passed', 'passed')}  ✓`), out)
+  } finally { cleanup(dropped, same) }
+})
+
+test('tc I6: 수가 없는 옛 기준선에서 최종 검증은 종료 코드 0으로 견주지 못했다고 하고 review 안내도 그렇게 말하며 통과 묶음이 성립한다', () => {
+  const dir = treeRepo()
+  try {
+    writeFileSync(evidenceFileOf(dir), evidenceText([{ kind: 'test.baseline.result', status: 'passed', step: 'baseline' }]))
+    tcUnit(dir)
+    const r = tcFinal(dir)
+    assert.deepEqual(tcNotices(r.stdout), [`알림: ${TC_NO_COUNTS}`])
+    assert.equal(tcRecords(dir).some((x) => Object.hasOwn(x, 'counts')), false)
+    const out = tcReview(dir)
+    assert.deepEqual(blockFrom(out, TC_TITLE, 4), [TC_TITLE, `  ⚠ ${TC_NO_COUNTS}`, ...TC_TAIL])
+    assert.ok(out.split('\n').includes(`${brGroup('passed', 'passed')}  ✓`), out)
+  } finally { cleanup(dir) }
+})
+
+test('tc I7: bugfix-light unit-green에 적은 test.final.result가 기준선과 견줘지고 review 안내가 보인다', () => {
+  const dir = treeRepo()
+  try {
+    tcRecord(dir, BL, 'baseline', 'test.baseline.result', 'passed', ...tcCounts('test.unit 12'))
+    const r = tcRecord(dir, BL, 'unit-green', 'test.final.result', 'passed', ...tcCounts('test.unit 9'))
+    assert.deepEqual(tcNotices(r.stdout), [`알림: ${TC_DROPPED}`])
+    assert.deepEqual(blockFrom(tcReview(dir, BL), TC_TITLE, 4), [TC_TITLE, `  ⚠ ${TC_DROPPED}`, ...TC_TAIL])
+  } finally { cleanup(dir) }
+})

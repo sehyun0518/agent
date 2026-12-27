@@ -22,6 +22,7 @@
      알립니다 (ADR-0064). `tree`가 없다고 나오면 대조할 수 없으므로 최종 검증으로
      되돌립니다. 흐름에 최종 검증 단계가 없으면 그 증거를 남긴 단계(전이 조건의 `from`)로 되돌립니다.
    - `test.final.result` · `test.unit.result`가 `baseline-only`면 실패가 전부 기준선과 같다는 뜻입니다. 이 단계의 안내가 「기준선과 견준 결과」를 보입니다. ⚠가 있거나 원본에 그 목록에 없는 실패가 있으면 `failed`로 판정합니다. 아니면 기준선의 실패를 후속 항목으로 싣습니다 (ADR-0085).
+   - 이 단계의 안내가 「돈 테스트 수」를 보입니다. 기준선보다 줄었거나 0개면 까닭이 계약이나 diff로 설명되는지 확인하고, 설명되지 않으면 `passed`로 판정하지 않습니다. 설명되면 그 까닭을 판정에 적습니다. 「견주지 못했다」와 묶음에 없는 명령은 줄지 않았다는 뜻이 아닙니다 — 기준선과 최종 검증의 원본에서 러너 요약을 읽어 직접 견줍니다. 기준선에서 돈 명령이 최종 검증에서 돌지 않았으면 줄어든 것으로 봅니다. 읽어도 알 수 없으면 견주지 못했다고 후속 항목으로 싣습니다 (ADR-0088).
    - `test.ui.result` 또는 해당 없음 판정(`test.ui.applicability: not-applicable`)
    - `test.integration.result` 또는 해당 없음 판정(`test.integration.applicability: not-applicable`)
    - `test.e2e.result` 또는 해당 없음 판정(`test.e2e.applicability: not-applicable`)

@@ -60,6 +60,9 @@ test suite → Test Execution#<layer> → red-proof 또는 green result → Impl
 프로파일이 `lint` 키를 선언했으면 `final`은 계층 명령 뒤에 그 명령도 돌리고 원본을 함께 담습니다.
 `baseline`은 lint를 돌리지 않으므로 lint 실패는 `baseline-only`가 될 수 없습니다
 ([ADR-0086](../../docs/adr/0086-remaining-impl-revert-and-lint-key.md)).
+두 variant는 명령(대상)마다 실제로 돈 테스트 수를 원본에서 옮겨 `--count`로 함께 적습니다. 수를 알 수
+없으면 짐작하지 않고 `unknown`을 적습니다
+([ADR-0088](../../docs/adr/0088-test-count-drop.md)).
 
 명령 문자열과 작업 디렉터리는 소비 저장소의 `.agent-harness/profile.yaml`이 제공합니다.
 명령 키가 없으면 실행을 추측하지 않고 `precondition-unmet`으로 처리합니다. 그 명령은

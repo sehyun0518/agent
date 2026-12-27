@@ -5,7 +5,7 @@ export const BASELINE_ONLY = 'baseline-only'
 /** 기준선과 견주는 kind. */
 export const COMPARED_KINDS = ['test.unit.result', 'test.ui.result', 'test.integration.result', 'test.e2e.result', 'test.final.result']
 
-const KEY_PATTERN = /^([A-Za-z0-9][A-Za-z0-9._-]*)(?:#([A-Za-z0-9][A-Za-z0-9._-]*))?$/
+export const KEY_PATTERN = /^([A-Za-z0-9][A-Za-z0-9._-]*)(?:#([A-Za-z0-9][A-Za-z0-9._-]*))?$/
 const KIND_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$.]*$/
 const LINE_PATTERN = /^(\S+) +(\S+) +(.+)$/
 const UNKNOWN_KIND = 'unknown'
@@ -58,13 +58,13 @@ const laterStepIds = (steps, baselineId) => {
 }
 
 /**
- * 이 실행에서 쓸 수 있는 기준선.
+ * 다음 단계의 기록보다 먼저 적힌 마지막 기준선 레코드. status는 보지 않는다.
  * @param {Array<object>} steps 흐름의 steps
  * @param {Array<object>} evidence 증거 레코드(파일 순서)
- * @returns {{ok: true, step: string, record: object, failures: Array<ReturnType<typeof parseFailure>>, ignored: number}
- *   | {ok: false, problem: 'no-baseline-step'|'missing'|'late'|'not-failed'|'no-failures', step?: string, detail?: string}}
+ * @returns {{ok: true, step: string, record: object}
+ *   | {ok: false, problem: 'no-baseline-step'|'missing'|'late', step?: string}}
  */
-export function baselineOf(steps, evidence) {
+export function baselineRecordOf(steps, evidence) {
   const base = baselineStepOf(steps)
   if (!base) return { ok: false, problem: 'no-baseline-step' }
   const records = listOf(evidence)
@@ -76,12 +76,25 @@ export function baselineOf(steps, evidence) {
   if (before.length === 0) {
     return { ok: false, problem: records.slice(boundary).some(isBaseline) ? 'late' : 'missing', step: base.id }
   }
-  const record = before[before.length - 1]
-  if (record.status !== 'failed') return { ok: false, problem: 'not-failed', step: base.id, detail: String(record.status) }
+  return { ok: true, step: base.id, record: before[before.length - 1] }
+}
+
+/**
+ * 이 실행에서 쓸 수 있는 기준선.
+ * @param {Array<object>} steps 흐름의 steps
+ * @param {Array<object>} evidence 증거 레코드(파일 순서)
+ * @returns {{ok: true, step: string, record: object, failures: Array<ReturnType<typeof parseFailure>>, ignored: number}
+ *   | {ok: false, problem: 'no-baseline-step'|'missing'|'late'|'not-failed'|'no-failures', step?: string, detail?: string}}
+ */
+export function baselineOf(steps, evidence) {
+  const base = baselineRecordOf(steps, evidence)
+  if (!base.ok) return base
+  const { record } = base
+  if (record.status !== 'failed') return { ok: false, problem: 'not-failed', step: base.step, detail: String(record.status) }
   const items = listOf(record.failures)
   const failures = items.map(parseFailure).filter(Boolean)
-  if (failures.length === 0) return { ok: false, problem: 'no-failures', step: base.id }
-  return { ok: true, step: base.id, record, failures, ignored: items.length - failures.length }
+  if (failures.length === 0) return { ok: false, problem: 'no-failures', step: base.step }
+  return { ok: true, step: base.step, record, failures, ignored: items.length - failures.length }
 }
 
 /** 레코드의 failures를 기준선과 견준다. 원래 글자를 돌려준다. 모양이 틀린 항목은 unmatched다.

@@ -141,7 +141,8 @@ artifact: docs/specs/{feature}.md#documentation-impact
 
 그 전에 `baseline`(`test-execution#baseline`)이 첫 구현 전의 트리에서 최종 검증과 같은 명령(프로파일의
 `lint` 키는 빼고)을 한 번 돌려 실패 목록을 남긴다. 뒤의 실패가 전부 그 목록과 같으면
-`baseline-only`로 적고 판정까지 간다 (ADR-0085 · ADR-0086).
+`baseline-only`로 적고 판정까지 간다 (ADR-0085 · ADR-0086). 명령마다 돈 테스트 수도 함께 남긴다. 최종 검증의
+수가 그보다 적거나 0개면 판정 역할이 까닭을 확인한다 (ADR-0088).
 
 ```text
 test-design#unit → unit red → implementation#logic → unit green
