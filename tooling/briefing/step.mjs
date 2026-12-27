@@ -4,6 +4,7 @@ import { extensionApplies, anchoredAt } from '../generators/commands.mjs'
 import { matchExpectations, artifactsOf } from './evidence.mjs'
 import { compareTree, TREE_KINDS } from './tree.mjs'
 import { BASELINE_KIND, BASELINE_ONLY, baselineOf, compareWithBaseline } from './baseline.mjs'
+import { FINAL_KIND, compareCounts, countLines } from './test-count.mjs'
 import { refreezeRedNoticeOf } from './refreeze.mjs'
 import { execInvocation, artifactStem, artifactFileName } from './exec.mjs'
 import {
@@ -615,6 +616,14 @@ function baselineComparisonsFor(steps, matches, anyOfMatches, evidence) {
   })
 }
 
+/** 이 단계의 조건이 찾은 첫 최종 검증 기록의 돈 테스트 수를 견준 줄. 없으면 null. */
+function testCountsFor(steps, matches, anyOfMatches, evidence) {
+  if (!Array.isArray(evidence)) return null
+  const found = [...(Array.isArray(matches) ? matches : []), ...(Array.isArray(anyOfMatches) ? anyOfMatches.flat() : [])]
+    .find((m) => m?.found?.kind === FINAL_KIND)?.found
+  return found ? countLines(compareCounts({ record: found, steps, evidence })) : null
+}
+
 /** 성립한 묶음의 기록 하나에 대한 트리 대조 글자. 대조할 것이 없으면 null. */
 function treeCheckText(found, b) {
   if (!found || !TREE_KINDS.includes(found.kind)) return null
@@ -671,6 +680,19 @@ function renderBaselineComparisons(list, judge) {
     out.push(bullet(['· ⚠가 있거나 원본에 여기 없는 실패가 있으면 판정은 failed다. 기준선의 실패는 후속 항목으로 싣는다 (ADR-0085)']))
   }
   return out
+}
+
+/** 돈 테스트 수 묶음 줄. */
+function renderTestCounts(lines, judge) {
+  if (!Array.isArray(lines) || lines.length === 0) return []
+  const rows = lines.map((l) => `${l.warn ? '⚠' : '·'} ${l.text}`)
+  if (judge) {
+    rows.push(
+      '· 줄었거나 0개면 까닭이 계약이나 diff로 설명되는지 본다. 설명되지 않으면 판정은 failed다 (ADR-0088)',
+      '· 견주지 못한 명령과 여기 없는 명령은 줄지 않았다는 뜻이 아니다 — 두 원본의 러너 요약을 읽어 직접 견준다',
+    )
+  }
+  return ['', '돈 테스트 수  (기준선과 견준 것)', bullet(rows)]
 }
 
 const REQUIREMENTS_CAPABILITY = 'requirements'
@@ -902,6 +924,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     e?.kind && evidenceVocabulary?.[e.kind]?.statuses ? { ...e, statuses: evidenceVocabulary[e.kind].statuses } : e,
   )
   const declaredCompletion = variant?.completion ?? capability?.completion ?? null
+  const testCounts = testCountsFor(steps, matches, anyOfMatches, evidence)
 
   return {
     workflow: workflow.id,
@@ -940,6 +963,7 @@ export function buildStepBriefing({ workflow, stepId, capabilities, profiles, ga
     ...(unitCrossCheck ? { unitCrossCheck } : {}),
     baselineFailures: baselineFailuresFor(steps, step, step.capability, evidence),
     baselineComparisons: baselineComparisonsFor(steps, matches, anyOfMatches, evidence),
+    ...(testCounts ? { testCounts } : {}),
     refreezeRedNotice: Array.isArray(evidence)
       ? refreezeRedNoticeOf({ steps, stepId: step.id, capabilities, evidence })
       : null,
@@ -1595,6 +1619,11 @@ export function renderStepBriefing(b) {
         ]),
       )
     }
+    out.push(
+      bullet([
+        '· 명령(대상)마다 돈 테스트 수를 --count "<명령 키>[#<대상>] <수>"로 붙인다 — 통과와 실패를 더한 수다. skip · todo는 세지 않고, 러너가 수를 내지 않으면 수 자리에 unknown을 적는다 (ADR-0088)',
+      ]),
+    )
     for (const layer of b.rerun) {
       const name = layer.layer.padEnd(12)
       if (layer.notApplicable) {
@@ -1714,6 +1743,7 @@ export function renderStepBriefing(b) {
   }
 
   out.push(...renderBaselineComparisons(b.baselineComparisons, b.capability === 'review'))
+  out.push(...renderTestCounts(b.testCounts, b.capability === 'review'))
 
   if (b.external?.length) {
     out.push('', '흐름 밖에서 오는 증거  (역할이 만들지 않는다 — 사람이 주거나 다른 흐름이 남긴다)')
