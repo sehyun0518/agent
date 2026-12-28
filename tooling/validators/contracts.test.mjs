@@ -7479,6 +7479,10 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
     const at = lines.indexOf(TOOLLESS_FIRST)
     assert.ok(at >= 0, '기존 첫 줄')
     assert.equal(lines[at + 1], TOOLLESS_SECOND)
+    assert.equal(
+      lines[at + 2].trim(),
+      '넘기는 글은 요청 원문과 그 뒤 사용자가 준 답 · 확인, 프로파일이 선언한 사실뿐이다 — 그 글을 만들려고 제품 코드 · 테스트를 읽지 않고, 원인이나 코드 위치를 묻지 않는다. 코드 조사는 뒤 단계의 역할이 한다 (ADR-0090)',
+    )
   })
 
   test('읽을 것도 줄은 도구가 없는 역할의 원본 파일이 필수인 단계에만 나온다', () => {
@@ -7581,6 +7585,7 @@ test('증거 위치의 상대 경로는 심볼릭 링크를 지난 경로와 실
   const TOOLLESS = [
     `${INDENT}도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다`,
     `${INDENT}읽을 것도 파일 경로가 아니라 글로 넘긴다`,
+    `${INDENT}넘기는 글은 요청 원문과 그 뒤 사용자가 준 답 · 확인, 프로파일이 선언한 사실뿐이다 — 그 글을 만들려고 제품 코드 · 테스트를 읽지 않고, 원인이나 코드 위치를 묻지 않는다. 코드 조사는 뒤 단계의 역할이 한다 (ADR-0090)`,
   ]
   const KINDS = [READ_ONLY, MEMORY_WRITES, ...TOOLLESS]
 
@@ -10779,6 +10784,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
   const INDENT = ' '.repeat(13)
   const TOOLLESS_1 = `${INDENT}도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다`
   const TOOLLESS_2 = `${INDENT}읽을 것도 파일 경로가 아니라 글로 넘긴다`
+  const TOOLLESS_3 = `${INDENT}넘기는 글은 요청 원문과 그 뒤 사용자가 준 답 · 확인, 프로파일이 선언한 사실뿐이다 — 그 글을 만들려고 제품 코드 · 테스트를 읽지 않고, 원인이나 코드 위치를 묻지 않는다. 코드 조사는 뒤 단계의 역할이 한다 (ADR-0090)`
   const READ_ONLY = `${INDENT}Write · Edit 도구가 없다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
   const MEMORY_WRITES = `${INDENT}Write · Edit를 선언하지 않았지만 메모리 설정 때문에 Claude Code 실행 환경이 쓰기 도구를 준다 — 역할이 증거 원본 파일을 남기지 않았으면 부른 쪽이 반환을 그대로 옮겨 적는다`
   const EXEC_1 = `${INDENT}Write · Edit 도구가 없다 — test.<layer>.result · test.<layer>.red-proof · test.final.result의 원본은 npm run exec이 쓴 실행 출력 파일로 충분하다. 해석은 기록의 summary에 적는다`
@@ -10829,10 +10835,10 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     for (const none of [null, undefined, {}]) assert.equal(hasExecOriginal(none), false)
   })
 
-  test('transcription U5 transcriptionLines: 도구 없는 역할은 toolless 두 줄과 옮겨 적을 때 줄이다', () => {
+  test('transcription U5 transcriptionLines: 도구 없는 역할은 toolless 세 줄과 옮겨 적을 때 줄이다', () => {
     assert.deepEqual(
       transcriptionLines({ id: 'discussion', toolless: true }, ctx({ step: 'requirements' })),
-      [TOOLLESS_1, TOOLLESS_2, HOW('discussion', 'requirements')],
+      [TOOLLESS_1, TOOLLESS_2, TOOLLESS_3, HOW('discussion', 'requirements')],
     )
   })
 
@@ -10912,7 +10918,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
       assert.ok(b, stepId)
       return renderStepBriefing(b).split('\n')
     }
-    assert.deepEqual(after(linesOf('requirements'), 'discussion', 3), [TOOLLESS_1, TOOLLESS_2, HOW('discussion', 'requirements')])
+    assert.deepEqual(after(linesOf('requirements'), 'discussion', 4), [TOOLLESS_1, TOOLLESS_2, TOOLLESS_3, HOW('discussion', 'requirements')])
     assert.deepEqual(after(linesOf('review'), 'review', 2), [READ_ONLY, HOW('review', 'review')])
     assert.deepEqual(after(linesOf('commit'), 'git-operator', 2), [MEMORY_WRITES, HOW('git-operator', 'commit')])
     const profiles = loadProfiles([join(harnessRoot, '.agent-harness', 'profile.yaml')])
@@ -11079,7 +11085,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
       [READ_ONLY, HOW_AT('review', 'review', 'return-review-2.md')],
     )
     const toolless = transcriptionLines({ id: 'discussion', toolless: true }, ctx({ step: 'requirements', existing: ['return-requirements.md'] }))
-    assert.deepEqual(toolless.slice(2), [HOW_AT('discussion', 'requirements', 'return-requirements-2.md')])
+    assert.deepEqual(toolless.slice(3), [HOW_AT('discussion', 'requirements', 'return-requirements-2.md')])
     const memory = transcriptionLines({ id: 'git-operator', memoryWrites: true }, ctx({ step: 'commit', existing: ['return-commit.md'] }))
     assert.deepEqual(memory.slice(1), [HOW_AT('git-operator', 'commit', 'return-commit-2.md')])
     const exec = transcriptionLines({ id: 'test-runner', readOnly: true }, ctx({ step: 'unit-red', execOriginal: true, existing: ['return-unit-red.md'] }))
@@ -13811,6 +13817,10 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     assert.equal(
       cmds.FLOW_ROLE_HANDOFF_PARAGRAPH,
       '**역할에게 넘기는 것.** 셸을 쓰는 역할(capability가 선언한 `tools`에 `Bash`가 있거나 `tools`를 선언하지 않은 역할)에게는 단계 안내 전문을 붙이지 않는다. 흐름 id · 단계 id · 실행 id · 프로파일 경로와 안내를 여는 명령 한 줄을 넘기고, 역할이 그 명령으로 자기 단계의 안내를 직접 연다. 도구가 없는 역할(`tools`가 비었거나 `Bash`가 없는 역할)에게는 안내를 글로 붙여 넘긴다. 어느 쪽이든 사람의 답처럼 안내에 없는 것은 함께 넘긴다.',
+    )
+    assert.equal(
+      cmds.FLOW_CALLER_READS_PARAGRAPH,
+      '**부르기 전에 읽지 않는 것.** 역할을 부르기 전에 읽는 것은 요청 원문 · 프로파일 · 단계 안내다. 넘길 재료를 만들려고 저장소의 제품 코드 · 테스트나 하네스의 구현 코드를 미리 읽지 않는다 — 조사는 그 단계의 역할이 하고, 미리 읽은 것은 흐름이 끝날 때까지 부른 쪽의 컨텍스트에 남는다. 요구사항 역할에는 요청 원문과 그 뒤 사용자가 준 답 · 확인, 프로파일이 선언한 사실만 넘긴다. 코드에서 읽은 사실을 얹지 않고, 원인이나 코드 위치를 묻지 않는다 (ADR-0090).',
     )
     assert.equal(
       cmds.FLOW_MANUAL_PARAGRAPH,

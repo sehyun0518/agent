@@ -595,7 +595,7 @@ const FIRST_STEPS = [
 ]
 
 test('caller E1: 커밋된 흐름 명령 열 개가 첫 단계 · 다음 안내 · 역할 넘김 문단을 담고 옛 읽기 문구가 없다', async () => {
-  const { FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH } = await import('../generators/commands.mjs')
+  const { FLOW_CALLER_READS_PARAGRAPH, FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH } = await import('../generators/commands.mjs')
   assert.equal(typeof FLOW_RECORD_NEXT_PARAGRAPH, 'string')
   assert.equal(typeof FLOW_ROLE_HANDOFF_PARAGRAPH, 'string')
   for (const [id, first] of FIRST_STEPS) {
@@ -603,6 +603,7 @@ test('caller E1: 커밋된 흐름 명령 열 개가 첫 단계 · 다음 안내 
     const text = read(`.claude/commands/${id}.md`)
     assert.match(text, phrase(FLOW_RECORD_NEXT_PARAGRAPH), `${id}: 다음 단계 안내 문단`)
     assert.match(text, phrase(FLOW_ROLE_HANDOFF_PARAGRAPH), `${id}: 역할에게 넘기는 것 문단`)
+    assert.match(text, phrase(FLOW_CALLER_READS_PARAGRAPH), `${id}: 부르기 전에 읽지 않는 것 문단`)
     assert.match(text, phrase(`첫 단계는 \`${first}\` 단계다.`), `${id}: 첫 단계`)
     assert.doesNotMatch(text, phrase('를 읽고 그 순서대로'), `${id}: 옛 읽기 문구`)
     assert.doesNotMatch(text, phrase('직접 확인해야 한다'), `${id}: 옛 확인 문구`)
@@ -769,4 +770,17 @@ test('커밋된 테스트 실행 · 판정 역할 본문이 해당 없음인 통
       '- 해당 없음인 통합 계층도 프로파일에 명령이 있으면 기준선과 최종 검증이 돌립니다. `test.final.result`의 원본에 그 명령이 없으면 **판정하지 않고 그 증거를 남긴 단계(전이 조건의 `from`)로 되돌립니다.** 대상별 명령이면 프로파일의 대상이 전부 있어야 합니다. 두 원본이 모두 환경이 없어 돌지 못했다고 하면 막지 않고 후속 항목으로 싣습니다 (ADR-0089).',
     ),
   )
+})
+
+test('있던 테스트의 약화 규칙이 역할 셋과 게이트에 있고 커밋된 역할 본문도 담는다', () => {
+  for (const [path, sentence] of [
+    ['capabilities/specification/agents/spec.md', '요구사항의 추론을 한꺼번에 확인받은 것은 이 승인이 아닙니다.'],
+    ['.claude/agents/spec.md', '`기존 테스트 약화 — 사람의 승인 필요 · <건수> · 테스트마다 전과 뒤를 보이고 따로 묻는다 · 답의 원문은 contract-diff를 기록할 때 --artifact로 하나 더 준다 · 승인 전에는 기록하지 않는다`를 적습니다.'],
+    ['.claude/agents/tester.md', '계약의 「약해지는 기존 테스트」 절에 적힌 테스트만 적힌 만큼 고칩니다.'],
+    ['.claude/agents/review.md', '약해진 테스트마다 diff에 보이는 그 약화를 승인한 사람의 답 원본이 `contract-diff`의 artifact에 있어야 합니다. 거절했거나 다른 약화를 승인한 답은 승인이 아닙니다.'],
+    ['.claude/agents/review.md', '없으면 까닭이 맞아 보여도 Critical로 싣고 `passed`로 판정하지 않습니다.'],
+    ['workflows/gates/require-test-evidence.md', '`approval-record`로 적지 않는다'],
+  ]) {
+    assert.match(read(path), phrase(sentence), path)
+  }
 })
