@@ -1648,6 +1648,9 @@ export function renderStepBriefing(b) {
             `${''.padEnd(12)} 해당 없음으로 판정됐어도 돌린다 — 있던 테스트가 깨지지 않았는지 본다. 기준선부터 환경이 없어 돌지 못하면 수 자리에 unknown을 적는다 (ADR-0089)`,
           ]),
         )
+        if (layer.targets) {
+          out.push(bullet([`${''.padEnd(12)} 대상별 명령이면 위 대상을 전부 돌린다 — 계획에 적힌 대상이 없어도 된다 (ADR-0089)`]))
+        }
       }
     }
     if (b.variant === 'baseline') {
