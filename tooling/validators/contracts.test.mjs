@@ -8877,9 +8877,9 @@ test('commandDescription: 200자를 넘으면 문장 끝에서 끊고, 문장 �
     assert.equal(one.some((l) => l.includes('돌린 명령마다')), false)
 
     const oneLeft = finalBrief({
-      commands: THREE,
+      commands: { 'test.unit': { command: 'u' }, 'test.ui': { command: 'v' }, 'test.e2e': { command: 'e' } },
       evidence: [
-        { kind: 'test.integration.applicability', status: 'not-applicable', step: 'specification' },
+        { kind: 'test.ui.applicability', status: 'not-applicable', step: 'specification' },
         { kind: 'test.e2e.applicability', status: 'not-applicable', step: 'specification' },
       ],
     })
@@ -8900,11 +8900,20 @@ test('commandDescription: 200자를 넘으면 문장 끝에서 끊고, 문장 �
 
     const skipped = finalBrief({
       commands: THREE,
-      evidence: [{ kind: 'test.integration.applicability', status: 'not-applicable', step: 'specification' }],
+      evidence: [{ kind: 'test.e2e.applicability', status: 'not-applicable', step: 'specification' }],
     })
     const s = recordLineAt(skipped)
-    assert.equal(skipped[s], RECORD_LINE(`--artifact ${RUN('unit')} --artifact ${RUN('e2e')}`))
+    assert.equal(skipped[s], RECORD_LINE(`--artifact ${RUN('unit')} --artifact ${RUN('integration')}`))
     assert.equal(skipped[s + 1], ARTIFACT_NOTE)
+
+    const regression = finalBrief({
+      commands: THREE,
+      evidence: [{ kind: 'test.integration.applicability', status: 'not-applicable', step: 'specification' }],
+    })
+    assert.equal(
+      regression[recordLineAt(regression)],
+      RECORD_LINE(`--artifact ${RUN('unit')} --artifact ${RUN('integration')} --artifact ${RUN('e2e')}`),
+    )
   })
 
   test('multi-artifact U14 renderStepBriefing: runId가 없으면 자리표를 계층 수만큼 찍고, 원본이 필수가 아닌 증거가 섞이면 전체를 대괄호로 감싼다', () => {
@@ -15507,5 +15516,76 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     })
     assert.deepEqual(findVendorNames(files), [])
     assert.doesNotMatch(files[0].text, /ADR-\d|#\d+/)
+  })
+}
+
+// ---------------------------------------------------------------- 해당 없음인 통합 계층의 회귀 확인
+{
+  const { readFileSync } = await import('node:fs')
+  const { loadCapabilities } = await import('../briefing/load.mjs')
+  const riText = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const riFold = (text) => text.replace(/\s+/g, ' ')
+  const riFlow = (id) => parseYaml(riText(`workflows/${id}.yaml`))
+  const riCapabilities = loadCapabilities()
+  const RI_LINE = '해당 없음으로 판정됐어도 돌린다 — 있던 테스트가 깨지지 않았는지 본다. 기준선부터 환경이 없어 돌지 못하면 수 자리에 unknown을 적는다 (ADR-0089)'
+  const riProfile = (commands) => [{ id: 'p', kind: 'repository', commands }]
+  const RI_COMMANDS = { 'test.unit': { command: 'run-unit' }, 'test.ui': { command: 'run-ui' }, 'test.integration': { command: 'run-int' }, 'test.e2e': { command: 'run-e2e' } }
+  const riVerdicts = (status) =>
+    ['ui', 'integration', 'e2e'].map((layer) => ({ kind: `test.${layer}.applicability`, status, step: 'specification', workflow: 'x' }))
+  const riBrief = (flow, stepId, commands = RI_COMMANDS, status = 'not-applicable') =>
+    buildStepBriefing({ workflow: riFlow(flow), stepId, capabilities: riCapabilities, profiles: riProfile(commands), evidence: riVerdicts(status) })
+  const RI_STEPS = [['change', 'baseline'], ['change', 'final-verification'], ['bugfix', 'final-verification'], ['bugfix-light', 'baseline'], ['bugfix-light', 'unit-green']]
+
+  test('ri 통합이 해당 없음이어도 기준선과 판정 전 마지막 실행은 통합 명령을 돌리고, ui와 e2e는 돌리지 않는다', () => {
+    for (const [flow, stepId] of RI_STEPS) {
+      const label = `${flow} ${stepId}`
+      const b = riBrief(flow, stepId)
+      const layer = (id) => b.rerun.find((l) => l.layer === id)
+      assert.equal(layer('integration').notApplicable, false, label)
+      assert.equal(layer('integration').regressionOnly, true, label)
+      assert.equal(layer('ui').notApplicable, true, label)
+      assert.equal(layer('e2e').notApplicable, true, label)
+      const out = renderStepBriefing(b)
+      assert.match(out, /integration\s+run-int/, label)
+      assert.equal(out.split(RI_LINE).length, 2, label)
+      assert.doesNotMatch(out, /run-ui|run-e2e/, label)
+    }
+  })
+
+  test('ri 대상별 명령만 있는 통합 계층도 돌린다', () => {
+    const b = riBrief('change', 'baseline', { 'test.unit': { command: 'run-unit' }, 'test.integration': { targets: { web: { command: 'run-web' } } } })
+    const layer = b.rerun.find((l) => l.layer === 'integration')
+    assert.equal(layer.notApplicable, false)
+    assert.match(renderStepBriefing(b), /web: run-web/)
+  })
+
+  test('ri 통합 명령이 없는 저장소의 안내는 그대로다', () => {
+    const b = riBrief('change', 'final-verification', { 'test.unit': { command: 'run-unit' } })
+    const layer = b.rerun.find((l) => l.layer === 'integration')
+    assert.equal(layer.notApplicable, true)
+    assert.equal('regressionOnly' in layer, false)
+    const out = renderStepBriefing(b)
+    assert.match(out, /integration\s+해당 없음으로 판정됐다 — 돌리지 않는다/)
+    assert.equal(out.includes(RI_LINE), false)
+  })
+
+  test('ri 통합이 해당 있음이면 표시가 붙지 않는다', () => {
+    const b = riBrief('change', 'final-verification', RI_COMMANDS, 'applicable')
+    const layer = b.rerun.find((l) => l.layer === 'integration')
+    assert.equal(layer.notApplicable, false)
+    assert.equal('regressionOnly' in layer, false)
+    assert.equal(renderStepBriefing(b).includes(RI_LINE), false)
+  })
+
+  test('ri 역할 문서와 게이트 문서가 해당 없음인 통합 계층을 돌리는 규칙을 적는다', () => {
+    for (const [path, sentence] of [
+      ['capabilities/test-execution/agents/test-runner.md', '해당 없음으로 판정된 통합 계층도 프로파일에 명령이 있으면 돌린다 — 새 테스트는 쓰지 않고, 있던 테스트가 깨지지 않았는지만 본다 (ADR-0089).'],
+      ['capabilities/test-execution/agents/test-runner.md', '- 해당 없음인 통합 계층의 명령이 기준선에서 환경이 없어(서버 · 데이터베이스 · 기기) 돌지 못했으면, 그 명령 때문에 결과를 `errored`로 적지 않습니다. 수 자리에 `unknown`을 적고 원본을 함께 주고 요약에 까닭을 적습니다. 최종 검증에서도 같은 까닭이면 똑같이 합니다. 기준선에서는 돌았는데 최종 검증에서 돌지 못했으면 `errored`입니다 (ADR-0089).'],
+      ['capabilities/test-execution/agents/test-runner.md', '- 해당 없음인 통합 계층에서 기준선에 없던 실패가 나오면 `failed`로 남깁니다. 되돌릴 곳은 구현이 아니라 계약 고정이라고 반환에 적습니다 — 해당 없음 판정이 틀렸다는 신호입니다 (ADR-0089).'],
+      ['capabilities/review/agents/review.md', '- 해당 없음인 통합 계층도 프로파일에 명령이 있으면 기준선과 최종 검증이 돌립니다. `test.final.result`의 원본에 그 명령이 없으면 **판정하지 않고 최종 검증으로 되돌립니다.** 두 원본이 모두 환경이 없어 돌지 못했다고 하면 막지 않고 후속 항목으로 싣습니다 (ADR-0089).'],
+      ['workflows/gates/require-test-evidence.md', '해당 없음으로 판정된 통합 계층도 프로파일에 명령이 있으면 기준선과 최종 검증이 함께 돌린다. 그 원본이 빠진 `test.final.result`는 `passed`여도 **차단**이다. 기준선에 없던 실패는 해당 없음 판정이 틀렸다는 신호이므로 계약 고정 단계로 되돌린다. 기준선부터 환경이 없어 돌지 못했으면 수가 `unknown`이고, 차단하지 않고 후속 항목으로 싣는다. E2E와 ui 계층은 해당 없음이면 돌리지 않는다 (ADR-0089).'],
+    ]) {
+      assert.equal(riFold(riText(path)).includes(sentence), true, `${path}: ${sentence.slice(0, 40)}`)
+    }
   })
 }
