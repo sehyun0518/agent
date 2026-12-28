@@ -15587,7 +15587,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
       ['capabilities/test-execution/agents/test-runner.md', '- 해당 없음인 통합 계층에서 기준선에 없던 실패가 나오면 `failed`로 남깁니다. 되돌릴 곳은 구현이 아니라 계약 고정이라고 반환에 적습니다 — 해당 없음 판정이 틀렸다는 신호입니다 (ADR-0089).'],
       ['capabilities/test-execution/agents/test-runner.md', '해당 없음인데도 돌리는 계층(unit · 통합)은 예외다 — 계획에 대상이 없어도 되돌리지 않고 프로파일의 대상을 전부 돌린다 (ADR-0089).'],
       ['workflows/gates/require-test-evidence.md', '해당 없음인데도 돌리는 계층(unit · 통합)은 계획에 대상을 적지 않는다. 프로파일의 대상을 전부 돌리고, 하나라도 결과가 없으면 **차단**이다 (ADR-0089).'],
-      ['capabilities/specification/agents/spec.md', '해당 없음인 계층에는 적지 않습니다 — 실행 계층이 프로파일의 대상을 전부 돌립니다 (ADR-0089).'],
+      ['capabilities/specification/agents/spec.md', '해당 없음인 계층에는 적지 않습니다 — unit과 통합은 실행 계층이 프로파일의 대상을 전부 돌리고, ui와 E2E는 돌리지 않습니다 (ADR-0089).'],
       ['capabilities/review/agents/review.md', '- 해당 없음인 통합 계층도 프로파일에 명령이 있으면 기준선과 최종 검증이 돌립니다. `test.final.result`의 원본에 그 명령이 없으면 **판정하지 않고 그 증거를 남긴 단계(전이 조건의 `from`)로 되돌립니다.** 대상별 명령이면 프로파일의 대상이 전부 있어야 합니다. 두 원본이 모두 환경이 없어 돌지 못했다고 하면 막지 않고 후속 항목으로 싣습니다 (ADR-0089).'],
       ['workflows/gates/require-test-evidence.md', '해당 없음으로 판정된 통합 계층도 프로파일에 명령이 있으면 기준선과 최종 검증이 함께 돌린다. 그 원본이 빠진 `test.final.result`는 `passed`여도 **차단**이다. 기준선에 없던 실패는 해당 없음 판정이 틀렸다는 신호이므로 계약 고정 단계로 되돌린다. 기준선부터 환경이 없어 돌지 못했으면 수가 `unknown`이고, 차단하지 않고 후속 항목으로 싣는다. E2E와 ui 계층은 해당 없음이면 돌리지 않는다 (ADR-0089).'],
     ]) {
