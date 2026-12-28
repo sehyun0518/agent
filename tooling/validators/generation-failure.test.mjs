@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { parse as parseYaml } from 'yaml'
 import { workingTreeSha } from '../briefing/tree.mjs'
-import { FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH } from '../generators/commands.mjs'
+import { FLOW_CALLER_READS_PARAGRAPH, FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH } from '../generators/commands.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 function snapshot(dir, prefix = '') {
@@ -562,6 +562,7 @@ const READ_ONLY_LINE = '             Write · Edit 도구가 없다 — 역할�
 const TOOLLESS_LINES = [
   '             도구가 없다 — 글로 반환한다. 증거 원본 파일은 부른 쪽이 반환을 그대로 옮겨 적는다',
   '             읽을 것도 파일 경로가 아니라 글로 넘긴다',
+  '             넘기는 글은 요청 원문과 프로파일이 선언한 사실뿐이다 — 그 글을 만들려고 제품 코드 · 테스트를 읽지 않고, 원인이나 코드 위치를 묻지 않는다. 코드 조사는 뒤 단계의 역할이 한다 (ADR-0090)',
 ]
 const NOT_APPLICABLE_BOTH = [
   { kind: 'test.integration.applicability', status: 'not-applicable' },
@@ -748,7 +749,7 @@ test('I21: 넘어가는 e2e-design 안내는 기존 넘어간다 묶음을 그�
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('I22: 하네스의 실제 선언으로 review는 읽기 전용 줄을, requirements는 도구 없음 두 줄을 낸다', () => {
+test('I22: 하네스의 실제 선언으로 review는 읽기 전용 줄을, requirements는 도구 없음 세 줄을 낸다', () => {
   const dir = evidenceRepo({ records: null })
   try {
     const review = stepAt(dir, root, 'change', 'review')
@@ -757,7 +758,7 @@ test('I22: 하네스의 실제 선언으로 review는 읽기 전용 줄을, requ
     assert.doesNotMatch(review.stdout, /파일을 쓰는 도구/)
     const requirements = stepAt(dir, root, 'change', 'requirements')
     assert.equal(requirements.status, 0, requirements.stderr)
-    assert.deepEqual(blockFrom(requirements.stdout, TOOLLESS_LINES[0], 2), TOOLLESS_LINES)
+    assert.deepEqual(blockFrom(requirements.stdout, TOOLLESS_LINES[0], 3), TOOLLESS_LINES)
     assert.doesNotMatch(requirements.stdout, /파일을 쓰는 도구/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
@@ -2594,7 +2595,7 @@ test('I96: 명령이 없는 프로파일에서 review · requirements · commit�
     assert.deepEqual(belowAgent(review.stdout, 'review', 2), [READ_ONLY_LINE, T_HOW('review', 'review')])
     const requirements = stepAt(dir, root, 'change', 'requirements')
     assert.equal(requirements.status, 0, requirements.stderr)
-    assert.deepEqual(belowAgent(requirements.stdout, 'discussion', 3), [...TOOLLESS_LINES, T_HOW('discussion', 'requirements')])
+    assert.deepEqual(belowAgent(requirements.stdout, 'discussion', 4), [...TOOLLESS_LINES, T_HOW('discussion', 'requirements')])
     const commit = stepAt(dir, root, 'change', 'commit')
     assert.equal(commit.status, 0, commit.stderr)
     assert.deepEqual(belowAgent(commit.stdout, 'git-operator', 2), [MEMORY_WRITES_LINE, T_HOW('git-operator', 'commit')])
@@ -3898,9 +3899,9 @@ test('caller I9: 임시 저장소로 낸 흐름 명령 열 개와 Codex 진입 �
   try {
     assert.equal(r.status, 0, r.stderr)
     const bl = readGenerated(dir, '.claude/commands/bugfix-light.md')
-    const at = [BL_LEAD_LINE, FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH].map((s) => bl.indexOf(s))
+    const at = [BL_LEAD_LINE, FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH, FLOW_CALLER_READS_PARAGRAPH].map((s) => bl.indexOf(s))
     assert.ok(at.every((i) => i !== -1), `${at}\n${bl}`)
-    assert.ok(at[0] < at[1] && at[1] < at[2], String(at))
+    assert.ok(at[0] < at[1] && at[1] < at[2] && at[2] < at[3], String(at))
 
     const flows = readdirSync(join(root, 'workflows')).filter((f) => f.endsWith('.yaml')).map((f) => f.replace(/\.yaml$/, ''))
     assert.equal(flows.length, 10)
@@ -3910,6 +3911,7 @@ test('caller I9: 임시 저장소로 낸 흐름 명령 열 개와 Codex 진입 �
       assert.equal(text.includes('직접 확인해야 한다'), false, flow)
       assert.ok(text.includes(FLOW_RECORD_NEXT_PARAGRAPH), flow)
       assert.ok(text.includes(FLOW_ROLE_HANDOFF_PARAGRAPH), flow)
+      assert.ok(text.includes(FLOW_CALLER_READS_PARAGRAPH), flow)
     }
 
     const codex = readGenerated(dir, '.codex/AGENTS.md')
