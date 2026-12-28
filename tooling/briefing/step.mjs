@@ -569,8 +569,11 @@ function rerunFor(capability, variant, profiles, evidence) {
     for (const record of Array.isArray(evidence) ? evidence : []) {
       if (record?.kind === `test.${id}.applicability`) applicability = record.status
     }
-    // unit은 해당 없음이어도 돌린다 — 있던 테스트가 깨지지 않았는지 본다.
-    layers.push({ layer: id, notApplicable: id !== 'unit' && applicability === 'not-applicable', ...commandFor(sibling, profiles) })
+    const command = commandFor(sibling, profiles)
+    // unit과 명령이 있는 integration은 해당 없음이어도 돌린다 — 있던 테스트가 깨지지 않았는지 본다.
+    const skipped = id !== 'unit' && applicability === 'not-applicable'
+    const regressionOnly = skipped && id === 'integration' && Boolean(command?.command || command?.targets)
+    layers.push({ layer: id, notApplicable: skipped && !regressionOnly, ...(regressionOnly ? { regressionOnly } : {}), ...command })
   }
   if (variant.lintCommand === 'rerun') {
     const lint = lintCommandFor(profiles)
@@ -1639,6 +1642,16 @@ export function renderStepBriefing(b) {
         out.push(bullet([`${''.padEnd(12)} ${target.name}: ${target.command ?? '— 명령이 채워지지 않았다'}`]))
       }
       for (const line of execInvocations(layer, b, layer.layer)) out.push(bullet([`${''.padEnd(12)} 돌리는 법  ${line}`]))
+      if (layer.regressionOnly) {
+        out.push(
+          bullet([
+            `${''.padEnd(12)} 해당 없음으로 판정됐어도 돌린다 — 있던 테스트가 깨지지 않았는지 본다. 기준선부터 환경이 없어 돌지 못하면 수 자리에 unknown을 적는다 (ADR-0089)`,
+          ]),
+        )
+        if (layer.targets) {
+          out.push(bullet([`${''.padEnd(12)} 대상별 명령이면 위 대상을 전부 돌린다 — 계획에 적힌 대상이 없어도 된다 (ADR-0089)`]))
+        }
+      }
     }
     if (b.variant === 'baseline') {
       out.push(

@@ -56,7 +56,9 @@ test suite → Test Execution#<layer> → red-proof 또는 green result → Impl
 ([ADR-0085](../../docs/adr/0085-baseline-failures-and-red-after-refreeze.md)).
 해당 없음으로 판정된 계층은 돌리지 않지만 unit은 해당 없음이어도 두 variant가 모두 돌립니다. 있던
 테스트가 깨지지 않았는지 보기 위해서입니다
-([ADR-0087](../../docs/adr/0087-unit-not-applicable.md)).
+([ADR-0087](../../docs/adr/0087-unit-not-applicable.md)). 통합 계층도 프로파일에 명령이 있으면 같습니다.
+기준선부터 환경이 없어 돌지 못했으면 수 자리에 `unknown`을 적고 막지 않습니다
+([ADR-0089](../../docs/adr/0089-rerun-skipped-integration.md)).
 프로파일이 `lint` 키를 선언했으면 `final`은 계층 명령 뒤에 그 명령도 돌리고 원본을 함께 담습니다.
 `baseline`은 lint를 돌리지 않으므로 lint 실패는 `baseline-only`가 될 수 없습니다
 ([ADR-0086](../../docs/adr/0086-remaining-impl-revert-and-lint-key.md)).
