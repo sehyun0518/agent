@@ -10326,6 +10326,15 @@ test('rerunArtifacts: 대상별 명령은 대상마다 한 건이고, 한 계층
     assert.doesNotMatch(source, /`specification`/)
   })
 
+  const SKIP_REASON_ITEM =
+    '- 통합이나 E2E가 해당 없음이면 계층마다 판정 증거의 원본에서 사유를 읽습니다. 요약이 짧은 것은 문제가 아닙니다. 그 계층의 두 질문에 각각 답했는가 — 질문은 계약 고정 역할 문서의 해당 여부 판정에 있는 글자를 열어 읽고, 빠뜨린 조건이 없는지 견줍니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를 적었는가. 두 답이 모두 거짓인가. 하나라도 아니면 승인이나 면제가 있어도 **판정하지 않고 되돌립니다.** 빠진 답을 직접 확인해 채우지 않습니다 (ADR-0072 · ADR-0081).'
+
+  test('판정 역할 문서가 통합 · E2E 해당 없음의 사유를 읽는 항목을 test.e2e.result 항목 바로 뒤에 적는다', () => {
+    const source = read('capabilities/review/agents/review.md')
+    const between = `\`test.e2e.result\` 또는 해당 없음 판정(\`test.e2e.applicability: not-applicable\`) ${SKIP_REASON_ITEM} - 안내가 「해당 없음 승인 면제」`
+    assert.equal(fold(source).includes(between), true)
+  })
+
   test('U33 게이트 문서 본문이 e2e의 면제 문단을 담고 integration에는 면제가 없다고 말한다', () => {
     const gate = fold(read('workflows/gates/require-test-evidence.md'))
     assert.equal(gate.includes('**`e2e`의 `not-applicable`에는 면제가 하나 있다** (ADR-0081).'), true, '첫 문장')

@@ -747,3 +747,12 @@ test('tc E2: 커밋된 review 본문이 baseline-only 항목과 ui 결과 항목
     phrase(`${BASELINE_REVIEW_SENTENCE} ${COUNT_REVIEW_SENTENCE} - \`test.ui.result\``),
   )
 })
+
+test('커밋된 review 본문이 통합 · E2E 해당 없음의 사유를 읽는 항목을 담는다', () => {
+  assert.match(
+    read('.claude/agents/review.md'),
+    phrase(
+      '- 통합이나 E2E가 해당 없음이면 계층마다 판정 증거의 원본에서 사유를 읽습니다. 요약이 짧은 것은 문제가 아닙니다. 그 계층의 두 질문에 각각 답했는가 — 질문은 계약 고정 역할 문서의 해당 여부 판정에 있는 글자를 열어 읽고, 빠뜨린 조건이 없는지 견줍니다. 질문마다 어떻게 확인했는지(읽은 파일 · 돌린 검색)를 적었는가. 두 답이 모두 거짓인가. 하나라도 아니면 승인이나 면제가 있어도 **판정하지 않고 되돌립니다.** 빠진 답을 직접 확인해 채우지 않습니다 (ADR-0072 · ADR-0081).',
+    ),
+  )
+})
