@@ -775,9 +775,9 @@ test('커밋된 테스트 실행 · 판정 역할 본문이 해당 없음인 통
 test('있던 테스트의 약화 규칙이 역할 셋과 게이트에 있고 커밋된 역할 본문도 담는다', () => {
   for (const [path, sentence] of [
     ['capabilities/specification/agents/spec.md', '요구사항의 추론을 한꺼번에 확인받은 것은 이 승인이 아닙니다.'],
-    ['.claude/agents/spec.md', '`기존 테스트 약화 — 사람의 승인 필요 · <건수>`를 적습니다.'],
+    ['.claude/agents/spec.md', '`기존 테스트 약화 — 사람의 승인 필요 · <건수> · 테스트마다 전과 뒤를 보이고 따로 묻는다 · 답의 원문은 contract-diff를 기록할 때 --artifact로 하나 더 준다 · 승인 전에는 기록하지 않는다`를 적습니다.'],
     ['.claude/agents/tester.md', '계약의 「약해지는 기존 테스트」 절에 적힌 테스트만 적힌 만큼 고칩니다.'],
-    ['.claude/agents/review.md', '약해진 테스트마다 그 테스트를 가리킨 사람의 답 원본이 `contract-diff`의 artifact에 있어야 합니다.'],
+    ['.claude/agents/review.md', '약해진 테스트마다 diff에 보이는 그 약화를 승인한 사람의 답 원본이 `contract-diff`의 artifact에 있어야 합니다. 거절했거나 다른 약화를 승인한 답은 승인이 아닙니다.'],
     ['.claude/agents/review.md', '없으면 까닭이 맞아 보여도 Critical로 싣고 `passed`로 판정하지 않습니다.'],
     ['workflows/gates/require-test-evidence.md', '`approval-record`로 적지 않는다'],
   ]) {
