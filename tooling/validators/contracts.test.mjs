@@ -7485,6 +7485,13 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
     )
   })
 
+  test('역할 줄은 도구가 있든 없든 모델을 지정하지 않고 부르라고 말한다', () => {
+    for (const tools of [undefined, [], ['Read', 'Bash']]) {
+      const lines = toolLines(tools).filter((line) => line.trim().startsWith('agent: '))
+      assert.deepEqual(lines, ['      agent: discussion  (isolation: none · 사용자가 정하지 않았으면 모델을 지정하지 않고 부른다)'])
+    }
+  })
+
   test('읽을 것도 줄은 도구가 없는 역할의 원본 파일이 필수인 단계에만 나온다', () => {
     assert.doesNotMatch(toolLines(['Read', 'Grep', 'Bash']).join('\n'), /읽을 것도/)
     assert.doesNotMatch(toolLines(['Read', 'Write']).join('\n'), /읽을 것도/)
@@ -13816,7 +13823,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     )
     assert.equal(
       cmds.FLOW_ROLE_HANDOFF_PARAGRAPH,
-      '**역할에게 넘기는 것.** 셸을 쓰는 역할(capability가 선언한 `tools`에 `Bash`가 있거나 `tools`를 선언하지 않은 역할)에게는 단계 안내 전문을 붙이지 않는다. 흐름 id · 단계 id · 실행 id · 프로파일 경로와 안내를 여는 명령 한 줄을 넘기고, 역할이 그 명령으로 자기 단계의 안내를 직접 연다. 도구가 없는 역할(`tools`가 비었거나 `Bash`가 없는 역할)에게는 안내를 글로 붙여 넘긴다. 어느 쪽이든 사람의 답처럼 안내에 없는 것은 함께 넘긴다.',
+      '**역할에게 넘기는 것.** 셸을 쓰는 역할(capability가 선언한 `tools`에 `Bash`가 있거나 `tools`를 선언하지 않은 역할)에게는 단계 안내 전문을 붙이지 않는다. 흐름 id · 단계 id · 실행 id · 프로파일 경로와 안내를 여는 명령 한 줄을 넘기고, 역할이 그 명령으로 자기 단계의 안내를 직접 연다. 도구가 없는 역할(`tools`가 비었거나 `Bash`가 없는 역할)에게는 안내를 글로 붙여 넘긴다. 어느 쪽이든 사람의 답처럼 안내에 없는 것은 함께 넘긴다. 부를 때 모델을 지정하지 않는다 — 역할 파일이 정한 모델로 돈다. 사용자가 모델을 정해 준 때만 예외다 (ADR-0093).',
     )
     assert.equal(
       cmds.FLOW_CALLER_READS_PARAGRAPH,
