@@ -7495,6 +7495,7 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
       )
     const lines = text('contract-diff').split('\n')
     const at = lines.findIndex((line) => line.trim().startsWith('agent: spec'))
+    assert.ok(at >= 0, '역할 줄')
     assert.match(lines[at + 1], /「사람의 승인 필요」.*사용자에게 그것만 따로 묻는다.*승인이 아니다.*흐름을 멈춘다.*contract-diff를 적지 않고.*ADR-0094/)
     assert.doesNotMatch(text('changed-files'), /사람의 승인 필요/)
   })
