@@ -1439,6 +1439,8 @@ export function hasExecOriginal(b) {
   )
 }
 
+const HUMAN_APPROVAL_LINE = `${INDENT}역할이 「사람의 승인 필요」로 막혔다고 반환하면 사용자에게 그것만 따로 묻는다. 받아들인 요구사항 · 추론 확인 · 부른 쪽의 판단은 승인이 아니다. 답할 사람이 없으면 막힌 것을 알리고 흐름을 멈춘다 — 역할에게 그 절을 고치게 하지 않고, contract-diff를 적지 않고, 다음 단계로 가지 않는다 (ADR-0094)`
+
 /** 역할의 `agent:` 줄 바로 아래에 낼 줄들. */
 export function transcriptionLines(agent, { step, leavesArtifact, execOriginal, existing } = {}) {
   if (!leavesArtifact || !agent) return []
@@ -1499,6 +1501,7 @@ export function renderStepBriefing(b) {
       const leavesArtifact = Array.isArray(b.evidence) && b.evidence.some((e) => e?.artifactRequired)
       out.push(...transcriptionLines(agent, { step: b.step, leavesArtifact, execOriginal: hasExecOriginal(b), existing: b.existingArtifacts }))
     }
+    if (b.agents.length > 0 && b.evidence?.some((e) => e?.kind === 'contract-diff')) out.push(HUMAN_APPROVAL_LINE)
   }
   if (b.trigger) out.push(`실행  ${b.trigger}${b.skippable ? ' · 생략 가능 (사유를 증거로)' : ''}`)
 

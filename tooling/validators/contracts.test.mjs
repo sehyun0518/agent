@@ -7485,6 +7485,21 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
     )
   })
 
+  test('contract-diff를 남기는 단계의 안내만 사람의 승인을 대신하지 말라고 말한다', () => {
+    const text = (kind) =>
+      show(
+        flow('change', [{ id: 'specification', capability: 'specification' }]),
+        'specification',
+        undefined,
+        new Map([['specification', { evidence: [{ kind, required: true }], entrypoints: { agents: [{ id: 'spec' }] } }]]),
+      )
+    const lines = text('contract-diff').split('\n')
+    const at = lines.findIndex((line) => line.trim().startsWith('agent: spec'))
+    assert.ok(at >= 0, '역할 줄')
+    assert.match(lines[at + 1], /「사람의 승인 필요」.*사용자에게 그것만 따로 묻는다.*승인이 아니다.*흐름을 멈춘다.*contract-diff를 적지 않고.*ADR-0094/)
+    assert.doesNotMatch(text('changed-files'), /사람의 승인 필요/)
+  })
+
   test('역할 줄은 도구가 있든 없든 모델을 지정하지 않고 부르라고 말한다', () => {
     for (const tools of [undefined, [], ['Read', 'Bash']]) {
       const lines = toolLines(tools).filter((line) => line.trim().startsWith('agent: '))
@@ -13816,7 +13831,7 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     assert.doesNotMatch(layered, /읽고 그 순서대로/)
   })
 
-  test('caller U6 흐름 명령 문단 상수 셋의 글자', () => {
+  test('caller U6 흐름 명령 문단 상수의 글자', () => {
     assert.equal(
       cmds.FLOW_RECORD_NEXT_PARAGRAPH,
       '**다음 단계 안내.** 증거를 `npm run record`로 적을 때 `--next`를 붙이면 적은 뒤 다음에 할 일이 있는 단계의 안내가 이어서 나온다. 그 안내를 따로 열지 않는다. `--next`는 한 단계의 증거를 다 적는 마지막 기록에 붙인다.',
@@ -13828,6 +13843,10 @@ test('findExemption: 변경을 대조하지 않는 자리의 프로파일은 면
     assert.equal(
       cmds.FLOW_CALLER_READS_PARAGRAPH,
       '**부르기 전에 읽지 않는 것.** 역할을 부르기 전에 읽는 것은 요청 원문 · 프로파일 · 단계 안내다. 넘길 재료를 만들려고 저장소의 제품 코드 · 테스트나 하네스의 구현 코드를 미리 읽지 않는다 — 조사는 그 단계의 역할이 하고, 미리 읽은 것은 흐름이 끝날 때까지 부른 쪽의 컨텍스트에 남는다. 요구사항 역할에는 요청 원문과 그 뒤 사용자가 준 답 · 확인, 프로파일이 선언한 사실만 넘긴다. 코드에서 읽은 사실을 얹지 않고, 원인이나 코드 위치를 묻지 않는다 (ADR-0090).',
+    )
+    assert.equal(
+      cmds.FLOW_HUMAN_APPROVAL_PARAGRAPH,
+      '**사람의 승인이 필요하다는 반환.** 역할이 「사람의 승인 필요」로 막혔다고 반환하면 사용자에게 그것만 따로 묻는다. 받아들인 요구사항 · 추론 확인 · 부른 쪽의 판단은 승인이 아니다. 답할 사람이 없으면 막힌 것을 알리고 흐름을 멈춘다 (ADR-0094).',
     )
     assert.equal(
       cmds.FLOW_MANUAL_PARAGRAPH,

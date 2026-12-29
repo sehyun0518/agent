@@ -40,6 +40,7 @@ import {
   flowLeadLine,
   FLOW_RECORD_NEXT_PARAGRAPH,
   FLOW_CALLER_READS_PARAGRAPH,
+  FLOW_HUMAN_APPROVAL_PARAGRAPH,
   FLOW_ROLE_HANDOFF_PARAGRAPH,
   FLOW_MANUAL_PARAGRAPH,
   commandDescription,
@@ -354,6 +355,7 @@ function renderCommand(command) {
       `${FLOW_RECORD_NEXT_PARAGRAPH}\n\n` +
       `${FLOW_ROLE_HANDOFF_PARAGRAPH}\n\n` +
       `${FLOW_CALLER_READS_PARAGRAPH}\n\n` +
+      `${FLOW_HUMAN_APPROVAL_PARAGRAPH}\n\n` +
       `${FLOW_MANUAL_PARAGRAPH}\n\n` +
       `Git 작업은 이 흐름에 자동으로 붙지 않는다. \`/git-commit\`처럼 따로 부른다.\n`
     )

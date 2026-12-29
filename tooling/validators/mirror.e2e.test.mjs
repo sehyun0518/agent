@@ -595,7 +595,7 @@ const FIRST_STEPS = [
 ]
 
 test('caller E1: 커밋된 흐름 명령 열 개가 첫 단계 · 다음 안내 · 역할 넘김 문단을 담고 옛 읽기 문구가 없다', async () => {
-  const { FLOW_CALLER_READS_PARAGRAPH, FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH } = await import('../generators/commands.mjs')
+  const { FLOW_CALLER_READS_PARAGRAPH, FLOW_HUMAN_APPROVAL_PARAGRAPH, FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH } = await import('../generators/commands.mjs')
   assert.equal(typeof FLOW_RECORD_NEXT_PARAGRAPH, 'string')
   assert.equal(typeof FLOW_ROLE_HANDOFF_PARAGRAPH, 'string')
   for (const [id, first] of FIRST_STEPS) {
@@ -604,6 +604,7 @@ test('caller E1: 커밋된 흐름 명령 열 개가 첫 단계 · 다음 안내 
     assert.match(text, phrase(FLOW_RECORD_NEXT_PARAGRAPH), `${id}: 다음 단계 안내 문단`)
     assert.match(text, phrase(FLOW_ROLE_HANDOFF_PARAGRAPH), `${id}: 역할에게 넘기는 것 문단`)
     assert.match(text, phrase(FLOW_CALLER_READS_PARAGRAPH), `${id}: 부르기 전에 읽지 않는 것 문단`)
+    assert.match(text, phrase(FLOW_HUMAN_APPROVAL_PARAGRAPH), `${id}: 사람의 승인 문단`)
     assert.match(text, phrase(`첫 단계는 \`${first}\` 단계다.`), `${id}: 첫 단계`)
     assert.doesNotMatch(text, phrase('를 읽고 그 순서대로'), `${id}: 옛 읽기 문구`)
     assert.doesNotMatch(text, phrase('직접 확인해야 한다'), `${id}: 옛 확인 문구`)
@@ -775,7 +776,7 @@ test('커밋된 테스트 실행 · 판정 역할 본문이 해당 없음인 통
 test('있던 테스트의 약화 규칙이 역할 셋과 게이트에 있고 커밋된 역할 본문도 담는다', () => {
   for (const [path, sentence] of [
     ['capabilities/specification/agents/spec.md', '요구사항의 추론을 한꺼번에 확인받은 것은 이 승인이 아닙니다.'],
-    ['.claude/agents/spec.md', '`기존 테스트 약화 — 사람의 승인 필요 · <건수> · 테스트마다 전과 뒤를 보이고 따로 묻는다 · 답의 원문은 contract-diff를 기록할 때 --artifact로 하나 더 준다 · 승인 전에는 기록하지 않는다`를 적습니다.'],
+    ['.claude/agents/spec.md', '`기존 테스트 약화 — 사람의 승인 필요 · <건수> · 테스트마다 전과 뒤를 보이고 사용자에게 따로 묻는다. 받아들인 요구사항이나 부른 쪽의 판단은 답이 아니다 · 답할 사람이 없으면 여기서 멈춘다 · 답의 원문은 contract-diff를 기록할 때 --artifact로 하나 더 준다 · 승인 전에는 기록하지 않는다`를 적습니다.'],
     ['.claude/agents/tester.md', '계약의 「약해지는 기존 테스트」 절에 적힌 테스트만 적힌 만큼 고칩니다.'],
     ['.claude/agents/review.md', '약해진 테스트마다 diff에 보이는 그 약화를 승인한 사람의 답 원본이 `contract-diff`의 artifact에 있어야 합니다. 거절했거나 다른 약화를 승인한 답은 승인이 아닙니다.'],
     ['.claude/agents/review.md', '없으면 까닭이 맞아 보여도 Critical로 싣고 `passed`로 판정하지 않습니다.'],
