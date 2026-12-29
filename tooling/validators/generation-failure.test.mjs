@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import { parse as parseYaml } from 'yaml'
 import { workingTreeSha } from '../briefing/tree.mjs'
-import { FLOW_CALLER_READS_PARAGRAPH, FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH } from '../generators/commands.mjs'
+import { FLOW_CALLER_READS_PARAGRAPH, FLOW_HUMAN_APPROVAL_PARAGRAPH, FLOW_RECORD_NEXT_PARAGRAPH, FLOW_ROLE_HANDOFF_PARAGRAPH } from '../generators/commands.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
 function snapshot(dir, prefix = '') {
@@ -3912,6 +3912,7 @@ test('caller I9: 임시 저장소로 낸 흐름 명령 열 개와 Codex 진입 �
       assert.ok(text.includes(FLOW_RECORD_NEXT_PARAGRAPH), flow)
       assert.ok(text.includes(FLOW_ROLE_HANDOFF_PARAGRAPH), flow)
       assert.ok(text.includes(FLOW_CALLER_READS_PARAGRAPH), flow)
+      assert.ok(text.includes(FLOW_HUMAN_APPROVAL_PARAGRAPH), flow)
     }
 
     const codex = readGenerated(dir, '.codex/AGENTS.md')
