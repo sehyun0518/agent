@@ -7488,7 +7488,7 @@ test('buildStepBriefing: 실제 워크플로는 review capability 단계에만 c
   test('역할 줄은 도구가 있든 없든 모델을 지정하지 않고 부르라고 말한다', () => {
     for (const tools of [undefined, [], ['Read', 'Bash']]) {
       const lines = toolLines(tools).filter((line) => line.trim().startsWith('agent: '))
-      assert.deepEqual(lines, ['      agent: discussion  (isolation: none · 모델을 지정하지 않고 부른다)'])
+      assert.deepEqual(lines, ['      agent: discussion  (isolation: none · 사용자가 정하지 않았으면 모델을 지정하지 않고 부른다)'])
     }
   })
 

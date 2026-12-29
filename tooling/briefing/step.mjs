@@ -1494,7 +1494,7 @@ export function renderStepBriefing(b) {
     const what = b.variant ? `${b.capability} / ${b.variant}` : b.capability
     out.push(`역할  ${what}${b.title ? ` — ${b.title}` : ''}`)
     for (const agent of b.agents) {
-      const flags = [agent.background && 'background', `isolation: ${agent.isolation}`, '모델을 지정하지 않고 부른다'].filter(Boolean)
+      const flags = [agent.background && 'background', `isolation: ${agent.isolation}`, '사용자가 정하지 않았으면 모델을 지정하지 않고 부른다'].filter(Boolean)
       out.push(`      agent: ${agent.id}  (${flags.join(' · ')})`)
       const leavesArtifact = Array.isArray(b.evidence) && b.evidence.some((e) => e?.artifactRequired)
       out.push(...transcriptionLines(agent, { step: b.step, leavesArtifact, execOriginal: hasExecOriginal(b), existing: b.existingArtifacts }))
