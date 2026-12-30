@@ -781,9 +781,14 @@ test('있던 테스트의 약화 규칙이 역할 셋과 게이트에 있고 커
     ['.claude/agents/review.md', '약해진 테스트마다 diff에 보이는 그 약화를 승인한 사람의 답 원본이 `contract-diff`의 artifact에 있어야 합니다. 거절했거나 다른 약화를 승인한 답은 승인이 아닙니다.'],
     ['.claude/agents/review.md', '없으면 까닭이 맞아 보여도 Critical로 싣고 `passed`로 판정하지 않습니다.'],
     ['workflows/gates/require-test-evidence.md', '`approval-record`로 적지 않는다'],
-    ...['.claude/agents/spec.md', '.claude/agents/tester.md', '.claude/agents/review.md', 'workflows/gates/require-test-evidence.md'].flatMap((path) => [
-      [path, '다른 경로나 다른 구현이 낸 답과 견주던 단언에서 그 견주는 상대를 새로 쓴 계산이나 고정값으로 바꾸는 것도 약화'],
-      [path, '적혀 있던 고정값이나 저장된 기대 출력을 새 값으로 고치는 것은'],
+    ...[
+      ['.claude/agents/spec.md', '입니다', '아닙니다'],
+      ['.claude/agents/tester.md', '입니다', '아닙니다'],
+      ['.claude/agents/review.md', '입니다', '아닙니다'],
+      ['workflows/gates/require-test-evidence.md', '다', '아니다'],
+    ].flatMap(([path, is, isNot]) => [
+      [path, `다른 경로나 다른 구현이 낸 답과 견주던 단언에서 그 견주는 상대를 새로 쓴 계산이나 고정값으로 바꾸는 것도 약화${is}.`],
+      [path, `적혀 있던 고정값이나 저장된 기대 출력을 새 값으로 고치는 것은 약화가 ${isNot}`],
     ]),
   ]) {
     assert.match(read(path), phrase(sentence), path)
