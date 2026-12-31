@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -8,7 +8,14 @@ import { fileURLToPath } from 'node:url'
 import { matchesScope, parseDoc } from './harness.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const install = (root) => spawnSync('node', [join(HERE, 'harness.mjs'), 'install', root], { encoding: 'utf8' })
+const BIN = join(HERE, 'bin', 'harness')
+const HOOKS = JSON.parse(readFileSync(join(HERE, 'hooks', 'hooks.json'), 'utf8')).hooks
+const init = (root) => spawnSync(BIN, ['init'], { cwd: root, encoding: 'utf8' })
+function runHook(root, event, input, plugin = HERE) {
+  const r = spawnSync(HOOKS[event][0].hooks[0].command, { cwd: root, shell: true, encoding: 'utf8', input: JSON.stringify({ cwd: root, ...input }), env: { ...process.env, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: root } })
+  assert.equal(r.status, 0, r.stderr)
+  return r.stdout.trim() === '' ? null : JSON.parse(r.stdout)
+}
 const doc = (status, scope, rules, more = '') => `---\n상태: ${status}\n범위:\n${scope.map((s) => `  - ${s}`).join('\n')}\n---\n# 문서\n\n## 지킬 것\n- ${rules}\n${more}`
 
 function repo(config = {}) {
@@ -28,13 +35,13 @@ function repo(config = {}) {
   put('docs/wiki/record.md', doc('유효', ['src/log.mjs'], '기록은 지우지 않는다'))
   put('docs/adr/0001-old.md', '# 옛 결정\n\n앞\n\n## 덧셈\n\n덧셈은 빠르게.\n\n## 뒤\n\n끝\n')
   put('docs/adr/README.md', '# 덧셈 목록\n')
-  const installed = install(root)
-  assert.equal(installed.status, 0, installed.stderr)
+  const ready = init(root)
+  assert.equal(ready.status, 0, ready.stderr)
   put('.harness/config.json', JSON.stringify({ test: ['node src/add.test.mjs'], ...config }))
   git('add', '-A')
   git('commit', '-qm', 'init')
   const run = (...args) => {
-    const r = spawnSync('node', ['.harness/harness.mjs', ...args], { cwd: root, encoding: 'utf8' })
+    const r = spawnSync(BIN, args, { cwd: root, encoding: 'utf8' })
     return { ok: r.status === 0, text: r.stdout + r.stderr }
   }
   const must = (...args) => {
@@ -47,12 +54,7 @@ function repo(config = {}) {
     assert.ok(!r.ok, `${args.join(' ')}가 거절돼야 한다\n${r.text}`)
     assert.match(r.text, pattern)
   }
-  const hook = (event, input) => {
-    const command = JSON.parse(read('.claude/settings.json')).hooks[event].at(-1).hooks[0].command
-    const r = spawnSync(command, { cwd: root, shell: true, encoding: 'utf8', input: JSON.stringify({ cwd: root, ...input }), env: { ...process.env, CLAUDE_PROJECT_DIR: root } })
-    assert.equal(r.status, 0, r.stderr)
-    return r.stdout.trim() === '' ? null : JSON.parse(r.stdout)
-  }
+  const hook = (event, input) => runHook(root, event, input)
   const edit = (path) => hook('PreToolUse', { tool_name: 'Edit', tool_input: { file_path: join(root, path) } })?.hookSpecificOutput.permissionDecisionReason ?? 'allow'
   const stop = (extra = {}) => hook('Stop', { stop_hook_active: false, ...extra })?.reason ?? 'allow'
   const session = () => hook('SessionStart', { source: 'startup' })?.hookSpecificOutput.additionalContext ?? null
@@ -341,21 +343,43 @@ test('취소는 설계에 까닭을 남기게 하고, 바뀐 코드는 두고 �
   assert.equal(r.read('src/add.mjs'), FIXED)
 })
 
-test('설치는 있던 설정을 지키고, 다시 해도 훅이 늘지 않고, 남의 파일을 덮지 않는다', () => {
+test('준비는 저장소에 설정 · 위키 폴더 · 무시 규칙만 만들고, 다시 해도 있던 것을 지킨다', () => {
+  const root = mkdtempSync(join(tmpdir(), 'nh-'))
+  execFileSync('git', ['init', '-q'], { cwd: root })
+  mkdirSync(join(root, '.claude'))
+  writeFileSync(join(root, '.claude/settings.json'), '{"mine":true}')
+  assert.equal(init(root).status, 0)
+  assert.deepEqual(readdirSync(root).sort(), ['.claude', '.git', '.gitignore', '.harness', 'docs'])
+  assert.deepEqual(readdirSync(join(root, '.harness')), ['config.json'])
+  assert.ok(existsSync(join(root, 'docs/wiki')))
+  writeFileSync(join(root, '.harness/config.json'), '{"test":["true"]}')
+  assert.equal(init(root).status, 0)
+  assert.equal(readFileSync(join(root, '.harness/config.json'), 'utf8'), '{"test":["true"]}')
+  assert.equal(readFileSync(join(root, '.gitignore'), 'utf8'), '.harness/state/\n')
+  assert.equal(readFileSync(join(root, '.claude/settings.json'), 'utf8'), '{"mine":true}')
+})
+
+test('준비하지 않은 저장소에서는 훅이 아무것도 하지 않는다', () => {
+  const root = mkdtempSync(join(tmpdir(), 'nh-'))
+  execFileSync('git', ['init', '-q'], { cwd: root })
+  assert.equal(runHook(root, 'SessionStart', { source: 'startup' }), null)
+  assert.equal(runHook(root, 'PreToolUse', { tool_name: 'Edit', tool_input: { file_path: join(root, 'a.mjs') } }), null)
+  assert.equal(runHook(root, 'Stop', { stop_hook_active: false }), null)
+})
+
+test('플러그인 폴더 이름에 빈칸이 있어도 훅과 명령이 돈다', () => {
+  const plugin = join(mkdtempSync(join(tmpdir(), 'nh-')), 'my plugin')
+  for (const path of ['bin', 'harness.mjs', 'session-start.md']) cpSync(join(HERE, path), join(plugin, path), { recursive: true })
   const r = repo()
-  const settings = JSON.parse(r.read('.claude/settings.json'))
-  settings.permissions = { allow: ['Read'] }
-  settings.hooks.Stop.unshift({ hooks: [{ type: 'command', command: 'echo mine' }] })
-  r.put('.claude/settings.json', JSON.stringify(settings))
-  assert.equal(install(r.root).status, 0)
-  const after = JSON.parse(r.read('.claude/settings.json'))
-  assert.deepEqual([after.permissions, after.hooks.Stop.length, after.hooks.PreToolUse.length], [{ allow: ['Read'] }, 2, 1])
-  assert.match(r.read('.harness/config.json'), /add\.test/)
-  assert.equal(r.read('.gitignore').match(/state/g).length, 1)
-  r.put('.claude/agents/reviewer.md', '내 것')
-  const again = install(r.root)
-  assert.equal(again.status, 1)
-  assert.match(again.stderr, /reviewer\.md/)
-  assert.equal(r.read('.claude/agents/reviewer.md'), '내 것')
-  assert.ok(existsSync(join(r.root, '.harness/installed.json')))
+  assert.match(runHook(r.root, 'SessionStart', { source: 'startup' }, plugin).hookSpecificOutput.additionalContext, /일하는 법/)
+  assert.equal(spawnSync(join(plugin, 'bin/harness'), ['search', '덧셈'], { cwd: r.root }).status, 0)
+})
+
+test('안내가 가리키는 스킬과 에이전트와 명령이 모두 있다', () => {
+  const skills = readdirSync(join(HERE, 'skills'))
+  const agents = readdirSync(join(HERE, 'agents')).map((f) => f.replace('.md', ''))
+  const texts = [join(HERE, 'session-start.md'), join(HERE, 'harness.mjs'), ...skills.map((s) => join(HERE, 'skills', s, 'SKILL.md')), ...agents.map((a) => join(HERE, 'agents', `${a}.md`))].map((p) => readFileSync(p, 'utf8'))
+  const names = new Set(texts.flatMap((t) => [...t.matchAll(/harness:([a-z-]+)/g)].map((m) => m[1])))
+  assert.deepEqual([...names].sort(), [...skills, ...agents].sort())
+  for (const t of texts) assert.doesNotMatch(t, /\.harness\/(harness\.mjs|flow\.md)|\.claude\/skills/)
 })

@@ -4,13 +4,16 @@
 
 ## 설치
 
-Node.js 22 이상과 git이 필요하다. 이 폴더에서 돌린다.
+Node.js 22 이상과 git이 필요하다. Claude Code에서 돌린다.
 
-```bash
-node harness.mjs install <저장소>
+```text
+/plugin marketplace add sehyun0518/agent
+/plugin install harness@sehyun0518
 ```
 
-같은 이름의 파일이 이미 있으면 덮어쓰지 않고 멈춘다. 다시 돌리면 고치지 않은 파일만 새것으로 바꾼다. 설치한 뒤 `.harness/config.json`을 고친다.
+그다음 쓸 저장소에서 Claude에게 「`harness init`을 돌려 줘」라고 한다. `.harness/config.json`과 `docs/wiki/`를 만들고 `.gitignore`에 작업 기록 폴더를 더한다. 이미 있는 설정은 그대로 둔다. `init`을 하지 않은 저장소에서는 훅이 아무것도 하지 않는다.
+
+`.harness/config.json`에 전체 테스트 명령을 적는다.
 
 ```json
 {
@@ -32,11 +35,13 @@ node harness.mjs install <저장소>
 
 | 파일 | 하는 일 |
 |---|---|
+| `.claude-plugin/` | 플러그인 이름과 버전, 설치 목록 |
+| `hooks/hooks.json` | 훅 셋이 도는 때 |
+| `bin/harness` | Claude가 쓰는 `harness` 명령 |
 | `session-start.md` | 새 대화 · 비우기 · 요약 뒤에 훅이 넣는 안내 |
-| `flow.md` | 동작이 바뀌는 일의 여섯 단계 |
-| `skills/` | `wiki` · `debug` · `tdd` |
+| `skills/` | `flow`(동작이 바뀌는 일의 여섯 단계) · `wiki` · `debug` · `tdd` |
 | `agents/` | `wiki-reader` · `reviewer`. 읽기만 한다 |
-| `harness.mjs` | 훅 셋과 기록 명령 |
+| `harness.mjs` | 훅 셋과 명령이 하는 일 |
 
 ## 막지 못하는 것
 
@@ -49,6 +54,9 @@ node harness.mjs install <저장소>
 
 ```bash
 node --test
+claude plugin validate .
 ```
+
+고친 것을 설치하지 않고 써 보려면 `claude --plugin-dir <이 폴더>`로 켠다. 내보낼 때는 `.claude-plugin/plugin.json`의 `version`을 올린다. 올리지 않으면 쓰는 쪽이 새것을 받지 못한다.
 
 `debug`와 `tdd` 스킬과 검토 방법은 [Superpowers](https://github.com/obra/superpowers)(MIT, Jesse Vincent)를 참고했다.

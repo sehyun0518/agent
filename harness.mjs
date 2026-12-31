@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const CLI = 'node .harness/harness.mjs'
+const CLI = 'harness'
 const STATES = ['유효', '제안', '끝남', '취소됨', '대체됨']
 const KINDS = ['버그', '새 기능', '기존 변경']
 const TEST_FILE = /[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|(^|\/)(tests?|__tests__|e2e)\//
@@ -17,17 +17,6 @@ const DEFAULTS = {
   wiki: { dir: 'docs/wiki', old: ['docs/adr'], agentReadKB: null, ignore: ['docs/adr/README.md'] },
   test: [],
   notCode: ['docs/'],
-}
-const FILES = {
-  'harness.mjs': '.harness/harness.mjs',
-  'session-start.md': '.harness/session-start.md',
-  'flow.md': '.harness/flow.md',
-  'skills/wiki/SKILL.md': '.claude/skills/wiki/SKILL.md',
-  'skills/debug/SKILL.md': '.claude/skills/debug/SKILL.md',
-  'skills/tdd/SKILL.md': '.claude/skills/tdd/SKILL.md',
-  'skills/tdd/good-tests.md': '.claude/skills/tdd/good-tests.md',
-  'agents/wiki-reader.md': '.claude/agents/wiki-reader.md',
-  'agents/reviewer.md': '.claude/agents/reviewer.md',
 }
 
 class Refused extends Error {}
@@ -246,7 +235,7 @@ const readDesign = (root, task) => (task.design && existsSync(join(root, task.de
 const fileHash = (root, path) => (existsSync(join(root, path)) ? sha(readFileSync(join(root, path))) : 'deleted')
 
 function startBlock(root, task) {
-  if (!task) return `열린 작업이 없다. 제품의 동작이 바뀌면 .harness/flow.md를 읽고 ${CLI} start로 시작한다. 바뀌지 않으면 ${CLI} quick "<까닭>" --files <파일>`
+  if (!task) return `열린 작업이 없다. 제품의 동작이 바뀌면 harness:flow 스킬을 읽고 ${CLI} start로 시작한다. 바뀌지 않으면 ${CLI} quick "<까닭>" --files <파일>`
   if (!task.wiki) return `위키 확인이 먼저다. ${CLI} search로 찾고 wiki-result로 적는다.`
   if (task.wiki.conflict) return `「지킬 것」과 부딪힌다: ${task.wiki.conflict.docs.map((d) => d.path).join(', ')}. 사용자에게 묻고 decide로 적는다.`
   if (!task.approval) return '사용자가 설계를 승인하지 않았다. 설계 문서를 보여 주고 승인받은 뒤 approve로 적는다.'
@@ -274,7 +263,7 @@ function openItems(root, config, task) {
   const open = []
   if (!task.green) open.push(`전체 테스트 통과 기록이 없다 (${CLI} test).`)
   else if (task.green.code !== snapshot(root, config, task.base).code) open.push(`테스트가 통과한 뒤 코드가 바뀌었다 (${CLI} test).`)
-  if (!task.review) open.push(`검토 기록이 없다. reviewer에게 맡기고 ${CLI} review로 적는다.`)
+  if (!task.review) open.push(`검토 기록이 없다. harness:reviewer에게 맡기고 ${CLI} review로 적는다.`)
   const design = readDesign(root, task)
   if (design.status !== '끝남') open.push(`설계 문서의 상태가 「끝남」이 아니다: ${task.design.path}`)
   const docs = wikiDocs(root, config)
@@ -309,7 +298,7 @@ function hookSession(input) {
     ? `\n## 하던 일\n\n${bullets([
         `요청: ${task.title}`,
         `설계 문서: ${task.design?.path ?? '아직 없음'} · 단계: ${stage(root, config, task)}`,
-        `\`.harness/flow.md\`와 설계 문서를 다시 읽고 이어서 한다. 자세한 기록은 \`${CLI} status\`. 새 요청이 다른 일이면 어떻게 할지 묻는다.`,
+        `\`harness:flow\` 스킬과 설계 문서를 다시 읽고 이어서 한다. 자세한 기록은 \`${CLI} status\`. 새 요청이 다른 일이면 어떻게 할지 묻는다.`,
       ])}\n`
     : ''
   return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: readFileSync(join(HERE, 'session-start.md'), 'utf8') + now } }
@@ -376,40 +365,8 @@ async function runTests(root, config, id) {
   return [...together, ...alone]
 }
 
-function install(target) {
-  const root = findRoot(resolve(target ?? '.')) ?? refuse('git 저장소가 아니다.')
-  if (resolve(HERE) === join(root, '.harness')) refuse('설치된 곳이 아니라 하네스 원본에서 실행한다.')
-  const manifestPath = join(root, '.harness', 'installed.json')
-  const before = readJson(manifestPath) ?? {}
-  const taken = Object.values(FILES).filter((at) => existsSync(join(root, at)) && fileHash(root, at) !== before[at])
-  const same = (at) => fileHash(root, at) === sha(readFileSync(join(HERE, Object.keys(FILES).find((k) => FILES[k] === at))))
-  const clash = taken.filter((at) => !same(at))
-  if (clash.length > 0) refuse(`이미 있는 파일이라 덮어쓰지 않았다. 아무것도 설치하지 않았다.\n${bullets(clash)}`)
-  const settingsPath = join(root, '.claude', 'settings.json')
-  let settings
-  try {
-    settings = readJson(settingsPath) ?? {}
-  } catch {
-    refuse('.claude/settings.json을 읽지 못했다. 아무것도 설치하지 않았다.')
-  }
-  const manifest = {}
-  for (const [from, at] of Object.entries(FILES)) {
-    mkdirSync(dirname(join(root, at)), { recursive: true })
-    copyFileSync(join(HERE, from), join(root, at))
-    manifest[at] = fileHash(root, at)
-  }
-  writeJson(manifestPath, manifest)
-  settings.hooks = { ...settings.hooks }
-  for (const [event, name, matcher] of [
-    ['SessionStart', 'hook-session', 'startup|clear|compact'],
-    ['PreToolUse', 'hook-edit', 'Edit|Write|MultiEdit|NotebookEdit'],
-    ['Stop', 'hook-stop'],
-  ]) {
-    const command = `node "$CLAUDE_PROJECT_DIR/.harness/harness.mjs" ${name}`
-    const others = (settings.hooks[event] ?? []).filter((g) => !(g.hooks ?? []).some((h) => h.command === command))
-    settings.hooks[event] = [...others, { ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', command, timeout: 30 }] }]
-  }
-  writeJson(settingsPath, settings)
+function init() {
+  const root = findRoot(process.cwd()) ?? refuse('git 저장소가 아니다.')
   const configPath = join(root, '.harness', 'config.json')
   if (!existsSync(configPath)) writeJson(configPath, DEFAULTS)
   mkdirSync(join(root, readConfig(root).wiki.dir), { recursive: true })
@@ -420,7 +377,7 @@ function install(target) {
     const text = existsSync(ignore) ? readFileSync(ignore, 'utf8') : ''
     writeFileSync(ignore, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}.harness/state/\n`)
   }
-  return `설치했다: ${root}\n.harness/config.json의 test에 전체 테스트 명령을 적는다.`
+  return `준비했다: ${root}\n.harness/config.json의 test에 전체 테스트 명령을 적는다.`
 }
 
 function showSearch(config, result, all) {
@@ -440,7 +397,7 @@ function showSearch(config, result, all) {
   if (shown.length < old.length) lines.push(`옛 기록 ${old.length - shown.length}개를 더 보려면 --all`)
   const next =
     result.reader === 'agent'
-      ? `읽을 양이 기준 ${config.wiki.agentReadKB}KB를 넘는다. wiki-reader 에이전트에게 맡긴다.`
+      ? `읽을 양이 기준 ${config.wiki.agentReadKB}KB를 넘는다. harness:wiki-reader 에이전트에게 맡긴다.`
       : '직접 읽는다. 옛 기록은 걸린 줄만 읽는다.'
   return `${result.found.length}개 · 읽을 양 ${(result.bytes / 1000).toFixed(1)}KB\n${next}\n\n${lines.join('\n')}`
 }
@@ -524,7 +481,7 @@ const COMMANDS = {
     if (fileHash(root, task.design.path) !== task.design.hash) refuse('보여 준 뒤에 설계 문서가 바뀌었다. design부터 다시 한다.')
     const doc = readDesign(root, task)
     save({ approval: { answer, part: approvedPart(doc), rules: futureRules(doc), at: new Date().toISOString() } })
-    return '적었다. tdd 스킬을 읽고 테스트부터 쓴다.'
+    return '적었다. harness:tdd 스킬을 읽고 테스트부터 쓴다.'
   },
   async test({ root, config, task, save }) {
     if (config.test.length === 0) refuse('.harness/config.json의 test가 비었다. 전체 테스트 명령을 적는다.')
@@ -583,15 +540,15 @@ const WITHOUT_TASK = ['start', 'quick', 'search', 'test']
 
 async function main(argv) {
   const [name, ...rest] = argv
-  if (name === 'install') return install(rest[0])
+  if (name === 'init') return init()
   const hook = { 'hook-session': hookSession, 'hook-edit': hookEdit, 'hook-stop': hookStop }[name]
   if (hook) {
     const out = hook(JSON.parse(readFileSync(0, 'utf8')))
     return out ? JSON.stringify(out) : ''
   }
-  if (!Object.hasOwn(COMMANDS, name ?? '')) refuse(`쓸 수 있는 것: install · ${Object.keys(COMMANDS).join(' · ')}`)
+  if (!Object.hasOwn(COMMANDS, name ?? '')) refuse(`쓸 수 있는 것: init · ${Object.keys(COMMANDS).join(' · ')}`)
   const root = findRoot(process.cwd()) ?? refuse('git 저장소가 아니다.')
-  const config = readConfig(root) ?? refuse('.harness/config.json이 없다. install을 먼저 한다.')
+  const config = readConfig(root) ?? refuse(`.harness/config.json이 없다. ${CLI} init을 먼저 한다.`)
   let parsed
   try {
     parsed = parseArgs({
