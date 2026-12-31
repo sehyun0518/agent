@@ -58,7 +58,7 @@ function repo(config = {}) {
   const edit = (path) => hook('PreToolUse', { tool_name: 'Edit', tool_input: { file_path: join(root, path) } })?.hookSpecificOutput.permissionDecisionReason ?? 'allow'
   const stop = (extra = {}) => hook('Stop', { stop_hook_active: false, ...extra })?.reason ?? 'allow'
   const session = () => hook('SessionStart', { source: 'startup' })?.hookSpecificOutput.additionalContext ?? null
-  return { root, read, put, git, run, must, refused, edit, stop, session }
+  return { root, read, put, git, run, must, refused, hook, edit, stop, session }
 }
 
 const design = ({ status = '제안', way = '더하기로 바꾼다', rules = '없음', values = '| 1, 2 | 3 |' } = {}) =>
@@ -341,6 +341,77 @@ test('취소는 설계에 까닭을 남기게 하고, 바뀐 코드는 두고 �
   r.put('docs/wiki/fix-add.md', design({ status: '취소됨' }))
   assert.match(r.must('cancel', '그만'), /그대로 있다[\s\S]*src\/add\.mjs/)
   assert.equal(r.read('src/add.mjs'), FIXED)
+})
+
+const outside = () => mkdtempSync(join(tmpdir(), 'nh-'))
+function plainRepo(at) {
+  mkdirSync(at, { recursive: true })
+  execFileSync('git', ['init', '-q'], { cwd: at })
+  writeFileSync(join(at, 'x.mjs'), '1\n')
+  return at
+}
+const editFrom = (r, cwd, file) => r.hook('PreToolUse', { cwd, tool_name: 'Edit', tool_input: { file_path: file } })?.hookSpecificOutput.permissionDecisionReason ?? 'allow'
+
+test('작업 위치가 어디든 고치려는 파일이 있는 저장소의 규칙으로 막는다', () => {
+  const r = repo()
+  const file = join(r.root, 'src/add.mjs')
+  const places = [outside(), plainRepo(outside()), plainRepo(join(r.root, 'vendor/n')), join(r.root, 'src')]
+  for (const cwd of places) assert.match(editFrom(r, cwd, file), /열린 작업이 없다/, cwd)
+  assert.match(editFrom(r, places[0], file), new RegExp(`${r.git('rev-parse', '--show-toplevel').trim()}에서`))
+  assert.doesNotMatch(r.edit('src/add.mjs'), /에서 명령을 돌린다/)
+  approved(r)
+  for (const cwd of places) assert.equal(editFrom(r, cwd, file), 'allow', cwd)
+  assert.equal(editFrom(r, r.root, join(places[1], 'x.mjs')), 'allow')
+})
+
+test('다른 저장소의 파일은 그 저장소에서 승인받아야 고친다', () => {
+  const a = repo()
+  const b = repo()
+  approved(a)
+  assert.match(editFrom(a, a.root, join(b.root, 'src/add.mjs')), /열린 작업이 없다/)
+  approved(b)
+  assert.equal(editFrom(a, a.root, join(b.root, 'src/add.mjs')), 'allow')
+})
+
+test('나란한 작업 폴더의 파일은 그 폴더의 기록으로 본다', () => {
+  const r = repo()
+  approved(r)
+  const tree = join(outside(), 'w')
+  r.git('worktree', 'add', '-q', tree)
+  assert.match(editFrom(r, r.root, join(tree, 'src/add.mjs')), /열린 작업이 없다/)
+})
+
+test('저장소 안에 든 다른 저장소는 바깥 규칙을 따르고, 거기서도 명령이 돈다', () => {
+  const r = repo()
+  const inner = plainRepo(join(r.root, 'vendor/n'))
+  assert.match(editFrom(r, r.root, join(inner, 'x.mjs')), /열린 작업이 없다/)
+  assert.match(editFrom(r, inner, join(inner, 'x.mjs')), /열린 작업이 없다/)
+  assert.equal(spawnSync(BIN, ['search', '덧셈'], { cwd: inner }).status, 0)
+})
+
+test('끝낼 때와 시작할 때 작업 위치에 하네스가 없으면 처음 켠 폴더를 본다', () => {
+  const r = repo()
+  approved(r)
+  r.put('src/add.mjs', FIXED)
+  for (const cwd of [outside(), plainRepo(outside()), plainRepo(join(r.root, 'vendor/n'))]) {
+    assert.match(r.stop({ cwd }), /전체 테스트 통과 기록이 없다/, cwd)
+    assert.match(r.hook('SessionStart', { cwd, source: 'compact' }).hookSpecificOutput.additionalContext, /하던 일/, cwd)
+  }
+})
+
+test('끝낼 때 작업 위치와 처음 켠 폴더의 저장소를 모두 본다', () => {
+  const a = repo()
+  const b = repo()
+  approved(b)
+  b.put('src/add.mjs', FIXED)
+  const root = a.git('rev-parse', '--show-toplevel').trim()
+  assert.match(a.stop({ cwd: b.root }), /전체 테스트/)
+  approved(a)
+  a.put('src/add.mjs', FIXED)
+  assert.equal(a.stop({ cwd: b.root }).match(/끝나지 않았다\./g).length, 2)
+  assert.deepEqual(a.stop({ cwd: b.root }).match(/\S+에서 명령을 돌린다/g), [`${root}에서 명령을 돌린다`])
+  b.must('pause', '답을 기다린다')
+  assert.match(a.stop({ cwd: b.root }), /전체 테스트/)
 })
 
 test('준비는 저장소에 설정 · 위키 폴더 · 무시 규칙만 만들고, 다시 해도 있던 것을 지킨다', () => {

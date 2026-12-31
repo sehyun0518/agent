@@ -38,10 +38,14 @@ function findRoot(cwd) {
   }
 }
 
+function findHome(from) {
+  let root = findRoot(from)
+  while (root && !existsSync(join(root, '.harness', 'config.json'))) root = dirname(root) === root ? null : findRoot(dirname(root))
+  return root
+}
+
 function readConfig(root) {
-  const path = join(root, '.harness', 'config.json')
-  if (!existsSync(path)) return null
-  const raw = JSON.parse(readFileSync(path, 'utf8'))
+  const raw = JSON.parse(readFileSync(join(root, '.harness', 'config.json'), 'utf8'))
   const config = { ...DEFAULTS, ...raw, wiki: { ...DEFAULTS.wiki, ...raw.wiki } }
   const kb = config.wiki.agentReadKB
   if (kb !== null && !(typeof kb === 'number' && kb >= 0)) refuse('.harness/config.json의 wiki.agentReadKB는 0 이상의 수나 null이다.')
@@ -289,10 +293,17 @@ function stage(root, config, task) {
 
 /* 훅 */
 
+const elsewhere = (root, cwd) => (findHome(cwd) === root ? '' : `\n${root}에서 명령을 돌린다.`)
+
+function openHomes(input) {
+  const places = [input.cwd ?? process.cwd(), process.env.CLAUDE_PROJECT_DIR].filter(Boolean)
+  return [...new Set(places.map(findHome).filter(Boolean))]
+}
+
 function hookSession(input) {
-  const root = findRoot(input.cwd ?? process.cwd())
-  const config = root && readConfig(root)
-  if (!config) return null
+  const [root] = openHomes(input)
+  if (!root) return null
+  const config = readConfig(root)
   const task = readJson(taskPath(root))
   const now = task
     ? `\n## 하던 일\n\n${bullets([
@@ -308,26 +319,31 @@ const deny = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', p
 
 function hookEdit(input) {
   const cwd = input.cwd ?? process.cwd()
-  const root = findRoot(cwd)
   const target = input.tool_input?.file_path ?? input.tool_input?.notebook_path
-  if (!root || !target || !existsSync(join(root, '.harness', 'config.json'))) return null
+  if (!target) return null
   const asked = isAbsolute(target) ? target : resolve(cwd, target)
   let parent = dirname(asked)
   while (!existsSync(parent)) parent = dirname(parent)
+  const root = findHome(parent)
+  if (!root) return null
   const path = relative(realpathSync(root), join(realpathSync(parent), relative(parent, asked)))
   if (path.startsWith('..') || isAbsolute(path) || path.startsWith(`.harness${sep}`)) return null
   try {
     const reason = editBlock(root, readConfig(root), path.split(sep).join('/'))
-    return reason && deny(reason)
+    return reason && deny(reason + elsewhere(root, cwd))
   } catch (error) {
     return deny(`하네스가 확인하지 못했다: ${error.message}`)
   }
 }
 
 function hookStop(input) {
-  const root = findRoot(input.cwd ?? process.cwd())
-  const config = root && readConfig(root)
-  if (!config) return null
+  const cwd = input.cwd ?? process.cwd()
+  const reasons = openHomes(input).map((root) => stopBlock(root, input, cwd)).filter(Boolean)
+  return reasons.length > 0 ? { decision: 'block', reason: reasons.join('\n\n') } : null
+}
+
+function stopBlock(root, input, cwd) {
+  const config = readConfig(root)
   rmSync(quickPath(root), { force: true })
   const task = readJson(taskPath(root))
   if (!task || input.stop_hook_active) return null
@@ -335,10 +351,7 @@ function hookStop(input) {
   const part = task.approval ? 'code' : 'product'
   if (now[part] === task.start[part] || task.paused?.code === now.code) return null
   const open = openItems(root, config, task)
-  return {
-    decision: 'block',
-    reason: `코드를 바꿨는데 작업이 끝나지 않았다.\n${bullets(open.length > 0 ? open : [`남은 것은 ${CLI} finish 뿐이다.`])}\n사용자의 답을 기다리거나 막혔으면 ${CLI} pause "<까닭>"으로 적고, 끝나지 않았다고 사용자에게 말한다.`,
-  }
+  return `코드를 바꿨는데 작업이 끝나지 않았다.\n${bullets(open.length > 0 ? open : [`남은 것은 ${CLI} finish 뿐이다.`])}\n사용자의 답을 기다리거나 막혔으면 ${CLI} pause "<까닭>"으로 적고, 끝나지 않았다고 사용자에게 말한다.${elsewhere(root, cwd)}`
 }
 
 /* 명령 */
@@ -547,8 +560,8 @@ async function main(argv) {
     return out ? JSON.stringify(out) : ''
   }
   if (!Object.hasOwn(COMMANDS, name ?? '')) refuse(`쓸 수 있는 것: init · ${Object.keys(COMMANDS).join(' · ')}`)
-  const root = findRoot(process.cwd()) ?? refuse('git 저장소가 아니다.')
-  const config = readConfig(root) ?? refuse(`.harness/config.json이 없다. ${CLI} init을 먼저 한다.`)
+  const root = findHome(process.cwd()) ?? refuse(`.harness/config.json이 없다. git 저장소에서 ${CLI} init을 먼저 한다.`)
+  const config = readConfig(root)
   let parsed
   try {
     parsed = parseArgs({
