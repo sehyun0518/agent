@@ -1,0 +1,361 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { matchesScope, parseDoc } from './harness.mjs'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const install = (root) => spawnSync('node', [join(HERE, 'harness.mjs'), 'install', root], { encoding: 'utf8' })
+const doc = (status, scope, rules, more = '') => `---\n상태: ${status}\n범위:\n${scope.map((s) => `  - ${s}`).join('\n')}\n---\n# 문서\n\n## 지킬 것\n- ${rules}\n${more}`
+
+function repo(config = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'nh-'))
+  const read = (path) => readFileSync(join(root, path), 'utf8')
+  const put = (path, text) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true })
+    writeFileSync(join(root, path), text)
+  }
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: root, encoding: 'utf8' })
+  git('init', '-q')
+  put('src/add.mjs', 'export const add = (a, b) => a - b\n')
+  put('src/log.mjs', 'export const log = 1\n')
+  put('src/add.test.mjs', "import assert from 'node:assert/strict'\nimport { add } from './add.mjs'\nassert.equal(add(0, 0), 0)\n")
+  put('docs/wiki/sum.md', doc('유효', ['src/add.mjs'], '덧셈은 정수만 받는다', '\n## 이어진 문서\n- [[rank]] — 합을 쓴다\n'))
+  put('docs/wiki/rank.md', doc('유효', ['순위'], '점수는 내려가지 않는다'))
+  put('docs/wiki/record.md', doc('유효', ['src/log.mjs'], '기록은 지우지 않는다'))
+  put('docs/adr/0001-old.md', '# 옛 결정\n\n앞\n\n## 덧셈\n\n덧셈은 빠르게.\n\n## 뒤\n\n끝\n')
+  put('docs/adr/README.md', '# 덧셈 목록\n')
+  const installed = install(root)
+  assert.equal(installed.status, 0, installed.stderr)
+  put('.harness/config.json', JSON.stringify({ test: ['node src/add.test.mjs'], ...config }))
+  git('add', '-A')
+  git('commit', '-qm', 'init')
+  const run = (...args) => {
+    const r = spawnSync('node', ['.harness/harness.mjs', ...args], { cwd: root, encoding: 'utf8' })
+    return { ok: r.status === 0, text: r.stdout + r.stderr }
+  }
+  const must = (...args) => {
+    const r = run(...args)
+    assert.ok(r.ok, `${args.join(' ')}\n${r.text}`)
+    return r.text
+  }
+  const refused = (pattern, ...args) => {
+    const r = run(...args)
+    assert.ok(!r.ok, `${args.join(' ')}가 거절돼야 한다\n${r.text}`)
+    assert.match(r.text, pattern)
+  }
+  const hook = (event, input) => {
+    const command = JSON.parse(read('.claude/settings.json')).hooks[event].at(-1).hooks[0].command
+    const r = spawnSync(command, { cwd: root, shell: true, encoding: 'utf8', input: JSON.stringify({ cwd: root, ...input }), env: { ...process.env, CLAUDE_PROJECT_DIR: root } })
+    assert.equal(r.status, 0, r.stderr)
+    return r.stdout.trim() === '' ? null : JSON.parse(r.stdout)
+  }
+  const edit = (path) => hook('PreToolUse', { tool_name: 'Edit', tool_input: { file_path: join(root, path) } })?.hookSpecificOutput.permissionDecisionReason ?? 'allow'
+  const stop = (extra = {}) => hook('Stop', { stop_hook_active: false, ...extra })?.reason ?? 'allow'
+  const session = () => hook('SessionStart', { source: 'startup' })?.hookSpecificOutput.additionalContext ?? null
+  return { root, read, put, git, run, must, refused, edit, stop, session }
+}
+
+const design = ({ status = '제안', way = '더하기로 바꾼다', rules = '없음', values = '| 1, 2 | 3 |' } = {}) =>
+  `---\n종류: 설계\n상태: ${status}\n---\n# 덧셈\n\n## 바라는 결과\n맞게 더한다\n\n## 방법\n${way}\n\n## 바꿀 곳\nsrc/add.mjs\n\n## 제가 정한 것\n- 없음\n\n## 앞으로 지킬 것\n${rules}\n\n## 테스트할 값\n${values}\n`
+const FIXED = 'export const add = (a, b) => a + b\n'
+
+function checked(r) {
+  r.must('start', '덧셈 고치기', '--kind', '버그')
+  r.must('search', '덧셈')
+  r.must('wiki-result', 'clear', '--read', 'sum', '--note', '정수 규칙을 지킨다')
+}
+function approved(r, options) {
+  checked(r)
+  r.put('docs/wiki/fix-add.md', design(options))
+  r.must('design', 'fix-add')
+  r.must('approve', '--answer', '응 그렇게 해줘')
+}
+function built(r, options) {
+  approved(r, options)
+  r.put('src/add.mjs', FIXED)
+  r.must('test')
+  r.must('review', 'ok', '--note', '지적 없음')
+}
+
+test('문서를 읽는다', () => {
+  const d = parseDoc('---\r\n상태: "유효"\r\n범위: [src/a.ts, 순위]\r\n---\r\n# 이름\r\n\r\n## 지킬 것\r\n- 하나\r\n\r\n### 덧붙임\r\n둘\r\n\r\n## 이어진 문서\r\n- [[b|비]] [c](./c.md) [밖](https://x.y/z.md)\r\n')
+  assert.deepEqual([d.title, d.status, d.scope, d.links], ['이름', '유효', ['src/a.ts', '순위'], ['b', 'c']])
+  assert.match(d.rules, /하나[\s\S]*둘/)
+})
+
+test('범위를 파일 이름과 맞춘다', () => {
+  for (const [scope, path, want] of [
+    ['src/a.ts', 'src/a.ts', true],
+    ['src/a.ts', 'src/a.tsx', false],
+    ['src/chat/', 'src/chat/x/y.ts', true],
+    ['src/chat/**', 'src/chat/x/y.ts', true],
+    ['src/*.ts', 'src/x/y.ts', false],
+    ['src/**/y.ts', 'src/y.ts', true],
+    ['y.ts', 'src/x/y.ts', true],
+    ['app/[id].tsx', 'app/[id].tsx', true],
+    ['주간 순위', 'src/a.ts', false],
+  ]) assert.equal(matchesScope(scope, path), want, `${scope} ↔ ${path}`)
+})
+
+test('대화를 시작하면 안내를 넣고, 하던 일이 있으면 함께 넣는다', () => {
+  const r = repo()
+  assert.equal(r.session(), readFileSync(join(HERE, 'session-start.md'), 'utf8'))
+  approved(r)
+  assert.match(r.session(), /하던 일[\s\S]*덧셈 고치기[\s\S]*fix-add\.md · 단계: 구현 중/)
+})
+
+test('띄어쓰기와 밑줄이 달라도 찾고, 두 글자 낱말은 다른 낱말의 뒷부분으로 걸리지 않는다', () => {
+  const r = repo()
+  r.put('docs/adr/0002-week.md', '# 주간 순위\n\nChat words를 센다.\n')
+  r.put('docs/adr/0003-stem.md', '# 말\n\n어간으로 본다. (어간)\n')
+  r.put('docs/adr/0004-noise.md', '# 화면\n\n안에 들어간 것.\n')
+  r.must('start', '순위', '--kind', '버그')
+  assert.match(r.must('search', '주간순위'), /0002-week/)
+  assert.match(r.must('search', 'chat_words'), /0002-week/)
+  const stem = r.must('search', '어간')
+  assert.match(stem, /0003-stem/)
+  assert.doesNotMatch(stem, /0004-noise/)
+  assert.match(r.must('search', '들어간'), /0004-noise/)
+})
+
+test('단계마다 제품 코드를 막고, 승인받으면 연다', () => {
+  const r = repo()
+  assert.match(r.edit('src/add.mjs'), /열린 작업이 없다/)
+  r.must('start', '덧셈 고치기', '--kind', '버그')
+  assert.match(r.edit('src/add.mjs'), /위키 확인이 먼저/)
+  r.refused(/먼저 찾는다/, 'wiki-result', 'clear', '--note', '없다')
+  r.must('search', '덧셈')
+  r.must('wiki-result', 'clear', '--read', 'sum', '--note', '지킨다')
+  assert.match(r.edit('src/add.mjs'), /승인하지 않았다/)
+  r.refused(/설계 문서가 먼저/, 'approve', '--answer', '응')
+  r.put('docs/wiki/fix-add.md', design())
+  r.must('design', 'fix-add')
+  assert.match(r.edit('src/add.mjs'), /승인하지 않았다/)
+  r.refused(/--answer/, 'approve')
+  r.must('approve', '--answer', '응')
+  assert.equal(r.edit('src/add.mjs'), 'allow')
+})
+
+test('문서 · 테스트 · 저장소 밖은 막지 않는다', () => {
+  const r = repo()
+  for (const path of ['docs/wiki/new.md', 'README.md', 'src/add.test.mjs', 'src/new/__tests__/x.mjs', '.harness/config.json', '../밖.mjs']) assert.equal(r.edit(path), 'allow', path)
+  assert.notEqual(r.edit('src/new/deep/x.mjs'), 'allow')
+})
+
+test('설정이 깨지면 막고 까닭을 말한다', () => {
+  const r = repo()
+  r.put('.harness/config.json', '{')
+  assert.match(r.edit('src/add.mjs'), /확인하지 못했다/)
+  assert.equal(r.edit('.harness/config.json'), 'allow')
+})
+
+test('동작이 바뀌지 않는 일은 적은 파일만, 그 답이 끝날 때까지 연다', () => {
+  const r = repo()
+  r.refused(/까닭/, 'quick', '--files', 'src/add.mjs')
+  r.refused(/--files/, 'quick', '주석 오타')
+  assert.match(r.must('quick', '주석 오타', '--files', 'src/add.mjs'), /관련된 테스트를 돌리고/)
+  assert.equal(r.edit('src/add.mjs'), 'allow')
+  assert.notEqual(r.edit('src/log.mjs'), 'allow')
+  assert.equal(r.stop(), 'allow')
+  assert.notEqual(r.edit('src/add.mjs'), 'allow')
+})
+
+test('확인하지 않은 유효 문서의 범위면 막고, 읽으면 연다', () => {
+  const r = repo()
+  approved(r)
+  assert.match(r.edit('src/log.mjs'), /docs\/wiki\/record\.md/)
+  r.must('wiki-result', 'clear', '--read', 'record', '--note', '기록을 지우지 않는다')
+  assert.equal(r.edit('src/log.mjs'), 'allow')
+  r.put('docs/wiki/draft.md', doc('제안', ['src/new.mjs'], '아직'))
+  assert.equal(r.edit('src/new.mjs'), 'allow')
+})
+
+test('찾기는 이어진 문서와 옛 기록의 걸린 줄을 보이고 목록 파일은 뺀다', () => {
+  const r = repo()
+  const out = r.must('search', '정수')
+  assert.match(out, /sum\.md[\s\S]*덧셈은 정수만 받는다/)
+  assert.match(out, /rank\.md[\s\S]*\[\[sum\]\]에서 이어짐[\s\S]*점수는 내려가지 않는다/)
+  const old = r.must('search', '빠르게')
+  assert.match(old, /0001-old\.md[\s\S]*줄 5-8/)
+  assert.doesNotMatch(r.must('search', '목록'), /README/)
+  assert.match(r.must('search', '--files', 'src/log.mjs'), /record\.md[\s\S]*범위에 src\/log\.mjs/)
+})
+
+test('기준을 적지 않으면 읽을 양이 많아도 직접 읽는다', () => {
+  const r = repo()
+  r.put('docs/adr/0002-big.md', `# 쿠폰\n${'쿠폰을 쓴다. '.repeat(20000)}\n`)
+  assert.doesNotMatch(r.must('search', '쿠폰'), /wiki-reader/)
+})
+
+test('읽을 양이 기준을 넘을 때만 새 에이전트에게 맡긴다', () => {
+  const big = `# 큰 것\n\n${'쿠폰 '.repeat(6000)}\n`
+  for (const [agentReadKB, want] of [[30, true], [60, false], [0, true], [null, false]]) {
+    const r = repo({ wiki: { agentReadKB } })
+    r.put('docs/adr/0002-big.md', big)
+    assert.equal(/wiki-reader/.test(r.must('search', '쿠폰')), want, String(agentReadKB))
+    assert.equal(/wiki-reader/.test(r.must('search', '빠르게')), agentReadKB === 0)
+  }
+})
+
+test('승인 뒤에 검토자가 찾아도 작업 기록은 그대로다', () => {
+  const r = repo()
+  approved(r)
+  const before = r.read('.harness/state/task.json')
+  r.must('search', '정수')
+  assert.equal(r.read('.harness/state/task.json'), before)
+})
+
+test('부딪히면 멈추고, 결정을 바꾸면 문서가 바뀌어야 끝난다', () => {
+  const r = repo()
+  r.must('start', '소수도 더하기', '--kind', '기존 변경')
+  r.must('search', '덧셈')
+  r.must('wiki-result', 'conflict', '--with', 'sum', '--note', '정수만 받는다')
+  assert.match(r.edit('src/add.mjs'), /부딪힌다: docs\/wiki\/sum\.md/)
+  r.refused(/부딪힌다/, 'design', 'fix-add')
+  r.refused(/이미 부딪힌/, 'wiki-result', 'clear', '--note', '괜찮다')
+  r.must('decide', 'rule', '--answer', '소수도 받자')
+  r.put('docs/wiki/fix-add.md', design({ rules: '- [[sum]]: 덧셈은 소수도 받는다' }))
+  r.must('design', 'fix-add')
+  r.must('approve', '--answer', '응')
+  r.put('src/add.mjs', FIXED)
+  r.must('test')
+  r.must('review', 'ok', '--note', '없음')
+  r.put('docs/wiki/fix-add.md', design({ status: '끝남', rules: '- [[sum]]: 덧셈은 소수도 받는다' }))
+  r.refused(/승인받은 내용이 없거나[\s\S]*문서가 그대로다/, 'finish')
+  r.put('docs/wiki/sum.md', doc('유효', ['src/add.mjs'], '덧셈은 소수도 받는다'))
+  r.must('finish')
+})
+
+test('요청을 바꾸면 위키 확인부터 다시 한다', () => {
+  const r = repo()
+  r.must('start', '소수도 더하기', '--kind', '기존 변경')
+  r.must('search', '덧셈')
+  r.must('wiki-result', 'conflict', '--with', 'sum', '--note', '정수만 받는다')
+  r.must('decide', 'request', '--title', '정수 덧셈 고치기', '--answer', '정수만 하자')
+  assert.match(r.must('status'), /정수 덧셈 고치기/)
+  assert.match(r.edit('src/add.mjs'), /위키 확인이 먼저/)
+})
+
+test('설계는 칸이 다 차고 제안 상태여야 한다', () => {
+  const r = repo()
+  checked(r)
+  r.refused(/문서가 없다/, 'design', 'fix-add')
+  r.put('docs/wiki/fix-add.md', design({ values: '' }))
+  r.refused(/테스트할 값/, 'design', 'fix-add')
+  r.put('docs/wiki/fix-add.md', design({ status: '유효' }))
+  r.refused(/제안/, 'design', 'fix-add')
+  r.put('docs/wiki/fix-add.md', design({ rules: '- 그냥 지키기' }))
+  r.refused(/한 줄에 하나씩/, 'design', 'fix-add')
+})
+
+test('보여 준 뒤 바뀐 설계는 승인되지 않고, 승인 뒤 방법이 바뀌면 다시 막는다', () => {
+  const r = repo()
+  checked(r)
+  r.put('docs/wiki/fix-add.md', design())
+  r.must('design', 'fix-add')
+  r.put('docs/wiki/fix-add.md', design({ way: '빼기로 둔다' }))
+  r.refused(/설계 문서가 바뀌었다/, 'approve', '--answer', '응')
+  r.must('design', 'fix-add')
+  r.must('approve', '--answer', '응')
+  r.put('docs/wiki/fix-add.md', design({ way: '빼기로 둔다', values: '| 1, 2 | 3 |\n| 0, 0 | 0 |' }))
+  assert.equal(r.edit('src/add.mjs'), 'allow')
+  r.put('docs/wiki/fix-add.md', design({ way: '다른 방법' }))
+  assert.match(r.edit('src/add.mjs'), /달라졌다/)
+})
+
+test('끝낼 때 테스트 · 검토 · 설계 상태 · 지킬 것을 본다', () => {
+  const r = repo()
+  const rules = '- [[add-rule]]: 덧셈은 두 수를 더한다'
+  approved(r, { rules })
+  assert.equal(r.stop(), 'allow')
+  r.put('src/add.mjs', FIXED)
+  assert.match(r.stop(), /전체 테스트[\s\S]*검토[\s\S]*끝남[\s\S]*add-rule/)
+  r.refused(/테스트를 통과한 뒤/, 'review', 'ok', '--note', '없음')
+  r.must('test')
+  r.must('review', 'fix', '--note', '반드시 1')
+  r.put('src/add.mjs', `${FIXED}// 고침\n`)
+  assert.match(r.stop(), /통과한 뒤 코드가 바뀌었다/)
+  r.must('test')
+  r.put('docs/wiki/fix-add.md', design({ status: '끝남', rules }))
+  r.put('docs/wiki/add-rule.md', doc('제안', ['src/add.mjs'], '덧셈은 두 수를 더한다'))
+  r.refused(/add-rule/, 'finish')
+  r.put('docs/wiki/add-rule.md', doc('유효', ['src/add.mjs'], '덧셈은 두 수를\n  더한다'))
+  assert.equal(r.edit('src/add.mjs'), 'allow')
+  assert.match(r.stop(), /finish 뿐/)
+  r.must('finish')
+  assert.equal(r.stop(), 'allow')
+})
+
+test('커밋해도 테스트 통과 기록은 그대로다', () => {
+  const r = repo()
+  built(r)
+  r.git('add', '-A')
+  r.git('commit', '-qm', 'x')
+  r.put('docs/wiki/fix-add.md', design({ status: '끝남' }))
+  r.must('finish')
+})
+
+test('기다리는 중이면 막지 않고, 코드가 더 바뀌면 다시 막는다', () => {
+  const r = repo()
+  approved(r)
+  r.put('src/add.mjs', FIXED)
+  r.must('pause', '사용자의 답을 기다린다')
+  assert.equal(r.stop(), 'allow')
+  r.put('src/add.mjs', `${FIXED}//\n`)
+  assert.notEqual(r.stop(), 'allow')
+  assert.equal(r.stop({ stop_hook_active: true }), 'allow')
+})
+
+test('승인 전에는 재현 테스트만으로 막지 않지만 제품 코드가 바뀌면 막는다', () => {
+  const r = repo()
+  checked(r)
+  r.put('src/repro.test.mjs', '1\n')
+  assert.equal(r.stop(), 'allow')
+  r.put('src/add.mjs', FIXED)
+  assert.match(r.stop(), /승인하지 않았다/)
+})
+
+test('실패한 테스트는 기록을 지우고 모두 보여 준다', () => {
+  const r = repo({ test: ['node src/add.test.mjs', 'echo 하나; exit 3', 'echo 둘; exit 4'] })
+  approved(r)
+  r.refused(/exit 3[\s\S]*하나[\s\S]*exit 4[\s\S]*둘[\s\S]*통과\n- node src/, 'test')
+})
+
+test('테스트는 동시에 돌리고 alone은 따로 돌린다', () => {
+  const wait = (own, other) => `touch ${own}; for i in $(seq 50); do [ -e ${other} ] && exit 0; sleep 0.1; done; exit 1`
+  const r = repo({ test: [wait('.a', '.b'), wait('.b', '.a'), { run: 'echo $$ > .c; sleep 0.3; rm .c', alone: true }, { run: '[ ! -e .c ]', alone: true }] })
+  r.must('test')
+})
+
+test('취소는 설계에 까닭을 남기게 하고, 바뀐 코드는 두고 알린다', () => {
+  const r = repo()
+  approved(r)
+  r.put('src/add.mjs', FIXED)
+  r.refused(/취소됨/, 'cancel', '그만')
+  r.put('docs/wiki/fix-add.md', design({ status: '취소됨' }))
+  assert.match(r.must('cancel', '그만'), /그대로 있다[\s\S]*src\/add\.mjs/)
+  assert.equal(r.read('src/add.mjs'), FIXED)
+})
+
+test('설치는 있던 설정을 지키고, 다시 해도 훅이 늘지 않고, 남의 파일을 덮지 않는다', () => {
+  const r = repo()
+  const settings = JSON.parse(r.read('.claude/settings.json'))
+  settings.permissions = { allow: ['Read'] }
+  settings.hooks.Stop.unshift({ hooks: [{ type: 'command', command: 'echo mine' }] })
+  r.put('.claude/settings.json', JSON.stringify(settings))
+  assert.equal(install(r.root).status, 0)
+  const after = JSON.parse(r.read('.claude/settings.json'))
+  assert.deepEqual([after.permissions, after.hooks.Stop.length, after.hooks.PreToolUse.length], [{ allow: ['Read'] }, 2, 1])
+  assert.match(r.read('.harness/config.json'), /add\.test/)
+  assert.equal(r.read('.gitignore').match(/state/g).length, 1)
+  r.put('.claude/agents/reviewer.md', '내 것')
+  const again = install(r.root)
+  assert.equal(again.status, 1)
+  assert.match(again.stderr, /reviewer\.md/)
+  assert.equal(r.read('.claude/agents/reviewer.md'), '내 것')
+  assert.ok(existsSync(join(r.root, '.harness/installed.json')))
+})
