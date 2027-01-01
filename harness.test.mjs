@@ -209,6 +209,63 @@ test('읽을 양이 기준을 넘을 때만 새 에이전트에게 맡긴다', (
   }
 })
 
+test('위키 검사는 끊긴 링크와 없는 파일과 잘못된 상태를 알린다', () => {
+  const r = repo()
+  assert.match(r.must('wiki-check'), /문서 3개를 봤다[\s\S]*고쳐야 함\n- 없음[\s\S]*확인 필요[^\n]*\n- 없음/)
+  r.put('src/chat/a.mjs', '')
+  const body = '\n[[0001-old]] [옛](../adr/0001-old.md) [목록](../adr/README.md) [없음](../adr/none.md) [밖](https://a.b/c.md)\n`[[code]]`\n```\n[[fence]]\n```\n- [[gone]]\n'
+  r.put('docs/wiki/bad.md', doc('유효', ['src/gone.mjs', 'src/chat', 'src/chat/', 'src/**/a.mjs', 'log.mjs', '주간 순위', '읽기/쓰기'], '규칙', body))
+  r.put('docs/wiki/typo.md', doc('유호', ['src/gone.mjs'], '규칙', '[[gone]]'))
+  r.put('docs/wiki/done.md', doc('끝남', ['src/gone.mjs'], '규칙', '[[gone]]'))
+  const out = r.must('wiki-check')
+  const bad = out.split('확인 필요')[0].split('\n').filter((l) => l.startsWith('- '))
+  assert.deepEqual(bad, [
+    '- docs/wiki/bad.md: 없는 문서로 이어진다 — gone, ../adr/none.md',
+    '- docs/wiki/bad.md: 범위에 맞는 파일이 없다 — src/gone.mjs, src/chat',
+    '- docs/wiki/typo.md: 상태가 유효 · 제안 · 끝남 · 취소됨 · 대체됨 가운데 하나가 아니다 — 유호',
+  ])
+})
+
+test('문서를 고친 뒤 범위의 코드가 기준만큼 바뀌면 알리고, 문서를 다시 고치면 사라진다', () => {
+  const r = repo({ wiki: { staleCommits: 2 } })
+  const commit = (path, text) => {
+    r.put(path, text)
+    r.git('add', '-A')
+    r.git('commit', '-qm', path)
+  }
+  r.put('docs/wiki/wide.md', doc('유효', ['src/add*'], '넓은 범위'))
+  commit('docs/wiki/done.md', doc('끝남', ['src/add.mjs'], '옛 설계'))
+  commit('src/add.mjs', `${FIXED}// 1\n`)
+  commit('src/add.test.mjs', '// 테스트만\n')
+  commit('src/log.mjs', 'export const log = 2\n')
+  assert.match(r.must('wiki-check'), /확인 필요[^\n]*\n- 없음\n기준보다 적게 바뀐 문서 3개/)
+  assert.doesNotMatch(r.must('search', '덧셈'), /번 바뀌었다/)
+  commit('src/add.mjs', `${FIXED}// 2\n`)
+  assert.match(r.must('wiki-check'), /확인 필요[^\n]*\n- docs\/wiki\/sum\.md: 2번\n- docs\/wiki\/wide\.md: 2번\n기준보다 적게 바뀐 문서 1개/)
+  assert.match(r.must('search', '덧셈'), /sum\.md[\s\S]*범위의 코드가 2번 바뀌었다/)
+  const main = r.git('branch', '--show-current').trim()
+  r.git('switch', '-qc', 'side', 'HEAD~4')
+  commit('src/add.mjs', `${FIXED}// 2\n`)
+  r.git('switch', '-q', main)
+  r.git('merge', '-q', '--no-edit', 'side')
+  assert.match(r.must('wiki-check'), /sum\.md: 3번/)
+  r.put('docs/wiki/sum.md', r.read('docs/wiki/sum.md').replace('상태: 유효', '상태: 유효\n확인: 2027-01-02'))
+  assert.doesNotMatch(r.must('wiki-check'), /sum\.md/)
+  r.git('commit', '-qam', '확인')
+  assert.doesNotMatch(r.must('wiki-check'), /sum\.md/)
+})
+
+test('낡은 문서 기준은 끄거나 바꿀 수 있고 잘못 적으면 알린다', () => {
+  const off = repo({ wiki: { staleCommits: null } })
+  assert.match(off.must('wiki-check'), /확인 필요[^\n]*꺼져 있다/)
+  const wrong = repo({ wiki: { staleCommits: 0 } })
+  wrong.refused(/wiki\.staleCommits/, 'wiki-check')
+  const fresh = repo()
+  fresh.git('update-ref', '-d', 'HEAD')
+  assert.match(fresh.must('wiki-check'), /문서 3개를 봤다/)
+  assert.match(fresh.must('search', '덧셈'), /sum\.md/)
+})
+
 test('승인 뒤에 검토자가 찾아도 작업 기록은 그대로다', () => {
   const r = repo()
   approved(r)
