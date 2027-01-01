@@ -1,6 +1,6 @@
 {
   "name": "sehyun0518",
-  "description": "코딩 에이전트 하네스",
+  "description": "Coding agent harness · 코딩 에이전트 하네스",
   "owner": { "name": "sehyun0518" },
-  "plugins": [{ "name": "harness", "source": "./", "description": "작업 전에 전에 정한 것과 부딪히는지 알아내고, 언제나 테스트를 거쳐 끝낸다" }]
+  "plugins": [{ "name": "harness", "source": "./", "description": "Checks past decisions before work starts and runs the tests before it finishes · 작업 전에 정한 것과 부딪히는지 알아내고, 언제나 테스트를 거쳐 끝낸다" }]
 }

@@ -1,0 +1,31 @@
+name: Problem / 문제
+description: Something did not work as expected / 기대와 다르게 움직였어요
+labels: ["type: bug"]
+body:
+  - type: markdown
+    attributes:
+      value: English or Korean is fine. Please remove secrets and private code. / 한국어와 영어 모두 괜찮습니다. 비밀 값과 공개하면 안 되는 코드는 지워 주세요.
+  - type: textarea
+    id: asked
+    attributes:
+      label: What did you ask the agent to do? / 무엇을 부탁했나요?
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened? / 어떻게 됐나요?
+      description: Include the hook or command message if there was one. / 훅이나 명령이 보여 준 말이 있으면 함께 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect? / 무엇을 기대했나요?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions / 버전
+      placeholder: harness 1.0.0, Claude Code 2.1.0, Node.js 22, macOS

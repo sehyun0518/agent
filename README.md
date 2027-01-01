@@ -1,63 +1,179 @@
-# 새 하네스
+<h1 align="center">harness</h1>
 
-작업 전에 전에 정한 것과 부딪히는지 알아내고, 언제나 테스트를 거쳐 끝낸다. 설계와 정한 까닭은 [design.md](design.md)에 있다.
+<p align="center"><strong>Your coding agent checks past decisions before it starts, and runs the tests before it finishes.</strong></p>
 
-## 설치
+<p align="center">
+  <a href="https://github.com/sehyun0518/agent/actions/workflows/harness.yml"><img alt="Tests" src="https://github.com/sehyun0518/agent/actions/workflows/harness.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/sehyun0518/agent/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/sehyun0518/agent"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
+</p>
 
-Node.js 22 이상과 git이 필요하다. Claude Code에서 돌린다.
+<p align="center">English · <a href="README.ko.md">한국어</a></p>
+
+A [Claude Code](https://code.claude.com/docs) plugin for two problems:
+
+1. **The agent breaks something you already decided.** You find out after the code is written.
+2. **The agent says "done" without proof.** The tests were never run, or ran before the last edit.
+
+harness keeps your decisions in a small Markdown wiki inside your repository. The agent has to check that wiki, get your approval on a short design, and pass the full test suite. Hooks stop it when it skips a step.
+
+> [!IMPORTANT]
+> **The docs are in English and Korean, but the plugin itself is in Korean for now.** Its instructions, command output and wiki field names are Korean. Using it in another language has not been tested. The [glossary](#glossary) translates the words you will meet, and [help with English support](CONTRIBUTING.md#where-help-is-most-useful) is welcome.
+
+## See it in action
+
+From a run in a practice repository, translated and shortened:
+
+```text
+You    Raise the free messages to 5 a day.
+
+Agent  This conflicts with a decision, so I stopped. No code has changed.
+         docs/wiki/free-quota.md — "Free messages are 3 a day."
+         An earlier design rejected 5 a day because of cost.
+       Change the decision, change the request, or cancel?
+
+You    Change it to 5. The cost is fine.
+
+Agent  Here is the design.
+         Code            FREE_PER_DAY: 3 → 5
+         Rule to keep    "Free messages are 5 a day."
+         Docs to update  shop-message, evening-reminder (both still say 3)
+         Values to test  4 sent → free · 5 sent → not free · …
+       Shall I go ahead?
+
+You    Yes.
+
+Agent  Done. 8 tests passed, and the review found no issues.
+       Commit, open a PR, or leave it as is?
+```
+
+## Quick start
+
+You need Claude Code, Node.js 22 or later, and git.
+
+**1. Install the plugin** in Claude Code:
 
 ```text
 /plugin marketplace add sehyun0518/agent
 /plugin install harness@sehyun0518
 ```
 
-그다음 쓸 저장소에서 Claude에게 「`harness init`을 돌려 줘」라고 한다. `.harness/config.json`과 `docs/wiki/`를 만들고 `.gitignore`에 작업 기록 폴더를 더한다. 이미 있는 설정은 그대로 둔다. `init`을 하지 않은 저장소에서는 훅이 아무것도 하지 않는다.
+**2. Turn it on in a repository.** Ask Claude: "Run `harness init`." This creates `.harness/config.json` and `docs/wiki/`. In repositories where you have not done this, the hooks do nothing.
 
-`.harness/config.json`에 전체 테스트 명령을 적는다.
+**3. Add your test commands** to `.harness/config.json`:
 
 ```json
-{
-  "wiki": { "dir": "docs/wiki", "old": ["docs/adr"], "agentReadKB": null, "ignore": ["docs/adr/README.md"] },
-  "test": ["npm run lint", "npm test", { "run": "npm run e2e", "alone": true }],
-  "notCode": ["docs/"]
-}
+{ "test": ["npm run lint", "npm test"] }
 ```
 
-| 칸 | 뜻 |
-|---|---|
-| `wiki.old` | 고치지 않고 찾기만 하는 옛 기록 폴더 |
-| `wiki.agentReadKB` | `null`(처음 값)은 언제나 대화하던 AI가 직접 읽는다. 수를 적으면 읽을 양이 그 KB보다 클 때 `wiki-reader`가 읽고, `0`은 언제나 `wiki-reader` |
-| `wiki.ignore` | 찾을 때 뺄 파일. 문서 목록 파일을 적는다 |
-| `test` | 전체 테스트 명령. 동시에 돌린다. `alone`은 따로 돌린다 |
-| `notCode` | 승인 없이 고쳐도 되는 곳. 폴더는 `/`로 끝낸다. `.md`는 언제나 고칠 수 있다 |
+**4. Ask for a change as usual.** There are no special commands to learn. The agent runs the `harness` commands itself.
 
-## 들어 있는 것
+## How it works
 
-| 파일 | 하는 일 |
-|---|---|
-| `.claude-plugin/` | 플러그인 이름과 버전, 설치 목록 |
-| `hooks/hooks.json` | 훅 셋이 도는 때 |
-| `bin/harness` | Claude가 쓰는 `harness` 명령 |
-| `session-start.md` | 새 대화 · 비우기 · 요약 뒤에 훅이 넣는 안내 |
-| `skills/` | `flow`(동작이 바뀌는 일의 여섯 단계) · `wiki` · `debug` · `tdd` |
-| `agents/` | `wiki-reader` · `reviewer`. 읽기만 한다 |
-| `harness.mjs` | 훅 셋과 명령이 하는 일 |
-
-## 막지 못하는 것
-
-- 훅은 파일 편집 도구만 본다. 셸 명령으로 고친 파일은 고치기 전에 막지 못한다. 열린 작업이 있으면 끝낼 때 걸린다.
-- 승인과 검토는 기록이 있는지만 본다. 기록은 AI가 적는다.
-- 범위에 파일이 빠진 문서는 고치기 직전에 잡지 못한다.
-- 끝낼 때는 지금 작업 위치와 처음 켠 폴더의 저장소만 본다. 그 밖의 저장소에서 바꾼 것은 보지 못한다.
-- 끝낼 때 한 번 막고, 그래도 끝내면 다시 막지 않는다.
-
-## 테스트
-
-```bash
-node --test
-claude plugin validate .
+```mermaid
+flowchart TD
+    A[Your request] --> B{Does behavior change?}
+    B -- "No: question, typo, docs" --> C[Do it right away]
+    B -- Yes --> D[Search the wiki]
+    D -- Conflict --> E[You choose: change the decision,<br>change the request, or cancel]
+    E --> F
+    D -- No conflict --> F[Read the code, ask questions]
+    F --> G[Write a short design]
+    G --> H{You approve?}
+    H -- Not yet --> G
+    H -- Yes --> I[Write failing tests, then the code]
+    I --> J[Full tests and a fresh review]
+    J --> K[Update the wiki, report everything]
 ```
 
-고친 것을 설치하지 않고 써 보려면 `claude --plugin-dir <이 폴더>`로 켠다. 내보낼 때는 `.claude-plugin/plugin.json`의 `version`을 올린다. 올리지 않으면 쓰는 쪽이 새것을 받지 못한다.
+Three hooks back this up:
 
-`debug`와 `tdd` 스킬과 검토 방법은 [Superpowers](https://github.com/obra/superpowers)(MIT, Jesse Vincent)의 내용을 일부 옮기거나 고쳐 썼다. 저작권과 라이선스는 `THIRD_PARTY_NOTICES.md`에 있다.
+| When | What the hook does |
+|---|---|
+| A session starts | Gives the agent the rules and any unfinished task |
+| Before a file is edited | Blocks product code until the wiki is checked and you have approved the design |
+| The agent tries to finish | Stops it once if tests, review or wiki updates are missing |
+
+## The wiki
+
+Each document in `docs/wiki/` covers one thing. A decision lists the files it applies to and the rules to keep:
+
+```markdown
+---
+종류: 결정            # type: decision
+상태: 유효            # status: in force
+범위:                 # scope
+  - src/quota.mjs
+---
+# Free messages
+
+Let new users keep a conversation going before they pay.
+
+## 지킬 것            (rules to keep)
+- Free messages are 5 a day.
+```
+
+- **Only you change the rules.** The agent proposes the new wording in the design, and you approve it.
+- **Related documents change together.** If a change makes another document wrong, the design lists it, and the task cannot finish until that document is updated.
+- **Already have ADRs?** Keep them. `docs/adr/` is searched as well and never edited.
+- **It is plain Markdown.** You can open the folder in Obsidian to see the links as a graph, but you don't need Obsidian.
+
+### Check the wiki's health
+
+`harness wiki-check` looks for broken links, missing files, invalid statuses, and documents whose code has changed a lot since they were last edited. It uses no AI and never blocks your work.
+
+## Configuration
+
+All settings live in `.harness/config.json`. Only `test` needs your attention.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `test` | `[]` | Full test commands. They run at the same time. Use `{ "run": "npm run e2e", "alone": true }` for one that must run by itself |
+| `notCode` | `["docs/"]` | Places the agent may edit without approval. End folders with `/`. `.md` files are always allowed |
+| `wiki.dir` | `"docs/wiki"` | Where the wiki lives |
+| `wiki.old` | `["docs/adr"]` | Older records to search but never edit |
+| `wiki.ignore` | `["docs/adr/README.md"]` | Files to leave out of searches, such as indexes |
+| `wiki.staleCommits` | `5` | Flag a document after this many commits to its code. Lower means more notices. `null` turns it off |
+| `wiki.agentReadKB` | `null` | Hand wiki reading to a separate agent above this size. `null` means never |
+
+## What it cannot do
+
+- **Shell edits are not blocked in advance.** Hooks only see the file editing tools. If a task is open, the changes are caught when the agent tries to finish.
+- **Records are trusted.** The hooks check that an approval or review was recorded, but the agent writes those records.
+- **Scope matters.** If a decision leaves a file out of its scope, the hook cannot warn about that file.
+- **It asks for approval every time behavior changes**, even for small changes. If you want the agent to work without stopping, this is not the right tool.
+
+## What's inside
+
+| Path | Purpose |
+|---|---|
+| `harness.mjs` | The commands and hooks, with no dependencies |
+| `hooks/hooks.json` | When each hook runs |
+| `session-start.md` | The rules given to the agent at the start |
+| `skills/` | `flow` (the steps above), `wiki`, `debug`, `tdd` |
+| `agents/` | `reviewer` and `wiki-reader`, which only read |
+| [`design.md`](design.md) | Why it works this way (Korean) |
+
+## Glossary
+
+| Korean | English |
+|---|---|
+| 종류: 결정 · 설계 | Type: decision · design |
+| 상태: 유효 · 제안 · 끝남 · 취소됨 · 대체됨 | Status: in force · proposed · done · cancelled · replaced |
+| 범위 | Scope: the files and features it covers |
+| 지킬 것 | Rules to keep |
+| 앞으로 지킬 것 | New rules to keep after this task |
+| 함께 고칠 문서 | Other documents to update |
+| 테스트할 값 | Values to test |
+| 이어진 문서 | Linked documents |
+| 확인 | Date the document was last confirmed correct |
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome in English or Korean. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Credits and license
+
+Parts of the `debug` and `tdd` skills and the reviewer are adapted from [Superpowers](https://github.com/obra/superpowers) by Jesse Vincent. The idea of a wiki that the agent maintains comes from Andrej Karpathy's [LLM Wiki](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f).
+
+[MIT](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for included work.

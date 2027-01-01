@@ -1,10 +1,12 @@
-# 가져다 쓴 것
+# Third-party notices · 가져다 쓴 것
 
 ## Superpowers
 
 https://github.com/obra/superpowers
 
 `skills/tdd`, `skills/debug`, `agents/reviewer.md`에 이 저장소의 내용을 옮기거나 고쳐 쓴 부분이 있다.
+
+Parts of these files are copied or adapted from that repository.
 
 ```
 MIT License

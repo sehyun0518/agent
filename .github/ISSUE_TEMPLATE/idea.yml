@@ -1,0 +1,15 @@
+name: Idea / 제안
+description: Suggest a change / 바꾸면 좋을 것
+labels: ["type: enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem did you run into? / 어떤 불편을 겪었나요?
+      description: A real task helps most. / 실제로 하던 일을 적어 주시면 가장 도움이 됩니다.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What would you change? / 어떻게 바꾸면 좋을까요?
