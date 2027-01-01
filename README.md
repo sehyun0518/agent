@@ -60,4 +60,4 @@ claude plugin validate .
 
 고친 것을 설치하지 않고 써 보려면 `claude --plugin-dir <이 폴더>`로 켠다. 내보낼 때는 `.claude-plugin/plugin.json`의 `version`을 올린다. 올리지 않으면 쓰는 쪽이 새것을 받지 못한다.
 
-`debug`와 `tdd` 스킬과 검토 방법은 [Superpowers](https://github.com/obra/superpowers)(MIT, Jesse Vincent)를 참고했다.
+`debug`와 `tdd` 스킬과 검토 방법은 [Superpowers](https://github.com/obra/superpowers)(MIT, Jesse Vincent)의 내용을 일부 옮기거나 고쳐 썼다. 저작권과 라이선스는 `THIRD_PARTY_NOTICES.md`에 있다.
