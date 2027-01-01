@@ -414,6 +414,60 @@ test('끝낼 때 작업 위치와 처음 켠 폴더의 저장소를 모두 본�
   assert.match(a.stop({ cwd: b.root }), /전체 테스트/)
 })
 
+const BROKEN = [
+  ['.harness/config.json', '{', /config\.json.*JSON/],
+  ['.harness/config.json', '[]', /config\.json.*\{ \}/],
+  ['.harness/config.json', '{"test":"npm test"}', /config\.json의 test는 목록이어야 한다.*\["npm test"\]/],
+  ['.harness/config.json', '{"test":null}', /test는 목록/],
+  ['.harness/config.json', '{"test":[null]}', /test에는 명령/],
+  ['.harness/config.json', '{"notCode":"docs/"}', /notCode는 목록/],
+  ['.harness/config.json', '{"wiki":"docs/wiki"}', /wiki는 \{ \}/],
+  ['.harness/config.json', '{"wiki":{"old":"docs/adr"}}', /wiki\.old는 목록/],
+  ['.harness/config.json', '{"wiki":{"ignore":[1]}}', /wiki\.ignore는 목록/],
+  ['.harness/config.json', '{"wiki":{"dir":1}}', /wiki\.dir/],
+  ['.harness/config.json', '{"wiki":{"agentReadKB":"30"}}', /agentReadKB/],
+  ['.harness/state/task.json', '{', /task\.json.*JSON/],
+  ['.harness/state/task.json', '{}', /task\.json/],
+]
+
+test('설정이나 작업 기록이 깨지면 끝낼 때 한 번 멈추고 어디가 잘못됐는지 알린다', () => {
+  const r = repo()
+  approved(r)
+  r.put('src/add.mjs', FIXED)
+  for (const [path, text, want] of BROKEN) {
+    const good = r.read(path)
+    r.put(path, text)
+    assert.match(r.stop(), want, text)
+    assert.equal(r.stop({ stop_hook_active: true }), 'allow', text)
+    assert.match(r.edit('src/add.mjs'), want, text)
+    const guide = r.session()
+    assert.match(guide, /일하는 법/, text)
+    assert.match(guide, want, text)
+    const said = r.run('status')
+    assert.ok(!said.ok)
+    assert.match(said.text, want, text)
+    assert.doesNotMatch(said.text, /\n\s+at /, text)
+    r.put(path, good)
+  }
+  assert.match(r.stop(), /전체 테스트 통과 기록이 없다/)
+})
+
+test('시작한 커밋이 없어지면 기록을 옮기고 새로 시작하라고 알린다', () => {
+  const r = repo()
+  approved(r)
+  r.put('src/add.mjs', FIXED)
+  r.put('.harness/state/task.json', JSON.stringify({ ...JSON.parse(r.read('.harness/state/task.json')), base: '1'.repeat(40) }))
+  assert.match(r.stop(), /시작한 커밋[\s\S]*옮/)
+  assert.match(r.session(), /일하는 법[\s\S]*시작한 커밋/)
+  assert.match(r.run('cancel', '그만').text, /시작한 커밋/)
+})
+
+test('열린 작업이 없으면 설정이 깨져도 끝낼 때 막지 않는다', () => {
+  const r = repo()
+  r.put('.harness/config.json', '{')
+  assert.equal(r.stop(), 'allow')
+})
+
 test('준비는 저장소에 설정 · 위키 폴더 · 무시 규칙만 만들고, 다시 해도 있던 것을 지킨다', () => {
   const root = mkdtempSync(join(tmpdir(), 'nh-'))
   execFileSync('git', ['init', '-q'], { cwd: root })

@@ -44,20 +44,55 @@ function findHome(from) {
   return root
 }
 
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
 function readConfig(root) {
-  const raw = JSON.parse(readFileSync(join(root, '.harness', 'config.json'), 'utf8'))
+  const wrong = (message) => refuse(`${join(root, '.harness', 'config.json')}의 ${message}`)
+  const raw = readJson(join(root, '.harness', 'config.json'))
+  if (!isObject(raw)) wrong('내용은 { }로 감싼다.')
+  if (raw.wiki !== undefined && !isObject(raw.wiki)) wrong('wiki는 { }로 감싼다.')
   const config = { ...DEFAULTS, ...raw, wiki: { ...DEFAULTS.wiki, ...raw.wiki } }
-  const kb = config.wiki.agentReadKB
-  if (kb !== null && !(typeof kb === 'number' && kb >= 0)) refuse('.harness/config.json의 wiki.agentReadKB는 0 이상의 수나 null이다.')
-  config.test = config.test.map((t) => (typeof t === 'string' ? { run: t, alone: false } : { run: t.run, alone: t.alone === true }))
-  if (config.test.some((t) => typeof t.run !== 'string' || t.run.trim() === '')) refuse('.harness/config.json의 test에는 명령이나 {"run": 명령, "alone": true}를 적는다.')
+  const { dir, old, ignore, agentReadKB: kb } = config.wiki
+  if (!Array.isArray(config.test)) wrong('test는 목록이어야 한다. 예: ["npm test"]')
+  for (const [name, value] of [['notCode', config.notCode], ['wiki.old', old], ['wiki.ignore', ignore]]) {
+    if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) wrong(`${name}는 목록이어야 한다. 예: ["docs/"]`)
+  }
+  if (typeof dir !== 'string' || dir.trim() === '') wrong('wiki.dir에는 폴더를 적는다.')
+  if (kb !== null && !(typeof kb === 'number' && kb >= 0)) wrong('wiki.agentReadKB는 0 이상의 수나 null이다.')
+  config.test = config.test.map((t) => (typeof t === 'string' ? { run: t, alone: false } : { run: t?.run, alone: t?.alone === true }))
+  if (config.test.some((t) => typeof t.run !== 'string' || t.run.trim() === '')) wrong('test에는 명령이나 {"run": 명령, "alone": true}를 적는다.')
   return config
 }
 
 const stateDir = (root) => join(root, '.harness', 'state')
 const taskPath = (root) => join(stateDir(root), 'task.json')
 const quickPath = (root) => join(stateDir(root), 'quick.json')
-const readJson = (path) => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null)
+function readJson(path) {
+  if (!existsSync(path)) return null
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'))
+  } catch (error) {
+    return refuse(`${path}을 읽지 못했다. JSON이 깨졌다: ${error.message}`)
+  }
+}
+function readTask(root) {
+  const path = taskPath(root)
+  const again = '사용자에게 알리고, 되살릴 수 없으면 이 파일을 다른 곳으로 옮긴 뒤 새로 시작한다.'
+  let task
+  try {
+    task = readJson(path)
+  } catch (error) {
+    refuse(`${error.message}\n${again}`)
+  }
+  if (task === null && !existsSync(path)) return null
+  if (!isObject(task) || typeof task.base !== 'string' || !isObject(task.start) || !Array.isArray(task.searches)) refuse(`${path}에 있어야 할 기록이 없다. ${again}`)
+  try {
+    git(root, 'cat-file', '-e', `${task.base}^{commit}`)
+  } catch {
+    refuse(`작업을 시작한 커밋이 저장소에 없다: ${task.base} (${path}). ${again}`)
+  }
+  return task
+}
 function writeJson(path, value) {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`)
@@ -252,7 +287,7 @@ function startBlock(root, task) {
 function editBlock(root, config, path) {
   if (!isCode(config, path) || TEST_FILE.test(path)) return null
   if (readJson(quickPath(root))?.files.includes(path)) return null
-  const task = readJson(taskPath(root))
+  const task = readTask(root)
   const block = startBlock(root, task)
   if (block) return block
   const known = [...task.wiki.read, ...task.approval.rules.map((r) => `${config.wiki.dir}/${r.doc}.md`)]
@@ -303,16 +338,24 @@ function openHomes(input) {
 function hookSession(input) {
   const [root] = openHomes(input)
   if (!root) return null
-  const config = readConfig(root)
-  const task = readJson(taskPath(root))
-  const now = task
-    ? `\n## 하던 일\n\n${bullets([
-        `요청: ${task.title}`,
-        `설계 문서: ${task.design?.path ?? '아직 없음'} · 단계: ${stage(root, config, task)}`,
-        `\`harness:flow\` 스킬과 설계 문서를 다시 읽고 이어서 한다. 자세한 기록은 \`${CLI} status\`. 새 요청이 다른 일이면 어떻게 할지 묻는다.`,
-      ])}\n`
-    : ''
+  let now
+  try {
+    now = currentWork(root)
+  } catch (error) {
+    now = `\n## 깨진 파일\n\n${error.message}\n고치기 전에는 하네스가 확인하지 못한다. 먼저 사용자에게 알린다.\n`
+  }
   return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: readFileSync(join(HERE, 'session-start.md'), 'utf8') + now } }
+}
+
+function currentWork(root) {
+  const config = readConfig(root)
+  const task = readTask(root)
+  if (!task) return ''
+  return `\n## 하던 일\n\n${bullets([
+    `요청: ${task.title}`,
+    `설계 문서: ${task.design?.path ?? '아직 없음'} · 단계: ${stage(root, config, task)}`,
+    `\`harness:flow\` 스킬과 설계 문서를 다시 읽고 이어서 한다. 자세한 기록은 \`${CLI} status\`. 새 요청이 다른 일이면 어떻게 할지 묻는다.`,
+  ])}\n`
 }
 
 const deny = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })
@@ -343,10 +386,15 @@ function hookStop(input) {
 }
 
 function stopBlock(root, input, cwd) {
-  const config = readConfig(root)
   rmSync(quickPath(root), { force: true })
-  const task = readJson(taskPath(root))
-  if (!task || input.stop_hook_active) return null
+  if (input.stop_hook_active || !existsSync(taskPath(root))) return null
+  let config, task
+  try {
+    config = readConfig(root)
+    task = readTask(root)
+  } catch (error) {
+    return `열린 작업이 있는데 하네스가 확인하지 못했다.\n${error.message}\n고칠 수 있으면 고치고, 아니면 테스트와 검토를 확인하지 못했다고 사용자에게 말한다.`
+  }
   const now = snapshot(root, config, task.base)
   const part = task.approval ? 'code' : 'product'
   if (now[part] === task.start[part] || task.paused?.code === now.code) return null
@@ -572,7 +620,7 @@ async function main(argv) {
   } catch (error) {
     refuse(error.message)
   }
-  const task = readJson(taskPath(root))
+  const task = readTask(root)
   if (!task && !WITHOUT_TASK.includes(name)) refuse(`열린 작업이 없다. ${CLI} start "<요청>" --kind <종류>`)
   const save = (patch) => writeJson(taskPath(root), { ...task, ...patch })
   return COMMANDS[name]({ root, config, task, save, values: parsed.values, words: parsed.positionals, text: parsed.positionals.join(' ') })
