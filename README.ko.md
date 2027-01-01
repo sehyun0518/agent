@@ -1,6 +1,6 @@
 <h1 align="center">harness</h1>
 
-<p align="center"><strong>코딩 AI가 시작하기 전에 전에 정한 것을 확인하고, 끝내기 전에 테스트를 돌리게 합니다.</strong></p>
+<p align="center"><strong>코딩 AI가 이미 정한 것을 확인한 뒤 시작하고, 테스트를 돌린 뒤 끝내게 합니다.</strong></p>
 
 <p align="center">
   <a href="https://github.com/sehyun0518/agent/actions/workflows/harness.yml"><img alt="테스트" src="https://github.com/sehyun0518/agent/actions/workflows/harness.yml/badge.svg?branch=main"></a>
@@ -125,7 +125,7 @@ flowchart TD
 
 | 칸 | 처음 값 | 뜻 |
 |---|---|---|
-| `test` | `[]` | 전체 테스트 명령. 동시에 돌린다. 따로 돌려야 하면 `{ "run": "npm run e2e", "alone": true }` |
+| `test` | `[]` | 전체 테스트 명령. 동시에 돌린다. 따로 돌려야 하는 것이 있으면 `["npm test", { "run": "npm run e2e", "alone": true }]` |
 | `notCode` | `["docs/"]` | 승인 없이 고쳐도 되는 곳. 폴더는 `/`로 끝낸다. `.md`는 언제나 고칠 수 있다 |
 | `wiki.dir` | `"docs/wiki"` | 위키 폴더 |
 | `wiki.old` | `["docs/adr"]` | 고치지 않고 찾기만 하는 옛 기록 |

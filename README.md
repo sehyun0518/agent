@@ -100,18 +100,20 @@ Each document in `docs/wiki/` covers one thing. A decision lists the files it ap
 
 ```markdown
 ---
-종류: 결정            # type: decision
-상태: 유효            # status: in force
-범위:                 # scope
+종류: 결정
+상태: 유효
+범위:
   - src/quota.mjs
 ---
 # Free messages
 
 Let new users keep a conversation going before they pay.
 
-## 지킬 것            (rules to keep)
+## 지킬 것
 - Free messages are 5 a day.
 ```
+
+The Korean names must be written exactly as shown. Here they mean type: decision, status: in force, scope, and rules to keep.
 
 - **Only you change the rules.** The agent proposes the new wording in the design, and you approve it.
 - **Related documents change together.** If a change makes another document wrong, the design lists it, and the task cannot finish until that document is updated.
@@ -128,7 +130,7 @@ All settings live in `.harness/config.json`. Only `test` needs your attention.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `test` | `[]` | Full test commands. They run at the same time. Use `{ "run": "npm run e2e", "alone": true }` for one that must run by itself |
+| `test` | `[]` | Full test commands. They run at the same time. For one that must run by itself: `["npm test", { "run": "npm run e2e", "alone": true }]` |
 | `notCode` | `["docs/"]` | Places the agent may edit without approval. End folders with `/`. `.md` files are always allowed |
 | `wiki.dir` | `"docs/wiki"` | Where the wiki lives |
 | `wiki.old` | `["docs/adr"]` | Older records to search but never edit |
