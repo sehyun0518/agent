@@ -321,7 +321,8 @@ function openItems(root, config, task) {
     if (!doc || !guards(doc) || !squash(doc.rules).includes(rule.text)) open.push(`[[${rule.doc}]]의 「지킬 것」에 승인받은 내용이 없거나 문서가 「유효」가 아니다: ${rule.text}`)
   }
   for (const path of task.approval.related ?? []) {
-    if (fileHash(root, path) === task.related[path]) open.push(`함께 고치기로 한 문서가 그대로다: ${path}`)
+    if (!existsSync(join(root, path))) open.push(`함께 고치기로 한 문서가 없다: ${path}`)
+    else if (fileHash(root, path) === task.related[path]) open.push(`함께 고치기로 한 문서가 그대로다: ${path}`)
   }
   for (const doc of task.wiki.changing ?? []) {
     if (doc.path.startsWith(`${config.wiki.dir}/`)) {

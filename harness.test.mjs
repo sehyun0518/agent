@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -310,6 +310,15 @@ test('함께 고치기로 한 문서가 그대로면 끝나지 않고, 고친 �
   r.must('approve', '--answer', '응')
   r.put('docs/wiki/fix-add.md', design({ status: '끝남', related: one }))
   r.must('finish')
+})
+
+test('함께 고치기로 한 문서를 지우면 끝나지 않는다', () => {
+  const r = repo()
+  const related = '- [[rank]]: 합을 쓰는 설명'
+  built(r, { related })
+  r.put('docs/wiki/fix-add.md', design({ status: '끝남', related }))
+  renameSync(join(r.root, 'docs/wiki/rank.md'), join(r.root, 'docs/wiki/moved.md'))
+  r.refused(/함께 고치기로 한 문서가 없다: docs\/wiki\/rank\.md/, 'finish')
 })
 
 test('끝낼 때 테스트 · 검토 · 설계 상태 · 지킬 것을 본다', () => {
