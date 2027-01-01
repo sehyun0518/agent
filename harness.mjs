@@ -188,17 +188,18 @@ function readDocs(root, config, dir) {
 const wikiDocs = (root, config) => readDocs(root, config, config.wiki.dir).map((d) => ({ ...d, ...parseDoc(d.text) }))
 const oldDocs = (root, config) => config.wiki.old.flatMap((dir) => readDocs(root, config, dir))
 
-export function matchesScope(entry, file) {
-  const path = nfc(file)
+function scopeMatcher(entry) {
   const clean = nfc(entry).replace(/^\.\//, '')
-  if (clean.endsWith('/')) return path.startsWith(clean)
-  if (!clean.includes('/') && !clean.includes('*')) return basename(path) === clean
+  if (clean.endsWith('/')) return (path) => path.startsWith(clean)
+  if (!clean.includes('/') && !clean.includes('*')) return (path) => basename(path) === clean
   const pattern = clean
     .split(/(\*\*\/|\*\*|\*)/)
     .map((p) => ({ '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*' })[p] ?? p.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
     .join('')
-  return new RegExp(`^${pattern}$`).test(path)
+  const whole = new RegExp(`^${pattern}$`)
+  return (path) => whole.test(path)
 }
+export const matchesScope = (entry, file) => scopeMatcher(entry)(nfc(file))
 
 function wordPattern(word) {
   const letters = [...word.replace(/[\s_-]+/g, '')].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
@@ -250,8 +251,7 @@ export function search(root, config, words, files = []) {
 
 const isPath = (entry) => !/\s/.test(entry) && (/\.\w+$/.test(entry) || /^[\x21-\x7e]*[/*][\x21-\x7e]*$/.test(entry))
 
-function brokenLinks(root, config, doc) {
-  const names = new Set([config.wiki.dir, ...config.wiki.old].filter((dir) => existsSync(join(root, dir))).flatMap((dir) => readdirSync(join(root, dir)).filter((n) => n.endsWith('.md')).map((n) => nfc(basename(n, '.md')))))
+function brokenLinks(root, names, doc) {
   const body = doc.text.replace(/^(```|~~~)[\s\S]*?^\1/gm, '').replace(/`[^`\n]*`/g, '')
   const wiki = [...body.matchAll(/\[\[([^\]|#]+)[^\]]*\]\]/g)].map((m) => m[1].trim()).filter((l) => !names.has(basename(l, '.md')))
   const files = [...body.matchAll(/\]\((?!\w+:)([^)#\s]+\.md)/g)].map((m) => m[1]).filter((l) => !existsSync(join(root, dirname(doc.path), l)) && !names.has(basename(l, '.md')))
@@ -259,12 +259,13 @@ function brokenLinks(root, config, doc) {
 }
 
 function wikiErrors(root, config) {
-  const files = list(git(root, 'ls-files', '--cached', '--others', '--exclude-standard', '-z')).filter((f) => existsSync(join(root, f)))
-  const exists = (entry) => files.some((f) => matchesScope(entry, f)) || statSync(join(root, entry), { throwIfNoEntry: false })?.isFile()
+  const names = new Set([config.wiki.dir, ...config.wiki.old].filter((dir) => existsSync(join(root, dir))).flatMap((dir) => readdirSync(join(root, dir)).filter((n) => n.endsWith('.md')).map((n) => nfc(basename(n, '.md')))))
+  const files = list(git(root, 'ls-files', '--cached', '--others', '--exclude-standard', '-z')).filter((f) => existsSync(join(root, f))).map(nfc)
+  const exists = (entry) => files.some(scopeMatcher(entry)) || statSync(join(root, entry), { throwIfNoEntry: false })?.isFile()
   return wikiDocs(root, config).flatMap((doc) => {
     if (!STATES.includes(doc.status)) return [`${doc.path}: 상태가 ${STATES.join(' · ')} 가운데 하나가 아니다 — ${doc.status || '없음'}`]
     if (doc.status !== '유효') return []
-    const links = brokenLinks(root, config, doc)
+    const links = brokenLinks(root, names, doc)
     const scope = doc.scope.filter((s) => isPath(s) && !exists(s))
     return [
       ...(links.length > 0 ? [`${doc.path}: 없는 문서로 이어진다 — ${links.join(', ')}`] : []),
@@ -308,11 +309,12 @@ function codeChanges(root, config, docs) {
   const editing = new Set(changedFiles(root, 'HEAD').map(nfc))
   const committed = valid.map((doc) => ({ doc, from: last.get(nfc(doc.path)) })).filter(({ doc, from }) => from && !editing.has(nfc(doc.path)))
   if (committed.length === 0) return counts
-  const commits = new Map(log('HEAD').map(({ ids: [id, ...parents], files }) => [id, { parents, files: files.filter((f) => isCode(config, f) && !TEST_FILE.test(f)) }]))
+  const commits = new Map(log('HEAD').map(({ ids: [id, ...parents], files }) => [id, { parents, files: files.filter((f) => isCode(config, f) && !TEST_FILE.test(f)).map(nfc) }]))
   const after = new Map()
   for (const { doc, from } of committed) {
     if (!after.has(from)) after.set(from, commitsAfter(commits, from))
-    const count = after.get(from).filter((files) => files.some((f) => doc.scope.some((s) => matchesScope(s, f)))).length
+    const scope = doc.scope.map(scopeMatcher)
+    const count = after.get(from).filter((files) => files.some((f) => scope.some((matches) => matches(f)))).length
     if (count > 0) counts.set(doc.path, count)
   }
   return counts
