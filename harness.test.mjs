@@ -101,6 +101,9 @@ test('범위를 파일 이름과 맞춘다', () => {
     ['y.ts', 'src/x/y.ts', true],
     ['app/[id].tsx', 'app/[id].tsx', true],
     ['주간 순위', 'src/a.ts', false],
+    ['Dockerfile', 'Dockerfile', true],
+    ['Dockerfile', 'apps/web/Dockerfile', true],
+    ['Dockerfile', 'src/Dockerfile.ts', false],
     ['src/단어.ts'.normalize('NFC'), 'src/단어.ts'.normalize('NFD'), true],
     ['src/단어/'.normalize('NFD'), 'src/단어/a.ts'.normalize('NFC'), true],
   ]) assert.equal(matchesScope(scope, path), want, `${scope} ↔ ${path}`)
@@ -550,6 +553,36 @@ test('한글 저장 방식이 달라도 허락한 파일을 고친다', () => {
   r.put('src/단어.mjs'.normalize('NFD'), '1\n')
   r.must('quick', '주석 오타', '--files', 'src/단어.mjs'.normalize('NFC'))
   assert.equal(r.edit('src/단어.mjs'.normalize('NFD')), 'allow')
+})
+
+test('확장자 없는 파일도 확인하지 않은 문서의 범위면 막는다', () => {
+  const r = repo()
+  r.put('docs/wiki/image.md', doc('유효', ['Dockerfile'], '이미지는 작게 둔다'))
+  approved(r)
+  assert.match(r.edit('Dockerfile'), /image\.md/)
+})
+
+test('파일을 어떻게 적어도 저장소 기준 경로로 본다', () => {
+  const r = repo()
+  for (const file of ['./src/add.mjs', 'src/../src/add.mjs', join(r.root, 'src/add.mjs')]) {
+    r.must('quick', '주석 오타', '--files', file)
+    assert.equal(r.edit('src/add.mjs'), 'allow', file)
+    assert.notEqual(r.edit('src/log.mjs'), 'allow', file)
+    r.stop()
+    assert.match(r.must('search', '--files', file), /범위에 src\/add\.mjs/, file)
+  }
+  r.must('quick', '새 파일', '--files', './src/new/x.mjs')
+  assert.equal(r.edit('src/new/x.mjs'), 'allow')
+  r.refused(/저장소 밖/, 'quick', '주석 오타', '--files', '../x.mjs')
+})
+
+test('첫 커밋이 없으면 먼저 하라고 알린다', () => {
+  const root = plainRepo(outside())
+  assert.equal(init(root).status, 0)
+  const ran = spawnSync(BIN, ['start', '덧셈', '--kind', '버그'], { cwd: root, encoding: 'utf8' })
+  assert.equal(ran.status, 1)
+  assert.match(ran.stderr, /첫 커밋/)
+  assert.doesNotMatch(ran.stderr, /\n\s+at /)
 })
 
 test('준비는 저장소에 설정 · 위키 폴더 · 무시 규칙만 만들고, 다시 해도 있던 것을 지킨다', () => {

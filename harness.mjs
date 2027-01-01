@@ -188,7 +188,6 @@ const wikiDocs = (root, config) => readDocs(root, config, config.wiki.dir).map((
 const oldDocs = (root, config) => config.wiki.old.flatMap((dir) => readDocs(root, config, dir))
 
 export function matchesScope(entry, file) {
-  if (!/[/*]|\.\w+$/.test(entry)) return false
   const path = nfc(file)
   const clean = nfc(entry).replace(/^\.\//, '')
   if (clean.endsWith('/')) return path.startsWith(clean)
@@ -362,20 +361,30 @@ function currentWork(root) {
 
 const deny = (reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })
 
+function nearestDir(path) {
+  let dir = dirname(path)
+  while (!existsSync(dir)) dir = dirname(dir)
+  return dir
+}
+
+function pathIn(root, asked) {
+  const dir = nearestDir(asked)
+  const isPlain = existsSync(asked) && !lstatSync(asked).isSymbolicLink()
+  const path = relative(root, isPlain ? realpathSync.native(asked) : join(realpathSync.native(dir), relative(dir, asked)))
+  return path.startsWith('..') || isAbsolute(path) ? null : path.split(sep).join('/')
+}
+const filesIn = (root, text) => csv(text).map((f) => pathIn(root, resolve(root, f)) ?? refuse(`저장소 밖의 파일이다: ${f}`))
+
 function hookEdit(input) {
   const cwd = input.cwd ?? process.cwd()
   const target = input.tool_input?.file_path ?? input.tool_input?.notebook_path
   if (!target) return null
-  const asked = isAbsolute(target) ? target : resolve(cwd, target)
-  let parent = dirname(asked)
-  while (!existsSync(parent)) parent = dirname(parent)
-  const root = findHome(parent)
-  if (!root) return null
-  const isPlain = existsSync(asked) && !lstatSync(asked).isSymbolicLink()
-  const path = relative(root, isPlain ? realpathSync.native(asked) : join(realpathSync.native(parent), relative(parent, asked)))
-  if (path.startsWith('..') || isAbsolute(path) || path.startsWith(`.harness${sep}`)) return null
+  const asked = resolve(cwd, target)
+  const root = findHome(nearestDir(asked))
+  const path = root && pathIn(root, asked)
+  if (!path || path.startsWith('.harness/')) return null
   try {
-    const reason = editBlock(root, readConfig(root), path.split(sep).join('/'))
+    const reason = editBlock(root, readConfig(root), path)
     return reason && deny(reason + elsewhere(root, cwd))
   } catch (error) {
     return deny(`하네스가 확인하지 못했다: ${error.message}`)
@@ -473,14 +482,19 @@ const COMMANDS = {
     if (task) refuse(`열린 작업이 있다: ${task.title}. 끝내거나 cancel로 닫는다.`)
     const title = required(text, '요청을 적는다.')
     if (!KINDS.includes(values.kind)) refuse(`--kind에 ${KINDS.join(' · ')} 가운데 하나를 적는다.`)
-    const base = git(root, 'rev-parse', 'HEAD').trim()
+    let base
+    try {
+      base = git(root, 'rev-parse', '--verify', 'HEAD').trim()
+    } catch {
+      refuse('아직 커밋이 없어 무엇이 바뀌었는지 견줄 수 없다. 사용자에게 묻고 첫 커밋을 먼저 한다.')
+    }
     const startedAt = new Date().toISOString()
     writeJson(taskPath(root), { id: startedAt.replace(/[:.]/g, '-'), title, kind: values.kind, base, startedAt, start: snapshot(root, config, base), searches: [] })
     return `시작했다: ${values.kind} — ${title}\n다음: ${CLI} search <낱말...>`
   },
   quick({ root, text, values }) {
     const why = required(text, '제품의 동작이 바뀌지 않는 까닭을 적는다.')
-    const files = csv(values.files)
+    const files = filesIn(root, values.files)
     if (files.length === 0) refuse('--files에 고칠 파일을 쉼표로 적는다.')
     const record = { why, files, at: new Date().toISOString() }
     writeJson(quickPath(root), record)
@@ -488,7 +502,7 @@ const COMMANDS = {
     return `이번 답을 끝낼 때까지 고칠 수 있다: ${files.join(', ')}\n고친 뒤 이 파일과 관련된 테스트를 돌리고 결과를 말한다.`
   },
   search({ config, root, task, words, values, save }) {
-    const files = csv(values.files)
+    const files = filesIn(root, values.files)
     if (words.length + files.length === 0) refuse('찾을 낱말이나 --files를 적는다.')
     const result = search(root, config, words, files)
     if (task && !task.approval) {
