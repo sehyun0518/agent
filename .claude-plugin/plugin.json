@@ -1,6 +1,6 @@
 {
   "name": "harness",
-  "version": "1.0.0-beta.1",
+  "version": "1.0.0",
   "description": "작업 전에 전에 정한 것과 부딪히는지 알아내고, 언제나 테스트를 거쳐 끝낸다",
   "author": { "name": "sehyun0518" },
   "repository": "https://github.com/sehyun0518/agent"
