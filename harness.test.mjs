@@ -18,8 +18,9 @@ function runHook(root, event, input, plugin = HERE) {
 }
 const doc = (status, scope, rules, more = '') => `---\n상태: ${status}\n범위:\n${scope.map((s) => `  - ${s}`).join('\n')}\n---\n# 문서\n\n## 지킬 것\n- ${rules}\n${more}`
 
-function repo(config = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'nh-'))
+function repo(config = {}, folder = '') {
+  const root = join(mkdtempSync(join(tmpdir(), 'nh-')), folder)
+  mkdirSync(root, { recursive: true })
   const read = (path) => readFileSync(join(root, path), 'utf8')
   const put = (path, text) => {
     mkdirSync(dirname(join(root, path)), { recursive: true })
@@ -100,6 +101,8 @@ test('범위를 파일 이름과 맞춘다', () => {
     ['y.ts', 'src/x/y.ts', true],
     ['app/[id].tsx', 'app/[id].tsx', true],
     ['주간 순위', 'src/a.ts', false],
+    ['src/단어.ts'.normalize('NFC'), 'src/단어.ts'.normalize('NFD'), true],
+    ['src/단어/'.normalize('NFD'), 'src/단어/a.ts'.normalize('NFC'), true],
   ]) assert.equal(matchesScope(scope, path), want, `${scope} ↔ ${path}`)
 })
 
@@ -466,6 +469,44 @@ test('열린 작업이 없으면 설정이 깨져도 끝낼 때 막지 않는다
   const r = repo()
   r.put('.harness/config.json', '{')
   assert.equal(r.stop(), 'allow')
+})
+
+test('같은 폴더를 다른 이름으로 적어도 막는다', () => {
+  const nfd = '한글 Repo'.normalize('NFD')
+  const r = repo({}, nfd)
+  for (const name of ['한글 Repo'.normalize('NFC'), '한글 repo'.normalize('NFD'), '한글 repo'.normalize('NFC')]) {
+    const other = join(dirname(r.root), name)
+    if (!existsSync(other)) continue
+    for (const cwd of [r.root, other]) for (const file of ['src/add.mjs', 'src/new/x.mjs', 'SRC/add.mjs']) {
+      if (file.startsWith('SRC') && !existsSync(join(other, file))) continue
+      assert.match(editFrom(r, cwd, join(other, file)), /열린 작업이 없다/, `${name} ${file}`)
+      assert.doesNotMatch(editFrom(r, cwd, join(other, file)), /에서 명령을 돌린다/)
+    }
+  }
+})
+
+test('결정 문서와 파일 이름의 한글 저장 방식이 달라도 찾고 막는다', () => {
+  const c = (text) => text.normalize('NFC')
+  const d = (text) => text.normalize('NFD')
+  const r = repo({ notCode: [c('자료/')] })
+  r.put(d('docs/wiki/낱말.md'), doc('유효', [c('src/단어.mjs')], c('낱말은 지우지 않는다')))
+  r.put(d('src/단어.mjs'), '1\n')
+  assert.match(r.must('search', c('지우지')).normalize('NFC'), /낱말\.md/)
+  assert.match(r.must('search', d('지우지')).normalize('NFC'), /낱말\.md/)
+  r.put('docs/adr/0002-old.md', d('# 옛것\n\n사라진 기능\n'))
+  assert.match(r.must('search', c('사라진')), /0002-old/)
+  approved(r)
+  assert.match(r.edit(d('src/단어.mjs')).normalize('NFC'), /낱말\.md/)
+  r.must('wiki-result', 'clear', '--read', c('낱말'), '--note', '지우지 않는다')
+  assert.equal(r.edit(d('src/단어.mjs')), 'allow')
+  assert.equal(r.edit(d('자료/a.mjs')), 'allow')
+})
+
+test('한글 저장 방식이 달라도 허락한 파일을 고친다', () => {
+  const r = repo()
+  r.put('src/단어.mjs'.normalize('NFD'), '1\n')
+  r.must('quick', '주석 오타', '--files', 'src/단어.mjs'.normalize('NFC'))
+  assert.equal(r.edit('src/단어.mjs'.normalize('NFD')), 'allow')
 })
 
 test('준비는 저장소에 설정 · 위키 폴더 · 무시 규칙만 만들고, 다시 해도 있던 것을 지킨다', () => {

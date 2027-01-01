@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -24,6 +24,7 @@ const refuse = (message) => {
   throw new Refused(message)
 }
 const required = (value, message) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : refuse(message))
+const nfc = (text) => text.normalize('NFC')
 const sha = (body) => createHash('sha256').update(body).digest('hex')
 const bullets = (items) => items.map((i) => `- ${i}`).join('\n')
 
@@ -32,7 +33,7 @@ const list = (text) => text.split('\0').filter(Boolean)
 
 function findRoot(cwd) {
   try {
-    return git(cwd, 'rev-parse', '--show-toplevel').trim()
+    return realpathSync.native(git(cwd, 'rev-parse', '--show-toplevel').trim())
   } catch {
     return null
   }
@@ -104,7 +105,7 @@ function closeTask(root, task, status) {
   renameSync(taskPath(root), join(done, `${task.id}.json`))
 }
 
-const under = (path, prefixes) => prefixes.some((p) => (p.endsWith('/') ? path.startsWith(p) : path === p))
+const under = (path, prefixes) => prefixes.map(nfc).some((p) => (p.endsWith('/') ? nfc(path).startsWith(p) : nfc(path) === p))
 function isCode(config, path) {
   return !path.endsWith('.md') && !under(path, ['.harness/', '.claude/', ...config.notCode])
 }
@@ -136,7 +137,7 @@ function snapshot(root, config, base) {
 const unquote = (text) => text.trim().replace(/^(["'])(.*)\1$/, '$2')
 
 export function parseDoc(source) {
-  const text = source.replace(/\r\n/g, '\n')
+  const text = nfc(source).replace(/\r\n/g, '\n')
   const front = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text)
   const fields = {}
   let key = null
@@ -179,16 +180,17 @@ function readDocs(root, config, dir) {
     .filter((name) => name.endsWith('.md') && !config.wiki.ignore.includes(`${dir}/${name}`))
     .sort()
     .map((name) => {
-      const text = readFileSync(join(at, name), 'utf8')
-      return { path: `${dir}/${name}`, name: basename(name, '.md'), text, bytes: Buffer.byteLength(text) }
+      const text = nfc(readFileSync(join(at, name), 'utf8'))
+      return { path: `${dir}/${name}`, name: nfc(basename(name, '.md')), text, bytes: Buffer.byteLength(text) }
     })
 }
 const wikiDocs = (root, config) => readDocs(root, config, config.wiki.dir).map((d) => ({ ...d, ...parseDoc(d.text) }))
 const oldDocs = (root, config) => config.wiki.old.flatMap((dir) => readDocs(root, config, dir))
 
-export function matchesScope(entry, path) {
+export function matchesScope(entry, file) {
   if (!/[/*]|\.\w+$/.test(entry)) return false
-  const clean = entry.replace(/^\.\//, '')
+  const path = nfc(file)
+  const clean = nfc(entry).replace(/^\.\//, '')
   if (clean.endsWith('/')) return path.startsWith(clean)
   if (!clean.includes('/') && !clean.includes('*')) return basename(path) === clean
   const pattern = clean
@@ -205,7 +207,7 @@ function wordPattern(word) {
 }
 
 export function search(root, config, words, files = []) {
-  const needles = words.filter((w) => /[^\s_-]/.test(w)).map((w) => ({ word: w.toLowerCase(), pattern: wordPattern(w) }))
+  const needles = words.map(nfc).filter((w) => /[^\s_-]/.test(w)).map((w) => ({ word: w.toLowerCase(), pattern: wordPattern(w) }))
   const wiki = wikiDocs(root, config)
   const old = oldDocs(root, config)
   const found = new Map()
@@ -249,7 +251,7 @@ export function search(root, config, words, files = []) {
 const guards = (doc) => doc.status === '유효' && doc.rules !== ''
 
 function findDoc(root, config, ref) {
-  const name = basename(ref.trim(), '.md')
+  const name = nfc(basename(ref.trim(), '.md'))
   return [...wikiDocs(root, config), ...oldDocs(root, config)].find((d) => d.name === name || d.path === ref.trim()) ?? refuse(`문서를 찾지 못했다: ${ref}`)
 }
 
@@ -286,12 +288,12 @@ function startBlock(root, task) {
 
 function editBlock(root, config, path) {
   if (!isCode(config, path) || TEST_FILE.test(path)) return null
-  if (readJson(quickPath(root))?.files.includes(path)) return null
+  if (readJson(quickPath(root))?.files.some((f) => nfc(f) === nfc(path))) return null
   const task = readTask(root)
   const block = startBlock(root, task)
   if (block) return block
-  const known = [...task.wiki.read, ...task.approval.rules.map((r) => `${config.wiki.dir}/${r.doc}.md`)]
-  const unread = wikiDocs(root, config).filter((d) => guards(d) && !known.includes(d.path) && d.scope.some((s) => matchesScope(s, path)))
+  const known = [...task.wiki.read, ...task.approval.rules.map((r) => `${config.wiki.dir}/${r.doc}.md`)].map(nfc)
+  const unread = wikiDocs(root, config).filter((d) => guards(d) && !known.includes(nfc(d.path)) && d.scope.some((s) => matchesScope(s, path)))
   if (unread.length === 0) return null
   return `${path}은 아직 확인하지 않은 문서의 범위다: ${unread.map((d) => d.path).join(', ')}. 읽고 ${CLI} wiki-result clear --read <문서> --note "<까닭>"으로 적는다. 부딪히면 conflict로 적고 사용자에게 묻는다.`
 }
@@ -369,7 +371,8 @@ function hookEdit(input) {
   while (!existsSync(parent)) parent = dirname(parent)
   const root = findHome(parent)
   if (!root) return null
-  const path = relative(realpathSync(root), join(realpathSync(parent), relative(parent, asked)))
+  const isPlain = existsSync(asked) && !lstatSync(asked).isSymbolicLink()
+  const path = relative(root, isPlain ? realpathSync.native(asked) : join(realpathSync.native(parent), relative(parent, asked)))
   if (path.startsWith('..') || isAbsolute(path) || path.startsWith(`.harness${sep}`)) return null
   try {
     const reason = editBlock(root, readConfig(root), path.split(sep).join('/'))
