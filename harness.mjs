@@ -552,16 +552,17 @@ const COMMANDS = {
     const code = () => (task ? snapshot(root, config, task.base).code : null)
     const before = code()
     const results = await runTests(root, config, task?.id ?? 'no-task')
+    const record = (green) => (!task || save({ green }) ? '' : '\n\n테스트하는 동안 작업이 닫혀서 결과를 적지 않았다.')
     const failed = results.filter((r) => r.exit !== 0)
     const passed = results.filter((r) => r.exit === 0)
     if (failed.length > 0) {
-      if (task) save({ green: undefined })
+      const note = record(undefined)
       const good = passed.length > 0 ? `\n\n통과\n${bullets(passed.map((r) => r.command))}` : ''
-      refuse(failed.map((r) => `실패 (exit ${r.exit}) ${r.command}\n${r.tail}\n전체 출력 ${r.log}`).join('\n\n') + good)
+      refuse(failed.map((r) => `실패 (exit ${r.exit}) ${r.command}\n${r.tail}\n전체 출력 ${r.log}`).join('\n\n') + good + note)
     }
     if (code() !== before) refuse('테스트를 돌리는 동안 코드가 바뀌었다. 다시 돌린다.')
-    if (task) save({ green: { commands: results.map((r) => r.command), code: before } })
-    return `모두 통과했다.\n${results.map((r) => `- ${r.command}\n${r.tail.split('\n').slice(-6).join('\n')}`).join('\n')}`
+    const note = record({ commands: results.map((r) => r.command), code: before })
+    return `모두 통과했다.\n${results.map((r) => `- ${r.command}\n${r.tail.split('\n').slice(-6).join('\n')}`).join('\n')}${note}`
   },
   review({ root, config, task, text, values, save }) {
     if (!['ok', 'fix', 'no'].includes(text)) refuse('ok(된다) · fix(고치면 된다) · no(안 된다) 가운데 하나를 적는다.')
@@ -625,7 +626,12 @@ async function main(argv) {
   }
   const task = readTask(root)
   if (!task && !WITHOUT_TASK.includes(name)) refuse(`열린 작업이 없다. ${CLI} start "<요청>" --kind <종류>`)
-  const save = (patch) => writeJson(taskPath(root), { ...task, ...patch })
+  const save = (patch) => {
+    const now = readJson(taskPath(root))
+    if (now?.id !== task.id) return false
+    writeJson(taskPath(root), { ...now, ...patch })
+    return true
+  }
   return COMMANDS[name]({ root, config, task, save, values: parsed.values, words: parsed.positionals, text: parsed.positionals.join(' ') })
 }
 

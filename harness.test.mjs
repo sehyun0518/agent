@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -334,6 +334,49 @@ test('테스트는 동시에 돌리고 alone은 따로 돌린다', () => {
   const wait = (own, other) => `touch ${own}; for i in $(seq 50); do [ -e ${other} ] && exit 0; sleep 0.1; done; exit 1`
   const r = repo({ test: [wait('.a', '.b'), wait('.b', '.a'), { run: 'echo $$ > .c; sleep 0.3; rm .c', alone: true }, { run: '[ ! -e .c ]', alone: true }] })
   r.must('test')
+})
+
+async function during(r, work) {
+  const child = spawn(BIN, ['test'], { cwd: r.root })
+  let text = ''
+  for (const out of [child.stdout, child.stderr]) out.on('data', (d) => (text += d))
+  const closed = new Promise((done) => child.on('close', done))
+  for (let i = 0; i < 100 && !existsSync(join(r.root, '.harness/state/on')); i++) await new Promise((done) => setTimeout(done, 50))
+  work()
+  r.put('.harness/state/go', '')
+  return { ok: (await closed) === 0, text }
+}
+const waits = (exit) => ({ test: [`touch .harness/state/on; for i in $(seq 100); do [ -e .harness/state/go ] && break; sleep 0.05; done; echo 결과; exit ${exit}`] })
+
+test('테스트가 도는 동안 적은 것을 지우지 않는다', async () => {
+  for (const exit of [0, 1]) {
+    const r = repo(waits(exit))
+    approved(r)
+    const ran = await during(r, () => {
+      r.must('wiki-result', 'clear', '--read', 'record', '--note', '기록 확인')
+      r.must('pause', '답을 기다린다')
+    })
+    assert.equal(ran.ok, exit === 0)
+    const task = JSON.parse(r.read('.harness/state/task.json'))
+    assert.equal(task.paused.why, '답을 기다린다')
+    assert.ok(task.wiki.read.includes('docs/wiki/record.md'))
+    assert.equal(Boolean(task.green), exit === 0)
+  }
+})
+
+test('테스트가 도는 동안 닫은 작업을 되살리지 않고, 새 작업에 옛 결과를 적지 않는다', async () => {
+  for (const exit of [0, 1]) {
+    const r = repo(waits(exit))
+    checked(r)
+    const ran = await during(r, () => {
+      r.must('cancel', '그만')
+      if (exit === 1) r.must('start', '다른 일', '--kind', '버그')
+    })
+    assert.equal(ran.ok, exit === 0)
+    assert.match(ran.text, /결과[\s\S]*작업이 닫혀/)
+    if (exit === 0) assert.ok(!existsSync(join(r.root, '.harness/state/task.json')))
+    else assert.equal(JSON.parse(r.read('.harness/state/task.json')).title, '다른 일')
+  }
 })
 
 test('취소는 설계에 까닭을 남기게 하고, 바뀐 코드는 두고 알린다', () => {
