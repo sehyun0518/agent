@@ -11,8 +11,8 @@ const CLI = 'harness'
 const STATES = ['유효', '제안', '끝남', '취소됨', '대체됨']
 const KINDS = ['버그', '새 기능', '기존 변경']
 const TEST_FILE = /[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|(^|\/)(tests?|__tests__|e2e)\//
-const DESIGN = ['바라는 결과', '방법', '바꿀 곳', '제가 정한 것', '앞으로 지킬 것', '테스트할 값']
-const APPROVED = ['방법', '바꿀 곳', '앞으로 지킬 것']
+const DESIGN = ['바라는 결과', '방법', '바꿀 곳', '제가 정한 것', '앞으로 지킬 것', '함께 고칠 문서', '테스트할 값']
+const APPROVED = ['방법', '바꿀 곳', '앞으로 지킬 것', '함께 고칠 문서']
 const DEFAULTS = {
   wiki: { dir: 'docs/wiki', old: ['docs/adr'], agentReadKB: null, ignore: ['docs/adr/README.md'] },
   test: [],
@@ -259,12 +259,21 @@ function findDoc(root, config, ref) {
 const RULE_LINE = /^[-*]\s+\[\[([^\]|#]+)[^\]]*\]\]\s*[:：—-]\s*(.+)$/
 const squash = (text) => text.replace(/\s+/g, ' ').trim()
 
-function futureRules(doc) {
-  const lines = (doc.sections['앞으로 지킬 것'] ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
+function docLines(doc, section) {
+  const lines = (doc.sections[section] ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
   if (lines.length === 1 && /^([-*]\s+)?없음\.?$/.test(lines[0])) return []
   return lines.map((line) => {
     const m = RULE_LINE.exec(line)
-    return m ? { doc: basename(m[1].trim(), '.md'), text: squash(m[2]) } : refuse(`「앞으로 지킬 것」은 한 줄에 하나씩 「- [[문서]]: 지킬 것」으로 적거나 「없음」으로 적는다: ${line}`)
+    return m ? { doc: basename(m[1].trim(), '.md'), text: squash(m[2]) } : refuse(`「${section}」은 한 줄에 하나씩 「- [[문서]]: 내용」으로 적거나 「없음」으로 적는다: ${line}`)
+  })
+}
+const futureRules = (doc) => docLines(doc, '앞으로 지킬 것')
+
+function relatedDocs(root, config, design) {
+  const docs = wikiDocs(root, config)
+  return docLines(design, '함께 고칠 문서').map(({ doc: name }) => {
+    const doc = docs.find((d) => d.name === name)
+    return doc?.status === '유효' ? doc.path : refuse(`「함께 고칠 문서」에 적은 것이 위키의 「유효」 문서가 아니다: ${name}`)
   })
 }
 const approvedPart = (doc) => sha(APPROVED.map((s) => doc.sections[s] ?? '').join('\0'))
@@ -281,7 +290,7 @@ function startBlock(root, task) {
   if (!task.approval) return '사용자가 설계를 승인하지 않았다. 설계 문서를 보여 주고 승인받은 뒤 approve로 적는다.'
   const design = readDesign(root, task)
   if (!design) return `설계 문서가 없다: ${task.design.path}`
-  if (approvedPart(design) !== task.approval.part) return '승인받은 뒤 설계의 방법 · 바꿀 곳 · 앞으로 지킬 것이 달라졌다. design부터 다시 하고 승인받는다.'
+  if (approvedPart(design) !== task.approval.part) return '승인받은 뒤 설계의 방법 · 바꿀 곳 · 앞으로 지킬 것 · 함께 고칠 문서가 달라졌다. design부터 다시 하고 승인받는다.'
   return null
 }
 
@@ -310,6 +319,9 @@ function openItems(root, config, task) {
   for (const rule of task.approval.rules) {
     const doc = docs.find((d) => d.name === rule.doc)
     if (!doc || !guards(doc) || !squash(doc.rules).includes(rule.text)) open.push(`[[${rule.doc}]]의 「지킬 것」에 승인받은 내용이 없거나 문서가 「유효」가 아니다: ${rule.text}`)
+  }
+  for (const path of task.approval.related ?? []) {
+    if (fileHash(root, path) === task.related[path]) open.push(`함께 고치기로 한 문서가 그대로다: ${path}`)
   }
   for (const doc of task.wiki.changing ?? []) {
     if (doc.path.startsWith(`${config.wiki.dir}/`)) {
@@ -550,15 +562,20 @@ const COMMANDS = {
     const empty = DESIGN.filter((s) => !doc.sections[s])
     if (empty.length > 0) refuse(`비었거나 없는 칸: ${empty.join(' · ')}`)
     futureRules(doc)
+    relatedDocs(root, config, doc)
     save({ design: { path, hash: sha(source) }, approval: undefined })
     return `적었다: ${path}\n문서 내용을 사용자에게 보여 주고 승인을 묻는다. 답을 받기 전에는 approve를 쓰지 않는다.`
   },
-  approve({ root, task, values, save }) {
+  approve({ root, config, task, values, save }) {
     if (!task.design) refuse(`설계 문서가 먼저다: ${CLI} design <문서>`)
     const answer = required(values.answer, '--answer에 사용자의 말을 그대로 적는다.')
     if (fileHash(root, task.design.path) !== task.design.hash) refuse('보여 준 뒤에 설계 문서가 바뀌었다. design부터 다시 한다.')
     const doc = readDesign(root, task)
-    save({ approval: { answer, part: approvedPart(doc), rules: futureRules(doc), at: new Date().toISOString() } })
+    const related = relatedDocs(root, config, doc)
+    save({
+      related: { ...Object.fromEntries(related.map((path) => [path, fileHash(root, path)])), ...task.related },
+      approval: { answer, part: approvedPart(doc), rules: futureRules(doc), related, at: new Date().toISOString() },
+    })
     return '적었다. harness:tdd 스킬을 읽고 테스트부터 쓴다.'
   },
   async test({ root, config, task, save }) {

@@ -62,8 +62,8 @@ function repo(config = {}, folder = '') {
   return { root, read, put, git, run, must, refused, hook, edit, stop, session }
 }
 
-const design = ({ status = '제안', way = '더하기로 바꾼다', rules = '없음', values = '| 1, 2 | 3 |' } = {}) =>
-  `---\n종류: 설계\n상태: ${status}\n---\n# 덧셈\n\n## 바라는 결과\n맞게 더한다\n\n## 방법\n${way}\n\n## 바꿀 곳\nsrc/add.mjs\n\n## 제가 정한 것\n- 없음\n\n## 앞으로 지킬 것\n${rules}\n\n## 테스트할 값\n${values}\n`
+const design = ({ status = '제안', way = '더하기로 바꾼다', rules = '없음', related = '없음', values = '| 1, 2 | 3 |' } = {}) =>
+  `---\n종류: 설계\n상태: ${status}\n---\n# 덧셈\n\n## 바라는 결과\n맞게 더한다\n\n## 방법\n${way}\n\n## 바꿀 곳\nsrc/add.mjs\n\n## 제가 정한 것\n- 없음\n\n## 앞으로 지킬 것\n${rules}\n\n## 함께 고칠 문서\n${related}\n\n## 테스트할 값\n${values}\n`
 const FIXED = 'export const add = (a, b) => a + b\n'
 
 function checked(r) {
@@ -273,6 +273,43 @@ test('보여 준 뒤 바뀐 설계는 승인되지 않고, 승인 뒤 방법이 
   assert.equal(r.edit('src/add.mjs'), 'allow')
   r.put('docs/wiki/fix-add.md', design({ way: '다른 방법' }))
   assert.match(r.edit('src/add.mjs'), /달라졌다/)
+})
+
+test('함께 고칠 문서는 위키의 유효 문서만 적는다', () => {
+  const r = repo()
+  checked(r)
+  r.put('docs/wiki/done.md', doc('끝남', ['src/add.mjs'], '옛 설계'))
+  const refused = (related, pattern) => {
+    r.put('docs/wiki/fix-add.md', design({ related }))
+    r.refused(pattern, 'design', 'fix-add')
+  }
+  refused('', /함께 고칠 문서/)
+  refused('- 순위 문서', /한 줄에 하나씩[\s\S]*순위 문서/)
+  refused('- [[rnak]]: 설명', /「유효」 문서가 아니다: rnak/)
+  refused('- [[0001-old]]: 설명', /「유효」 문서가 아니다: 0001-old/)
+  refused('- [[done]]: 설명', /「유효」 문서가 아니다: done/)
+  r.put('docs/wiki/fix-add.md', design({ related: '- [[rank]]: 합을 쓰는 설명' }))
+  r.must('design', 'fix-add')
+})
+
+test('함께 고치기로 한 문서가 그대로면 끝나지 않고, 고친 뒤 다시 승인받아도 고친 것으로 본다', () => {
+  const r = repo()
+  const related = '- [[rank]]: 합을 쓰는 설명\n- [[record]]: 파일 경로'
+  built(r, { related })
+  r.put('docs/wiki/fix-add.md', design({ status: '끝남', related }))
+  r.refused(/함께 고치기로 한 문서가 그대로다: docs\/wiki\/rank\.md[\s\S]*함께 고치기로 한 문서가 그대로다: docs\/wiki\/record\.md/, 'finish')
+  r.put('docs/wiki/rank.md', `${r.read('docs/wiki/rank.md')}\n합은 더해서 얻는다\n`)
+  const open = r.run('finish').text
+  assert.match(open, /record\.md/)
+  assert.doesNotMatch(open, /rank\.md/)
+  const one = '- [[rank]]: 합을 쓰는 설명'
+  r.put('docs/wiki/fix-add.md', design({ status: '끝남', related: one }))
+  r.refused(/달라졌다/, 'finish')
+  r.put('docs/wiki/fix-add.md', design({ related: one }))
+  r.must('design', 'fix-add')
+  r.must('approve', '--answer', '응')
+  r.put('docs/wiki/fix-add.md', design({ status: '끝남', related: one }))
+  r.must('finish')
 })
 
 test('끝낼 때 테스트 · 검토 · 설계 상태 · 지킬 것을 본다', () => {
