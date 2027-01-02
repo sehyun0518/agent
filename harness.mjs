@@ -14,7 +14,7 @@ const TEST_FILE = /[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|(^|\/)(tests?|
 const DESIGN = ['바라는 결과', '방법', '바꿀 곳', '제가 정한 것', '앞으로 지킬 것', '함께 고칠 문서', '테스트할 값']
 const APPROVED = ['방법', '바꿀 곳', '앞으로 지킬 것', '함께 고칠 문서']
 const DEFAULTS = {
-  wiki: { dir: 'docs/wiki', old: ['docs/adr'], agentReadKB: null, ignore: ['docs/adr/README.md'] },
+  wiki: { dir: 'docs/wiki', old: ['docs/adr'], agentReadKB: null, staleCommits: 5, ignore: ['docs/adr/README.md'] },
   test: [],
   notCode: ['docs/'],
 }
@@ -53,13 +53,14 @@ function readConfig(root) {
   if (!isObject(raw)) wrong('내용은 { }로 감싼다.')
   if (raw.wiki !== undefined && !isObject(raw.wiki)) wrong('wiki는 { }로 감싼다.')
   const config = { ...DEFAULTS, ...raw, wiki: { ...DEFAULTS.wiki, ...raw.wiki } }
-  const { dir, old, ignore, agentReadKB: kb } = config.wiki
+  const { dir, old, ignore, agentReadKB: kb, staleCommits: stale } = config.wiki
   if (!Array.isArray(config.test)) wrong('test는 목록이어야 한다. 예: ["npm test"]')
   for (const [name, value] of [['notCode', config.notCode], ['wiki.old', old], ['wiki.ignore', ignore]]) {
     if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) wrong(`${name}는 목록이어야 한다. 예: ["docs/"]`)
   }
   if (typeof dir !== 'string' || dir.trim() === '') wrong('wiki.dir에는 폴더를 적는다.')
   if (kb !== null && !(typeof kb === 'number' && kb >= 0)) wrong('wiki.agentReadKB는 0 이상의 수나 null이다.')
+  if (stale !== null && !(Number.isInteger(stale) && stale >= 1)) wrong('wiki.staleCommits는 1 이상의 정수나 null이다.')
   config.test = config.test.map((t) => (typeof t === 'string' ? { run: t, alone: false } : { run: t?.run, alone: t?.alone === true }))
   if (config.test.some((t) => typeof t.run !== 'string' || t.run.trim() === '')) wrong('test에는 명령이나 {"run": 명령, "alone": true}를 적는다.')
   return config
@@ -187,17 +188,18 @@ function readDocs(root, config, dir) {
 const wikiDocs = (root, config) => readDocs(root, config, config.wiki.dir).map((d) => ({ ...d, ...parseDoc(d.text) }))
 const oldDocs = (root, config) => config.wiki.old.flatMap((dir) => readDocs(root, config, dir))
 
-export function matchesScope(entry, file) {
-  const path = nfc(file)
+function scopeMatcher(entry) {
   const clean = nfc(entry).replace(/^\.\//, '')
-  if (clean.endsWith('/')) return path.startsWith(clean)
-  if (!clean.includes('/') && !clean.includes('*')) return basename(path) === clean
+  if (clean.endsWith('/')) return (path) => path.startsWith(clean)
+  if (!clean.includes('/') && !clean.includes('*')) return (path) => basename(path) === clean
   const pattern = clean
     .split(/(\*\*\/|\*\*|\*)/)
     .map((p) => ({ '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*' })[p] ?? p.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
     .join('')
-  return new RegExp(`^${pattern}$`).test(path)
+  const whole = new RegExp(`^${pattern}$`)
+  return (path) => whole.test(path)
 }
+export const matchesScope = (entry, file) => scopeMatcher(entry)(nfc(file))
 
 function wordPattern(word) {
   const letters = [...word.replace(/[\s_-]+/g, '')].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
@@ -245,6 +247,77 @@ export function search(root, config, words, files = []) {
   const bytes = all.reduce((n, f) => n + f.bytes, 0)
   const limit = config.wiki.agentReadKB
   return { found: all, bytes, reader: all.length > 0 && limit !== null && bytes > limit * 1000 ? 'agent' : 'self' }
+}
+
+const isPath = (entry) => !/\s/.test(entry) && (/\.\w+$/.test(entry) || /^[\x21-\x7e]*[/*][\x21-\x7e]*$/.test(entry))
+
+function brokenLinks(root, names, doc) {
+  const body = doc.text.replace(/^(```|~~~)[\s\S]*?^\1/gm, '').replace(/`[^`\n]*`/g, '')
+  const wiki = [...body.matchAll(/\[\[([^\]|#]+)[^\]]*\]\]/g)].map((m) => m[1].trim()).filter((l) => !names.has(basename(l, '.md')))
+  const files = [...body.matchAll(/\]\((?!\w+:)([^)#\s]+\.md)/g)].map((m) => m[1]).filter((l) => !existsSync(join(root, dirname(doc.path), l)) && !names.has(basename(l, '.md')))
+  return [...new Set([...wiki, ...files])]
+}
+
+function wikiErrors(root, config) {
+  const names = new Set([config.wiki.dir, ...config.wiki.old].filter((dir) => existsSync(join(root, dir))).flatMap((dir) => readdirSync(join(root, dir)).filter((n) => n.endsWith('.md')).map((n) => nfc(basename(n, '.md')))))
+  const files = list(git(root, 'ls-files', '--cached', '--others', '--exclude-standard', '-z')).filter((f) => existsSync(join(root, f))).map(nfc)
+  const exists = (entry) => files.some(scopeMatcher(entry)) || statSync(join(root, entry), { throwIfNoEntry: false })?.isFile()
+  return wikiDocs(root, config).flatMap((doc) => {
+    if (!STATES.includes(doc.status)) return [`${doc.path}: 상태가 ${STATES.join(' · ')} 가운데 하나가 아니다 — ${doc.status || '없음'}`]
+    if (doc.status !== '유효') return []
+    const links = brokenLinks(root, names, doc)
+    const scope = doc.scope.filter((s) => isPath(s) && !exists(s))
+    return [
+      ...(links.length > 0 ? [`${doc.path}: 없는 문서로 이어진다 — ${links.join(', ')}`] : []),
+      ...(scope.length > 0 ? [`${doc.path}: 범위에 맞는 파일이 없다 — ${scope.join(', ')}`] : []),
+    ]
+  })
+}
+
+function hasCommit(root) {
+  try {
+    return git(root, 'rev-parse', '--verify', 'HEAD') !== ''
+  } catch {
+    return false
+  }
+}
+
+function commitsAfter(commits, from) {
+  const known = new Set()
+  const left = [from]
+  while (left.length > 0) {
+    const id = left.pop()
+    if (known.has(id)) continue
+    known.add(id)
+    left.push(...(commits.get(id)?.parents ?? []))
+  }
+  return [...commits].filter(([id]) => !known.has(id)).map(([, commit]) => commit.files)
+}
+
+function codeChanges(root, config, docs) {
+  const counts = new Map()
+  const valid = docs.filter((d) => d.status === '유효' && d.scope.length > 0)
+  if (config.wiki.staleCommits === null || valid.length === 0 || !hasCommit(root)) return counts
+  const log = (...args) =>
+    git(root, '-c', 'core.quotepath=off', 'log', '--no-renames', '--name-only', '--format=%x00%H %P', ...args)
+      .split('\0')
+      .slice(1)
+      .map((part) => part.split('\n').filter(Boolean))
+      .map(([ids, ...files]) => ({ ids: ids.trim().split(' '), files }))
+  const last = new Map()
+  for (const { ids, files } of log('--', config.wiki.dir)) for (const f of files.map(nfc)) if (!last.has(f)) last.set(f, ids[0])
+  const editing = new Set(changedFiles(root, 'HEAD').map(nfc))
+  const committed = valid.map((doc) => ({ doc, from: last.get(nfc(doc.path)) })).filter(({ doc, from }) => from && !editing.has(nfc(doc.path)))
+  if (committed.length === 0) return counts
+  const commits = new Map(log('HEAD').map(({ ids: [id, ...parents], files }) => [id, { parents, files: files.filter((f) => isCode(config, f) && !TEST_FILE.test(f)).map(nfc) }]))
+  const after = new Map()
+  for (const { doc, from } of committed) {
+    if (!after.has(from)) after.set(from, commitsAfter(commits, from))
+    const scope = doc.scope.map(scopeMatcher)
+    const count = after.get(from).filter((files) => files.some((f) => scope.some((matches) => matches(f)))).length
+    if (count > 0) counts.set(doc.path, count)
+  }
+  return counts
 }
 
 const guards = (doc) => doc.status === '유효' && doc.rules !== ''
@@ -466,7 +539,7 @@ function init() {
   return `준비했다: ${root}\n.harness/config.json의 test에 전체 테스트 명령을 적는다.`
 }
 
-function showSearch(config, result, all) {
+function showSearch(config, result, all, changes) {
   if (result.found.length === 0) return '걸린 문서가 없다. 다른 낱말로 한 번 더 찾는다.'
   const wiki = result.found.filter((f) => f.wiki)
   const old = result.found.filter((f) => !f.wiki)
@@ -475,6 +548,7 @@ function showSearch(config, result, all) {
   for (const { doc, why } of wiki) {
     lines.push(`${doc.path} — ${doc.title}\n  상태 ${doc.status || '없음'} · ${why.join(' · ')}`)
     if (!STATES.includes(doc.status)) lines.push(`  ⚠ 상태는 ${STATES.join(' · ')} 가운데 하나다. 지금은 훅이 이 문서를 보지 않는다.`)
+    if (changes.get(doc.path) >= config.wiki.staleCommits) lines.push(`  ⚠ 이 문서를 고친 뒤 범위의 코드가 ${changes.get(doc.path)}번 바뀌었다. 지금 코드와 맞는지 보고 쓴다.`)
     if (doc.rules) lines.push(`  지킬 것\n${doc.rules.replace(/^/gm, '    ')}`)
   }
   for (const { doc, why, parts } of shown) {
@@ -522,7 +596,22 @@ const COMMANDS = {
       const record = { words, files, found: result.found.length, KB: Math.round(result.bytes / 100) / 10, reader: result.reader }
       save({ searches: [...task.searches, record] })
     }
-    return showSearch(config, result, values.all)
+    const shown = result.found.filter((f) => f.wiki).map((f) => f.doc)
+    return showSearch(config, result, values.all, codeChanges(root, config, shown))
+  },
+  'wiki-check'({ root, config }) {
+    const docs = wikiDocs(root, config)
+    const limit = config.wiki.staleCommits
+    const changes = codeChanges(root, config, docs)
+    const old = [...changes].filter(([, n]) => n >= limit).sort((a, b) => b[1] - a[1])
+    const show = (items) => bullets(items.length > 0 ? items : ['없음'])
+    return [
+      `문서 ${docs.length}개를 봤다.`,
+      `고쳐야 함\n${show(wikiErrors(root, config))}`,
+      limit === null
+        ? '확인 필요 — 꺼져 있다 (wiki.staleCommits)'
+        : `확인 필요 — 문서를 고친 뒤 범위의 코드가 ${limit}번 이상 바뀜\n${show(old.map(([path, n]) => `${path}: ${n}번`))}\n기준보다 적게 바뀐 문서 ${changes.size - old.length}개`,
+    ].join('\n\n')
   },
   'wiki-result'({ config, root, task, text, values, save }) {
     if (!['clear', 'conflict'].includes(text)) refuse('clear나 conflict를 적는다.')
@@ -633,7 +722,7 @@ const COMMANDS = {
     return `끝났다. 기록 .harness/state/done/${task.id}.json\n결과를 모두 알리고 PR까지 · 커밋만 · 그대로 두기를 묻는다.`
   },
 }
-const WITHOUT_TASK = ['start', 'quick', 'search', 'test']
+const WITHOUT_TASK = ['start', 'quick', 'search', 'wiki-check', 'test']
 
 async function main(argv) {
   const [name, ...rest] = argv
