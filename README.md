@@ -17,7 +17,7 @@ Node.js 22 이상과 git이 필요하다. Claude Code에서 돌린다.
 
 ```json
 {
-  "wiki": { "dir": "docs/wiki", "old": ["docs/adr"], "agentReadKB": null, "ignore": ["docs/adr/README.md"] },
+  "wiki": { "dir": "docs/wiki", "old": ["docs/adr"], "agentReadKB": null, "staleCommits": 5, "ignore": ["docs/adr/README.md"] },
   "test": ["npm run lint", "npm test", { "run": "npm run e2e", "alone": true }],
   "notCode": ["docs/"]
 }
@@ -27,6 +27,7 @@ Node.js 22 이상과 git이 필요하다. Claude Code에서 돌린다.
 |---|---|
 | `wiki.old` | 고치지 않고 찾기만 하는 옛 기록 폴더 |
 | `wiki.agentReadKB` | `null`(처음 값)은 언제나 대화하던 AI가 직접 읽는다. 수를 적으면 읽을 양이 그 KB보다 클 때 `wiki-reader`가 읽고, `0`은 언제나 `wiki-reader` |
+| `wiki.staleCommits` | 문서를 고친 뒤 범위의 코드가 이 수만큼 바뀌면 낡았을 수 있다고 알린다. 적게 적을수록 많이 알린다. `null`이면 끈다 |
 | `wiki.ignore` | 찾을 때 뺄 파일. 문서 목록 파일을 적는다 |
 | `test` | 전체 테스트 명령. 동시에 돌린다. `alone`은 따로 돌린다 |
 | `notCode` | 승인 없이 고쳐도 되는 곳. 폴더는 `/`로 끝낸다. `.md`는 언제나 고칠 수 있다 |
@@ -42,6 +43,15 @@ Node.js 22 이상과 git이 필요하다. Claude Code에서 돌린다.
 | `skills/` | `flow`(동작이 바뀌는 일의 여섯 단계) · `wiki` · `debug` · `tdd` |
 | `agents/` | `wiki-reader` · `reviewer`. 읽기만 한다 |
 | `harness.mjs` | 훅 셋과 명령이 하는 일 |
+
+## 위키 검사
+
+`harness wiki-check`는 AI 없이 문서를 본다. 알리기만 하고 작업을 막지 않는다.
+
+- **고쳐야 함** — 없는 문서로 이어진 링크, 범위에 맞는 파일이 없음, 잘못 적은 상태
+- **확인 필요** — 문서를 마지막으로 고친 뒤 범위의 코드가 `wiki.staleCommits`번 이상 바뀜. 테스트 파일은 세지 않는다. 문서를 고치거나 `확인: 2027-01-02`처럼 적고 커밋하면 사라진다
+
+상태 말고는 「유효」 문서만 본다. 문서끼리 뜻이 어긋나는 것은 찾지 못한다.
 
 ## 막지 못하는 것
 
