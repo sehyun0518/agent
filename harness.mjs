@@ -361,8 +361,7 @@ const RULE_LINE = /^[-*]\s+\[\[([^\]|#]+)[^\]]*\]\]\s*[:：—-]\s*(.+)$/
 const squash = (text) => text.replace(/\s+/g, ' ').trim()
 
 function docLines(doc, section) {
-  const lines = (doc.sections[section] ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
-  if (lines.length === 1 && /^([-*]\s+)?(없음|none)\.?$/i.test(lines[0])) return []
+  const lines = (doc.sections[section] ?? '').split('\n').map((l) => l.trim()).filter((l) => l !== '' && !/^([-*]\s+)?(없음|none)\.?$/i.test(l))
   return lines.map((line) => {
     const m = RULE_LINE.exec(line)
     return m ? { doc: basename(m[1].trim(), '.md'), text: squash(m[2]) } : refuse(`「${section}」은 한 줄에 하나씩 「- [[문서]]: 내용」으로 적거나 「없음」으로 적는다: ${line}`)

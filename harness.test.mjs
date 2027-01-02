@@ -378,6 +378,8 @@ test('설계는 칸이 다 차고 제안 상태여야 한다', () => {
   r.refused(/테스트할 값/, 'design', 'fix-add')
   r.put('docs/wiki/fix-add.md', design({ status: '유효' }))
   r.refused(/제안/, 'design', 'fix-add')
+  r.put('docs/wiki/fix-add.md', `${design()}\n## New rules\nNone\n\n## 함께 고칠 문서\n- 없음\n`)
+  r.must('design', 'fix-add')
   r.put('docs/wiki/fix-add.md', design({ rules: '- 그냥 지키기' }))
   r.refused(/한 줄에 하나씩/, 'design', 'fix-add')
 })
