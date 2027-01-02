@@ -6,7 +6,7 @@ mkdir -p "$1/work" "$1/log"
 out=$(cd "$1" && pwd); tool=$2; task=$3; name=$tool-$task
 case $tool in
   plain) plugin=() ;;
-  superpowers) plugin=(--plugin-dir "${SUPERPOWERS_DIR:?folder of the Superpowers plugin}") ;;
+  superpowers) dir=$(cd "${SUPERPOWERS_DIR:?folder of the Superpowers plugin}" && pwd); plugin=(--plugin-dir "$dir") ;;
   precedent) plugin=(--plugin-dir "$here/..") ;;
   *) echo "unknown tool: $tool" >&2; exit 1 ;;
 esac

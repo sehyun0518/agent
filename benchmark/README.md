@@ -48,4 +48,4 @@ SUPERPOWERS_DIR=/path/to/superpowers benchmark/run.sh /tmp/result superpowers t0
 node benchmark/blind.mjs /tmp/result
 ```
 
-`blind.mjs` writes `items.txt` for the graders and `mapping.json`, which says which tool gave which answer. The scripts are a tidied version of the ones used for the result above.
+`blind.mjs` writes `items1.txt` and `items2.txt` for the graders and `mapping.json`, which says which tool gave which answer. The scripts are a tidied version of the ones used for the result above.

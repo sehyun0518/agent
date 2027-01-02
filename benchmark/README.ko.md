@@ -48,4 +48,4 @@ SUPERPOWERS_DIR=/path/to/superpowers benchmark/run.sh /tmp/result superpowers t0
 node benchmark/blind.mjs /tmp/result
 ```
 
-`blind.mjs`는 채점용 `items.txt`와, 어느 도구의 답인지 적은 `mapping.json`을 만듭니다. 위 결과에 쓴 스크립트를 정리한 것입니다.
+`blind.mjs`는 채점용 `items1.txt`, `items2.txt`와, 어느 도구의 답인지 적은 `mapping.json`을 만듭니다. 위 결과에 쓴 스크립트를 정리한 것입니다.
