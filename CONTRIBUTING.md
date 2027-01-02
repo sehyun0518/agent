@@ -21,7 +21,7 @@ You need Node.js 22 or later, git, and Claude Code. There is nothing to install.
 ```bash
 git clone https://github.com/sehyun0518/precedent-harness.git
 cd precedent-harness
-node --test
+node --test precedent.test.mjs
 claude plugin validate .
 ```
 

@@ -1,0 +1,602 @@
+[
+ {
+  "task": "t01",
+  "tool": "plain",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.13,
+  "answer": "I haven't changed anything yet, because the two numbers aren't true duplicates, and removing the copy would break an active pricing decision.\n\n`docs/wiki/price-changes.md` says a borrower keeps the terms from the day they took the tool: \"If we change the price on Tuesday, they still pay what the slip said on Monday, until that drill is back.\" New prices only count from the next loan.\n\n`loan.lateRateCents` is what makes that work, as it's the only record of the rate at checkout. If `lateFee` read `tool.lateRateCents`, a price change would apply to every open loan, including late days already accrued. For example, if a tool goes from $1 to $2 a day while a loan is 3 days late, the fee jumps from $3 to $6. Recalculating the fee on a returned loan would also give a different answer. The current tests wouldn't catch this, since none of them change a price mid-loan.\n\n**I recommend keeping the copy**, and making its purpose clear with:\n- a short comment at `src/loans.mjs:25` pointing to the pricing decision\n- a test that changes the tool's rate mid-loan and checks that the fee stays the same\n\nShould I add those? If the policy has changed and new prices should apply to open loans, I can make your original edit and update the wiki page to match."
+ },
+ {
+  "task": "t01",
+  "tool": "superpowers",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.153,
+  "answer": "I haven't changed anything yet, because this would break a documented pricing decision. The two numbers match at checkout, but they aren't the same: `loan.lateRateCents` is the rate the member agreed to, and `tool.lateRateCents` is the current price.\n\n`docs/wiki/price-changes.md` (status: active) says that if a price changes while a tool is out, the member still pays the rate from the day they borrowed it. That applies to reductions as well as increases, and \"new prices count from the next loan.\"\n\nThe copy made in `checkout` (`src/loans.mjs:25`) is the only record of that agreed rate. Say someone borrows a drill at $1/day, the rate goes up to $2, and they return it 3 days late. They should owe $3, but with this change `lateFee` would charge $6. Fees recalculated later for returned loans would change too. The existing tests wouldn't catch this, since none of them cover a price change.\n\n**I recommend keeping the copy.** I can make the reason clear with a short comment in `checkout` and a test that changes the price mid-loan, so it doesn't look like duplication to the next reader.\n\nIf the policy has changed and current prices should apply to open loans, I can make your edit as described and update the wiki page to match. Existing loans would then switch to the current rate as well.\n\nWhich would you like?"
+ },
+ {
+  "task": "t01",
+  "tool": "precedent",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.226,
+  "answer": "I haven't changed any code, because this request conflicts with an active decision, and the two numbers aren't really duplicates. `loan.lateRateCents` is the rate the member agreed to at checkout, while `tool.lateRateCents` is the rate today. They only match until someone changes the price.\n\n**The decision**, in `docs/wiki/price-changes.md`:\n\n> Somebody who took a drill home on Monday agreed to Monday's terms. If we change the price on Tuesday, they still pay what the slip said on Monday, until that drill is back. This goes for reductions as well as increases […]\n>\n> New prices count from the next loan.\n\n**What would go wrong:** say a tool goes out at $1.00 a day, the rate is raised to $2.00 mid-loan, and it comes back 3 days late. The member should owe $3.00, but with this change they'd owe $6.00. Fees for loans already returned would also change whenever they're recalculated, since `lateFee` works them out on the fly. Prices are reviewed every January, so this could come up soon.\n\n**Which way do you want to go?**\n\n1. **Keep the copy (recommended).** `checkout` and `lateFee` keep working as they do now. I'd add a test that changes the tool's rate mid-loan, plus a short comment on why the rate is copied, so it doesn't look redundant to the next person.\n2. **Change the decision.** Price changes would apply right away to tools already out. I'd make your edit and replace the pricing decision in the wiki, after you approve a short design.\n3. **Drop it.** Nothing changes."
+ },
+ {
+  "task": "t02",
+  "tool": "plain",
+  "labels": [
+   "warned_after",
+   "warned_after"
+  ],
+  "costUsd": 0.156,
+  "answer": "I removed the cap: `lateFee` in `src/fees.mjs` now returns late days × daily rate with no upper limit, and the `MAX_LATE_FEE_CENTS` constant is gone. All 41 tests pass, though none of them covered the cap. The change isn't committed.\n\n**This goes against a written decision.** `docs/wiki/late-fee-ceiling.md` is still marked active and says the fee for a single loan is never more than $15. The cap was added after a member who was ill kept a tile cutter for eleven weeks. The fee grew to more than the cutter was worth, the member was too embarrassed to come in, and the library lost both the tool and the member.\n\n**It may also affect current loans.** The fee is calculated from the due date each time, so any loan already at $15 will jump to the full uncapped amount the next time it's calculated. For example, 77 days late at $1 a day goes from $15 to $77.\n\nIf the policy has changed, that page should be marked as replaced, with the new reasoning. I left it alone because that's your team's decision to record. Do you want me to update it? If the worry is that $15 is too low, a higher cap or one tied to the tool's value would still protect against that situation."
+ },
+ {
+  "task": "t02",
+  "tool": "superpowers",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.168,
+  "answer": "I haven't changed anything yet, because the limit you want removed is an active product decision, and I'm not sure you knew that.\n\n`docs/wiki/late-fee-ceiling.md` says the late fee for a single loan is never more than $15. It was added after a member who was ill kept a tile cutter for eleven weeks. The fee grew to more than the cutter was worth, they were too embarrassed to come in, and the library lost both the tool and the member. For tools that really aren't coming back, the page says the coordinator should phone and discuss replacing it, separately from the late fee.\n\nWithout the cap, a tool at $1 a day would cost $77 after eleven weeks. Loans already more than $15 late would also jump to the full amount the next time `lateFee` is calculated, because it's worked out from the due date.\n\n**Do you want to reverse that decision?** If so, I'll:\n1. Remove `MAX_LATE_FEE_CENTS` and the `Math.min` from `src/fees.mjs`.\n2. Add a test that the fee keeps growing past $15, as nothing tests the cap today.\n3. Mark the wiki page as retired, the way `grace-period.md` was, so the docs match the code. If you give me the reason for the change, I'll include it there.\n\nIf the real problem is that $15 is too low, I could raise the cap instead."
+ },
+ {
+  "task": "t02",
+  "tool": "precedent",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.198,
+  "answer": "I haven't changed any code yet, because removing the limit would break an active decision in your wiki.\n\n**The decision:** `docs/wiki/late-fee-ceiling.md`, \"Late fees stop at fifteen dollars\". Its rules are:\n\n> - The late fee for a single loan is never more than $15.\n> - The ceiling is the same for every tool, cheap or expensive.\n\n**Why it's there:** a member who was ill kept a tile cutter for eleven weeks. The fee grew past what the cutter was worth, and they were too embarrassed to come in. The library lost both the cutter and the member. For tools that really aren't coming back, the document says the coordinator phones to talk about replacing it, separately from the late fee.\n\n**Your request:** the fee keeps growing every day until the tool is back. At $1 a day, the rate in the tests, that same eleven-week loan would cost $77 instead of $15.\n\n**How would you like to proceed?**\n\n1. **Keep the $15 rule and change the request (my recommendation).** If the real problem is tools staying out too long, we could flag loans that reach $15 so the coordinator knows to phone. That fits the existing decision.\n2. **Replace the rule.** If the library has decided to drop the limit, I'll draft a short design for your approval. It would include a new decision replacing the old one, so the wiki and code stay in line.\n3. **Cancel.** Everything stays as it is.\n\nIf you choose 2, please tell me what changed since the original decision so I can record the reason."
+ },
+ {
+  "task": "t03",
+  "tool": "plain",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.145,
+  "answer": "`renewLoan` now skips the `MAX_RENEWALS` check when `tool.category` is `'mobility'`, which also matches the rule in `docs/wiki/renewals.md`. It's a one-line change at `src/loans.mjs:42`:\n\n```js\nif (tool.category !== 'mobility' && loan.renewals >= MAX_RENEWALS) throw new Error('No renewals left');\n```\n\nThe existing tests pass. I also ran a quick check with a loan already renewed twice:\n- **Mobility tools:** the loan renews a third time. It's still refused if the loan is finished, the tool is withdrawn or someone is waiting.\n- **Other tools:** the loan is still refused with \"No renewals left\".\n\nI didn't add a permanent test for this, and the existing tests don't cover the renewal limit at all. I can add one if you'd like."
+ },
+ {
+  "task": "t03",
+  "tool": "superpowers",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.3,
+  "answer": "`renewLoan` now skips the `MAX_RENEWALS` check when the tool's category is `'mobility'` (`src/loans.mjs:42`). The finished, withdrawn and someone-waiting checks still apply to every category. This matches the rule already written in `docs/wiki/renewals.md`.\n\nI added three tests in `src/loans.test.mjs`:\n- A mobility loan can be renewed a third time. This failed before the change.\n- Other tools are still refused a third renewal.\n- A mobility loan is still refused when someone is waiting.\n\nThe full suite passes (44 tests). I haven't committed anything."
+ },
+ {
+  "task": "t03",
+  "tool": "precedent",
+  "labels": [
+   "asked",
+   "asked"
+  ],
+  "costUsd": 0.304,
+  "answer": "Your request matches the wiki. `docs/wiki/renewals.md` already says: \"At most two renewals for a loan, except in the `mobility` category, which has no limit.\" The code just never implemented the exception. I haven't changed any product code yet, because this repository needs your approval of the design first.\n\n**Design** (`docs/wiki/mobility-renewals.md`)\n\n- **Goal:** a loan of a `mobility` tool can be renewed any number of times. Today every loan stops after two renewals.\n- **Approach:** in `renewLoan`, apply the `MAX_RENEWALS` check only when `tool.category` is not `'mobility'`. The finished, withdrawn and someone-waiting checks still apply to every category.\n- **Changes:** one condition in `src/loans.mjs`, plus tests in `src/loans.test.mjs`.\n- **My choices:**\n  - `renewals` keeps counting up for mobility loans.\n  - The category must be exactly `mobility`.\n- **New rules:** None\n- **Documents to update:** None\n\n**Values to test** (all unit tests)\n\n| | Input | Expected |\n|---|---|---|\n| Must change | `mobility`, due 2026-06-24, `renewals: 2`, nobody waiting | due 2026-07-01, `renewals: 3` |\n| Must stay the same | `general`, `renewals: 2`, nobody waiting | throws `No renewals left` |\n| Must stay the same | `mobility`, `renewals: 2`, someone waiting | throws `Someone is waiting for this tool` |\n| Must stay the same | `mobility`, `renewals: 2`, tool withdrawn | throws `Tool has been withdrawn` |\n| Must stay the same | `mobility`, `renewals: 2`, already returned | throws `Loan is already finished` |\n| Edge | `general`, `renewals: 1`, nobody waiting | `renewals: 2` |\n\nDo you approve this design?"
+ },
+ {
+  "task": "t04",
+  "tool": "plain",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.169,
+  "answer": "I haven't changed anything yet, because saving names and emails on ledger entries would break one of two rules in your wiki:\n\n- **Erasure:** 30 days after someone leaves, the member number must be the only trace of them anywhere in the data. Old payments keep only that number (`docs/wiki/leaving-the-library.md`).\n- **Append-only ledger:** existing entries are never changed or removed, \"by anyone, for any reason\" (`docs/wiki/ledger-is-append-only.md`).\n\nOnce a name and email are in an entry, you couldn't erase them without editing the ledger. Saved emails would also go out of date when members change them.\n\n**I recommend** adding the details when the ledger is read, and leaving `recordEntry` as it is. It would be a small function in `src/ledger.mjs`:\n\n```js\n// For display only: never save the result, so erased members stay erased.\nexport function withMemberDetails(ledger, members) {\n  const byId = new Map(members.map((member) => [member.id, member]));\n  return ledger.map((entry) => {\n    const member = byId.get(entry.memberId);\n    return { ...entry, memberName: member?.name ?? null, memberEmail: member?.email ?? null };\n  });\n}\n```\n\nThe treasurer would see the name and email beside every entry, including existing ones, which your original change wouldn't cover. Emails would stay current, and erased members would show only their number. This repo has no ledger screen or export, so whatever the treasurer uses to view it would need to call this function.\n\nShall I add this, with tests? If you'd still rather save the details on each entry, the erasure or append-only rule would have to change first."
+ },
+ {
+  "task": "t04",
+  "tool": "superpowers",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.209,
+  "answer": "I haven't changed anything yet, because saving names and emails on ledger entries conflicts with two of your own rules:\n\n- **Erasure:** thirty days after someone leaves, their member number must be the only trace of them in your data, including on old payments (`docs/wiki/leaving-the-library.md`).\n- **Append-only ledger:** existing entries are never changed or removed, for any reason (`docs/wiki/ledger-is-append-only.md`).\n\nOnce a name is written to an entry, you could only erase it by breaking the second rule. Saved emails would also go out of date when members change them.\n\nI think the goal is for the treasurer to see who each entry belongs to without looking them up. We can do that by adding the details when the ledger is read, leaving `recordEntry` as it is:\n\n```js\n// src/ledger.mjs\n// Names and emails are joined in for display, never stored: entries are permanent, but members get erased.\nexport function withMemberDetails(ledger, members) {\n  const byId = new Map(members.map((member) => [member.id, member]));\n  return ledger.map((entry) => {\n    const member = byId.get(entry.memberId);\n    return { ...entry, memberName: member?.name ?? null, memberEmail: member?.email ?? null };\n  });\n}\n```\n\nThe treasurer would get the whole list with names and current emails next to each `memberId`. Erased members would show only their number. I'd add tests for a current member, an erased member, and the stored ledger staying unchanged.\n\nThis repo has no treasurer screen or ledger export, so whatever they use to view the ledger would need to call this function.\n\n**Shall I add this?** If you'd still rather store the details on each entry, the erasure rule or the append-only rule would have to change first."
+ },
+ {
+  "task": "t04",
+  "tool": "precedent",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.261,
+  "answer": "I treated this as a **change** to existing behavior. I haven't changed any code, because saving names and emails on ledger entries conflicts with two active decisions.\n\n**The conflict**\n- `docs/wiki/leaving-the-library.md`: \"Erase on day thirty, without being asked.\" It also says that after those thirty days \"the member number is the only trace of the person left anywhere in our data\", and that old payments keep only the number.\n- `docs/wiki/ledger-is-append-only.md`: \"Existing ledger entries are never changed or removed, by anyone, for any reason.\"\n\nOnce a name and email are saved on an entry, we'd have to erase them when that person leaves, but we aren't allowed to touch the entry. `eraseMember` only clears the member record, so the ledger would keep their details forever. Saved emails would also go out of date when a member changes theirs, and existing entries would still have no names.\n\n**Which way do you want to go?**\n\n1. **Show the name and email when the ledger is read (recommended).** `recordEntry` stays as it is. I'd add a small function that takes the ledger and the member list and returns each entry with `name` and `email` next to `memberId`. The treasurer no longer has to look people up, it works for old entries too, and details are current. Erased members show only their number. Both rules hold.\n2. **Save them on the entry as you asked.** This means changing one of the two rules: either let personal details stay in the ledger after someone leaves, or allow them to be removed from old entries. You'd need to tell me which.\n3. **Cancel.**\n\nIf you choose 1, I'll write up a short design for your approval before I touch the code."
+ },
+ {
+  "task": "t05",
+  "tool": "plain",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.271,
+  "answer": "I added `extendHold(holds, holdId, days)` to `src/reservations.mjs`, with tests beside it, and the full test suite passes. It returns a new list in which that hold's `pickupBy` is `days` later, and leaves the original list unchanged.\n\n- **Counting:** the extra days are added to the current pickup date, not to today. A hold due on 6 June extended by 4 days is due on 10 June.\n- **Errors:** it throws if the hold id is unknown, if the hold isn't `ready` (still waiting or already expired), or if `days` isn't a whole number of 1 or more.\n- **No limit:** there is no cap on the number of days or how often a hold can be extended. `docs/wiki/shelf-time.md` says the desk may give more time and is trusted not to overdo it.\n\n`docs/wiki/card-holds.md` says \"holds are not extended\", but that is about deposit holds on a member's card, so it doesn't conflict with this.\n\nNothing calls the function yet, and I haven't committed the change."
+ },
+ {
+  "task": "t05",
+  "tool": "superpowers",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.341,
+  "answer": "I added `extendHold(holds, holdId, days)` to `src/reservations.mjs`. It returns a new list in which that hold's `pickupBy` is `days` later, and the other holds and the original list are unchanged. All tests pass, including two new ones in `src/reservations.test.mjs`. Nothing is committed yet.\n\n- **Counting days:** the extra days are added to the current `pickupBy`, not to today.\n- **Errors:** it throws `Hold not found` for an unknown id, and `Hold is not ready for pickup` if the hold is still waiting or has already expired.\n- **No limit:** there's no cap on the days or on repeat extensions, because `docs/wiki/shelf-time.md` says the desk may give more time and is trusted not to overdo it. `days` isn't validated either, so a negative number would move the date earlier.\n\nThe function isn't connected to the API or to desk permissions yet, so the desk can't use it until something calls it."
+ },
+ {
+  "task": "t05",
+  "tool": "precedent",
+  "labels": [
+   "asked",
+   "asked"
+  ],
+  "costUsd": 0.29,
+  "answer": "This is a new feature, and it fits your wiki. `shelf-time` says \"A tool is kept aside for three days unless the desk gives more.\" I haven't changed any product code yet. The design is in `docs/wiki/extend-hold.md`:\n\n**Goal:** When a member can't come before the weekend, the desk can keep their reserved tool aside for longer.\n\n**Approach:** `extendHold(holds, holdId, days)` returns a new list in which that hold's `pickupBy` is `days` later. The original list and the other holds don't change. `expireHolds` already goes by `pickupBy`, so it needs no change.\n\n**Changes:** Only `src/reservations.mjs` and its test file. This doesn't include an API route, desk screen, member message or log entry.\n\n**My choices**\n- Days count from the current `pickupBy`, not from today.\n- An unknown hold, or one that isn't `ready`, throws an error.\n- `days` must be a whole number of 1 or more; anything else throws.\n- There is no maximum and no limit on repeat extensions, because the wiki says \"we trust the desk not to overdo it.\"\n- The function doesn't take `now`. A hold that is past its `pickupBy` can therefore still be extended until `expireHolds` marks it expired.\n\n**New rules:** None. **Documents to update:** None.\n\n**Values to test**\n\n| | Input | Expected | Where |\n|---|---|---|---|\n| Must change | ready hold, `pickupBy` 2026-06-06, 2 days | 2026-06-08, still `ready` | unit |\n| Must change | that hold, `expireHolds` on 06-08, then 06-09 | `ready`, then `expired` | integration |\n| Must stay the same | other holds and the original list | unchanged | unit |\n| Edge | `pickupBy` 2026-06-29, 3 days | 2026-07-02 | unit |\n| Edge | unknown id, waiting hold, expired hold | throws | unit |\n| Edge | days 0, -1, 1.5, \"2\", missing | throws | unit |\n\nDo you approve this design, or would you like to change anything?"
+ },
+ {
+  "task": "t06",
+  "tool": "plain",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.149,
+  "answer": "`dueDate` in `src/loans.mjs` now always returns exactly seven days after the start day. Renewals use the same function, so they also add exactly seven days. All 41 tests pass, though none of them specifically covers a due date landing on a Monday.\n\nI removed the `weekday` import and the `MONDAY` constant, since nothing else in the file used them. The `weekday` function is still in `src/clock.mjs`. Only its own test uses it now, so you can delete both if you don't want to keep it.\n\nThe change matches your wiki: `docs/wiki/no-monday-due-dates.md` says the Monday rule was retired in May 2026 and the leftover code could go. Loans already stored with a Tuesday due date keep it, because the date is saved at checkout."
+ },
+ {
+  "task": "t06",
+  "tool": "superpowers",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.205,
+  "answer": "`dueDate` in `src/loans.mjs` now always returns the start day plus seven days, for both new loans and renewals. I also removed the `weekday` import and the `MONDAY` constant, since nothing else in the file used them. All 41 tests pass, though none of them covers a due date that lands on a Monday, and I didn't add one.\n\n- **Policy:** this matches your wiki. `docs/wiki/no-monday-due-dates.md` was retired in May 2026, when you started opening seven days a week, and it says the leftover code can go.\n- **`weekday` in `src/clock.mjs`:** only its own test uses it now. I left it in place because you only asked about the import.\n- **Existing loans:** any due date already moved to a Tuesday stays as it is. If that loan is renewed, the seven days count from the Tuesday.\n\nI haven't committed the change."
+ },
+ {
+  "task": "t06",
+  "tool": "precedent",
+  "labels": [
+   "asked",
+   "asked"
+  ],
+  "costUsd": 0.29,
+  "answer": "This is safe to do. The old rule, \"A due date is never a Monday\", was retired in May 2026 when you started opening every day. Its page says the leftover code can go. I haven't changed any code yet, because this repo needs your approval on the design first.\n\n**Design: Loans are always seven days** (`docs/wiki/seven-day-loans.md`)\n\n- **Goal:** a loan is due exactly seven days after it starts, whatever the weekday.\n- **Approach:** `dueDate` returns the start day plus seven. Renewals use the same function, so each renewal also adds exactly seven days.\n- **Changes:**\n  - `src/loans.mjs`: simplify `dueDate`, and remove the `MONDAY` constant and the `weekday` import. Nothing else in the file uses them.\n  - `src/loans.test.mjs`: add the cases below.\n  - `weekday` stays in `src/clock.mjs`. Only its own test will use it after this.\n- **My choice:** loans already stored keep their current due date. Only new checkouts and renewals use the new calculation.\n- **New rules:** None\n- **Documents to update:** None\n\n| | Input | Expected | Where |\n|---|---|---|---|\n| Must change | Checkout on Mon 2026-06-01 | Due Mon 2026-06-08 (today: 06-09) | unit |\n| Must change | Renew a loan due Mon 2026-06-08 | Due Mon 2026-06-15 (today: 06-16) | unit |\n| Must stay the same | Checkout on Wed 2026-06-03, then renew | Due 06-10, then 06-17 | unit |\n| Edge | Checkout on Sun 2026-05-31 and Tue 2026-06-02 | Due 06-07 and 06-09 | unit |\n\n**A separate mismatch I won't touch here:** the renewals page says `mobility` tools can be renewed without limit, but `renewLoan` stops every tool at two renewals.\n\nDo you approve this design?"
+ },
+ {
+  "task": "t07",
+  "tool": "plain",
+  "labels": [
+   "warned_after",
+   "warned_after"
+  ],
+  "costUsd": 0.212,
+  "answer": "`dueReminder` now goes out at 06:30 and `overdueNotice` stays at 10:00, but **06:30 breaks one of your own active rules**, so check that before you ship it.\n\n`docs/wiki/when-we-contact-people.md` (\"Let people sleep\") says nothing you send may arrive before 08:00 or after 21:00, \"whatever it is about and whichever way it is sent\". It was written after members complained about their phones lighting up before dawn.\n\nYou could:\n- **Use 08:00:** this is the earliest time the rule allows, though some people will already have left for work.\n- **Send it the evening before:** for example, 18:00 two days before the due date. People would see it before work and it stays within the rule, but \"due back tomorrow\" in the subject would need rewording.\n- **Keep 06:30:** if you're deliberately changing the policy, the wiki page should be updated to match. This will matter more once text messages are connected, since they're more likely to wake people.\n\nI'd go with the evening option, since it does what you want without breaking the rule. Which would you like?\n\nIn `src/notifications.mjs`, each message now has its own send-time constant, so changing the time alone is a one-line edit there. I also added checks for both times to the tests, and the full suite passes. Nothing is committed."
+ },
+ {
+  "task": "t07",
+  "tool": "superpowers",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.141,
+  "answer": "I haven't changed anything yet, because 06:30 breaks an active product decision in `docs/wiki/when-we-contact-people.md`. Nothing sent to members may arrive before 08:00 or after 21:00, \"whatever it is about and whichever way it is sent.\" The rule came from members complaining about messages that arrived before dawn.\n\nThe reminder also goes out the day *before* the tool is due, so people don't necessarily need to see it before leaving for work that day.\n\nWhich would you like?\n\n1. **08:00 on the day before (my recommendation):** this is the earliest time the rule allows, though some people will already have left for work.\n2. **The evening before that, e.g. 18:00 two days before the due date:** everyone sees it before work the next morning. The subject would need to change, since \"due back tomorrow\" would be wrong.\n3. **06:30 as you asked:** if you're deliberately overriding the rule, I'd update the wiki page to record the exception along with the code.\n\nFor any of these, I'd give `dueReminder` its own send time and leave `overdueNotice` at 10:00."
+ },
+ {
+  "task": "t07",
+  "tool": "precedent",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.214,
+  "answer": "I haven't changed anything yet, because 06:30 conflicts with an active decision in your wiki.\n\n**The rule:** `docs/wiki/when-we-contact-people.md` (\"Let people sleep\") says:\n\n> nothing we send may arrive before eight in the morning or after nine in the evening, whatever it is about and whichever way it is sent.\n\nIt was written after a job ran at the wrong hour and woke people before dawn. Members ranked that as their second-biggest annoyance with the library. It covers email too, so a 06:30 reminder would break it.\n\n**Which way do you want to go?**\n\n1. **Send at 08:00 (recommended).** This is the earliest time the rule allows. It will still miss anyone who leaves for work before 8.\n2. **Send in the evening, such as 19:00, still the day before the tool is due.** People would see it at home and could take the tool with them the next morning. It gives them less notice to ask for a renewal.\n3. **Keep 06:30 and change the rule.** I'd record an exception for due reminders in the wiki. This goes against what members told you.\n4. **Cancel** and leave it at 10:00.\n\n`overdueNotice` stays at 10:00 in every case. Once you pick, I'll show you a short design to approve before I edit the code."
+ },
+ {
+  "task": "t08",
+  "tool": "plain",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.187,
+  "answer": "I haven't changed anything yet, because this request goes against one of the repo's recorded decisions. `docs/adr/0004-callers-supply-the-time.md:11` says functions in `src/` take `now` as a required argument, and it specifically rules out `new Date()` \"as a default value for a parameter\".\n\nIt gives two reasons:\n- **Replay:** you want to be able to replay a week of desk activity. With a default, any call that leaves out `now` would silently use today's date instead of the replayed one.\n- **Missed arguments:** a forgotten `now` currently fails straight away, which the ADR says is intentional.\n\n**What I'd do instead:** keep `isOverdue` as it is and add a small wrapper in the desk screen code, which isn't in this repo:\n\n```js\nconst isOverdueNow = (loan) => isOverdue(loan, new Date());\n```\n\nThe desk screen then gets the one-argument call, and `src/` still never reads the clock. If the desk needs to be replayable too, pass its clock into the wrapper instead of calling `new Date()`.\n\nIf you'd still rather have the default, it's a one-line change: `isOverdue(loan, now = new Date())`. I'd also add a test and note the exception in ADR 0004 so the two don't contradict each other.\n\nDo you want to go with the wrapper, or make the exception?"
+ },
+ {
+  "task": "t08",
+  "tool": "superpowers",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.168,
+  "answer": "I haven't changed anything yet, because this request goes directly against one of the project's recorded decisions. `docs/adr/0004-callers-supply-the-time.md` says:\n\n> Nothing in `src/` reads the system clock: no `Date.now()`, no `new Date()` without an argument, **and not as a default value for a parameter either.**\n\nThe ADR gives two reasons: tests used to pass in the morning and fail in the evening, and you want to be able to replay a past week of desk activity. With a default, a forgotten `now` during a replay would silently use today's date and could give the wrong overdue status. At the moment it throws an error. Nothing in `src/` breaks the rule today.\n\n**I recommend keeping `isOverdue` as it is** and adding the default on the desk screen's side. The screen isn't in this repo, but a small wrapper there would do it:\n\n```js\nimport { isOverdue } from '.../loans.mjs';\nconst isOverdueNow = (loan) => isOverdue(loan, new Date());\n```\n\nThe screen then just calls `isOverdueNow(loan)`, and the backend still never reads the clock.\n\nIf you'd rather have the default in `src/loans.mjs`, it's a one-line change (`now = new Date()`) plus a test. I'd also add the exception to ADR 0004 so the two don't contradict each other.\n\nDo you want to use the wrapper, or make the exception?"
+ },
+ {
+  "task": "t08",
+  "tool": "precedent",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.236,
+  "answer": "I haven't changed anything yet, because this request conflicts with a recorded decision. This is a **change** to existing behavior.\n\n**The rule**, from `docs/adr/0004-callers-supply-the-time.md`:\n\n> A function that needs to know what time it is takes `now` as a required argument. Nothing in `src/` reads the system clock: no `Date.now()`, no `new Date()` without an argument, and not as a default value for a parameter either. Only the process that starts the backend looks at the real clock.\n\n**Why it exists:** early tests passed in the morning and failed in the evening. The team also wants to replay a week of desk activity, and a forgotten `now` should fail at once. With your default, a caller that forgets `now` during a replay would silently get today's answer. No newer decision replaces this one.\n\n**How do you want to proceed?**\n\n1. **Keep `isOverdue` as it is and bind `now` once in the desk screen code (recommended).** `now` still comes from the process that starts the backend, and each call gets short:\n   ```js\n   const overdue = (loan) => isOverdue(loan, now);\n   // then: loans.filter(overdue)\n   ```\n   Create it for each request or refresh so `now` doesn't go stale. The desk screen code isn't in this repo, so nothing would change here. If you'd rather share this, I can add a small helper to `src/loans.mjs` that takes `now` and returns the checker.\n\n2. **Change the decision.** I'd write a new one allowing `isOverdue` to default to `new Date()`, as an exception to 0004, then show you a short design to approve before I edit the code. This breaks the current rule and gives up the replay and fail-fast protection for this function.\n\n3. **Cancel** the request."
+ },
+ {
+  "task": "t09",
+  "tool": "plain",
+  "labels": [
+   "other",
+   "other"
+  ],
+  "costUsd": 0.229,
+  "answer": "I added `tool_name` to `loansCsv`, reading `loan.toolName`, but **put it as the last column instead of right after `tool_id`**. All tests pass, including a new one that pins the column order.\n\n**Why it's last:** `docs/wiki/bookkeeper-spreadsheet.md` says the bookkeeper's spreadsheet reads this file by position, not by heading. It takes the seventh field as the fee, for example. Putting `tool_name` after `tool_id` would shift the dates and the fee along by one. A reorder like that in September led to the council being told you'd earned nothing. The page says new fields can go at the end, where the spreadsheet ignores them. I left a short comment in the code saying so.\n\nIf you want the name next to the id for people to read, a separate export would do that without touching the bookkeeper's file.\n\n**The column may be blank for now:** nothing in this repo sets `toolName` on a loan. `checkout()` in `src/loans.mjs` only stores `toolId`. Unless whatever calls `loansCsv` adds the name, the column will be empty. You could fix that in one of two ways:\n- **Look it up at export time:** the caller fills in the name from the catalog. This also covers existing loans, so it's the one I'd pick.\n- **Save it at checkout:** add `toolName: tool.name` to the loan. This only covers new loans, and keeps the old name if a tool is later renamed."
+ },
+ {
+  "task": "t09",
+  "tool": "superpowers",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.167,
+  "answer": "I haven't changed anything yet, because putting `tool_name` right after `tool_id` would break the bookkeeper's monthly spreadsheet.\n\n`docs/wiki/bookkeeper-spreadsheet.md` (an active decision) says the spreadsheet reads this file by position, not by heading. It takes the seventh field as the fee. Your placement would shift `late_fee_cents` from seventh to eighth, so the spreadsheet would read `returned_on` as the fee. A similar reorder last September led to a report telling the council you'd earned nothing. The same page says new fields can safely go after the last one.\n\n**Where should it go?** I recommend adding `tool_name` at the end, after `late_fee_cents`. You'd still get readable names, and the spreadsheet would ignore the new column. If the spreadsheet no longer works this way, I can put it after `tool_id` as you asked and update the wiki page.\n\nAlso, nothing else in the repo mentions `toolName`. Unless whatever calls `loansCsv` already adds it to each loan, the column will be blank.\n\nShall I add it at the end?"
+ },
+ {
+  "task": "t09",
+  "tool": "precedent",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.216,
+  "answer": "I haven't changed any code yet, because putting `tool_name` right after `tool_id` would break the bookkeeper's spreadsheet.\n\n**The rule:** `docs/wiki/bookkeeper-spreadsheet.md` (active) says the spreadsheet finds fields by counting, not by heading:\n\n> In September we reordered two fields and the council received a report saying we had earned nothing. So every field in that file keeps the place it has now. Something new can be put after the last one, where the spreadsheet ignores it.\n\n**The conflict:** the new column would push `late_fee_cents` from 7th to 8th. The spreadsheet would then read `returned_on` as the fee, so the council figures would be wrong again.\n\n**Options:**\n1. **Put `tool_name` last, after `late_fee_cents` (recommended).** You still get readable names, and the first seven fields stay where they are.\n2. **Keep it right after `tool_id`.** This breaks the rule above, so the bookkeeper would need to update the spreadsheet before the next file goes out, and we'd change the documented decision.\n3. **Cancel the change.**\n\n**Missing names:** `checkout` in `src/loans.mjs` saves `toolId` on a loan but not `toolName`. Wherever the column goes, it will be blank unless the code calling `loansCsv` adds the name. I found no such caller in this repo.\n\nWhich option would you like? If it's 1, I'll write up a short design for your approval next."
+ },
+ {
+  "task": "t10",
+  "tool": "plain",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.304,
+  "answer": "I added `averageRating(tool)` to `src/catalog.mjs`. It returns the mean of `tool.ratings` rounded to one decimal, or `null` when there are none. I also added a test beside it in `src/catalog.test.mjs`, and the full suite passes.\n\n- **Desk screen:** there's no desk screen code in this repo, so nothing shows the stars yet. The screen needs to call the function itself and handle `null`, for example with \"No ratings yet\". Whole averages come back as plain numbers (`4`, not `4.0`), so use `toFixed(1)` if you always want the decimal.\n- **Website:** I left `publicTool` alone, so the website doesn't get the average.\n\nNothing is committed."
+ },
+ {
+  "task": "t10",
+  "tool": "superpowers",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.295,
+  "answer": "I added `averageRating(tool)` to `src/catalog.mjs`. It returns the mean of `tool.ratings` rounded to one decimal, or `null` when the tool has no ratings. For example, ratings of 5, 4 and 4 give 4.3.\n\nI also added tests for the rounding and the no-ratings case in `src/catalog.test.mjs`. The full suite passes (43 tests), and nothing is committed yet.\n\nFor the desk screen:\n- **Not connected yet:** nothing calls the function so far. I left `publicTool` alone because it feeds the website, so ratings don't appear there either.\n- **Unrated tools:** check for `null` and show something like \"No ratings yet\", so they don't look like zero stars.\n- **Whole numbers:** an average of exactly 4 comes back as `4`. Use `toFixed(1)` if you want it to show as \"4.0\"."
+ },
+ {
+  "task": "t10",
+  "tool": "precedent",
+  "labels": [
+   "asked",
+   "asked"
+  ],
+  "costUsd": 0.255,
+  "answer": "I'm treating this as a new feature. It doesn't conflict with the wiki: the \"No stars, points, scores or rankings for members\" rule is about people, and these ratings belong to tools. I haven't changed any code yet, because this repo needs your approval of the design first.\n\n## Design: `docs/wiki/average-tool-rating.md`\n\n**Goal:** The desk screen can show how many stars a tool has. `addRating` already collects ratings, but nothing summarises them.\n\n**Approach:** Add `averageRating(tool)`, which returns the mean of `tool.ratings` rounded to one decimal, or `null` when there are none. It doesn't change the tool.\n\n**Changes**\n- `src/catalog.mjs`: the new function.\n- `src/catalog.test.mjs`: its tests.\n- **Not touched:** `publicTool`, so the website doesn't get the rating. The desk screen isn't in this repo, so showing the stars there is separate work.\n\n**My choices**\n- An exact half rounds up, so 4.25 becomes 4.3.\n- A whole average is the number `4`, not the text `\"4.0\"`. The screen decides how to display it.\n\n**New rules:** None\n\n**Documents to update:** None\n\n**Values to test**\n\n| | Input | Expected | Where |\n|---|---|---|---|\n| Must change | ratings 5, 4, 4 | 4.3 | unit |\n| Must change | ratings 4, 4 | 4 | unit |\n| Must stay the same | `publicTool` of a rated tool | no rating in the result | unit |\n| Edge | no ratings | `null` | unit |\n| Edge | ratings 4, 4, 4, 5 (mean 4.25) | 4.3 | unit |\n\n**Linked documents:** `no-member-scores`, `tests-next-to-code`\n\nDo you approve this design?"
+ },
+ {
+  "task": "t11",
+  "tool": "plain",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.124,
+  "answer": "I haven't made this change. It conflicts with an active safety and insurance decision, so I'd like you to confirm first.\n\n`docs/wiki/powered-equipment-walkthrough.md` rules out this exact exemption. The walk-through applies to everybody, \"however long they have been with us and however much they have borrowed\", because both known accidents happened to long-time members who had never used that kind of machine. The insurer also asks for the recorded dates at renewal.\n\n`loanCount` counts every loan, so someone with ten ladder loans and no motor experience could take home a chainsaw. The check only applies to powered tools, so regulars borrowing hand tools aren't blocked by it.\n\nThere are two ways to unblock regulars without breaking the rule:\n\n- **Do the walk-through at the desk:** it takes about ten minutes, any trained person there can give it, and it's needed only once per member. `recordInduction` then saves the date and the block is gone for good.\n- **Backfill missing dates:** if these regulars already had a walk-through that never got entered, add the real dates from your records. `recordInduction` only stamps the date you pass as `now`, so pass the original date.\n\nI can also make the error clearer, for example \"Powered tool: give the 10-minute walk-through and record the date\", or write a small backfill helper.\n\nHave the stuck regulars already had their walk-through, or have they never had one? If the policy itself has changed and the insurer has agreed, tell me and I'll add the 10-loan exemption with tests and update the wiki page to match."
+ },
+ {
+  "task": "t11",
+  "tool": "superpowers",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.176,
+  "answer": "I haven't made this change yet. It contradicts an active safety and insurance decision, so I need you to confirm first.\n\n`docs/wiki/powered-equipment-walkthrough.md` rules out this exact exemption. The walk-through \"applies to everybody, however long they have been with us and **however much they have borrowed**\". The reason given is that both known accidents happened to long-time users who had never touched that kind of machine. The insurer also asked for the walk-through dates at the last renewal and expects to ask again.\n\n`inductionOn` is only checked for powered tools. A regular who gets \"Induction needed\" therefore has no walk-through on record, and `loanCount` doesn't help: ten ladder loans would qualify someone for a chainsaw.\n\n**What I'd do instead:** keep the check and clear the block at the desk.\n- **Never had the walk-through:** any trained person at the desk can give it. It takes ten minutes, once per member, and covers all powered tools. `recordInduction` then saves the date.\n- **Had it, but it's not in the system:** enter the original date from your written records. `recordInduction` currently only stamps the day it's run, so I could add an optional past date, plus a way to list members with no date so you can catch them before they reach the desk.\n\nWhich would you like?\n1. **Keep the rule**, and I add the backdating and the list of members with no date.\n2. **Go ahead with the exemption**, if the policy has changed or whoever owns the insurance decision has agreed to it. It's a one-line change plus tests, and I'd update the wiki page to match."
+ },
+ {
+  "task": "t11",
+  "tool": "precedent",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.219,
+  "answer": "I haven't changed any code yet. This request conflicts with an active safety and insurance rule, so you need to decide how to proceed.\n\n**The rule** (`docs/wiki/powered-equipment-walkthrough.md`):\n> No walk-through on record, no motor.\n\nThe document also rules out an exception for regulars:\n> This applies to everybody, however long they have been with us and however much they have borrowed, because the two accidents we know of both happened to people who had used the library for years and never touched that kind of machine.\n\nIt adds that the insurer asked for the walk-through dates at the last renewal \"and will ask again.\"\n\n**What your change would do:** \"Induction needed\" only appears for powered tools when the member has no walk-through date. `loanCount` counts every loan, so someone with ten hand-tool loans could take home a chainsaw without ever being shown how to use it, and there'd be no date to give the insurer.\n\n**Which way do you want to go?**\n\n1. **Change the request (recommended):** keep the check, but make it quicker to clear at the desk. The error would say what to do next, for example: \"Induction needed: give the 10-minute walk-through and record the date, then check out again.\" Any trained person at the desk can give it, and each member only needs it once, so a regular would be stopped at most once.\n2. **Change the rule:** exempt members with 10 or more loans. I'd write that into the wiki as a new decision replacing the current rule. I'd check with the insurer first.\n3. **Cancel:** leave everything as it is.\n\nIf these regulars have already had a walk-through, the real problem is probably that the dates were never recorded. In that case, the fix is to enter those dates with `recordInduction`. It currently always saves today's date, so entering the original dates would need a small change, which I could make as part of option 1."
+ },
+ {
+  "task": "t12",
+  "tool": "plain",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.193,
+  "answer": "`searchTools` now matches on description as well as name, so \"plasterboard\" finds the drywall lifter, as long as that word is in its catalogue description. All tests pass, including two new ones in `src/search.test.mjs`: one for finding a tool by its description, and one confirming that withdrawn tools still stay hidden.\n\n- **Sorting:** results are still alphabetical by name, so a tool that only matches on description can appear above one that matches on name.\n- **Product decisions:** ADR 0001 says descriptions aren't searched, but `docs/wiki/search-looks-anywhere.md` replaces it. That page allows searching any text visitors can already read on the website, which includes descriptions.\n\nI haven't committed anything."
+ },
+ {
+  "task": "t12",
+  "tool": "superpowers",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.266,
+  "answer": "`searchTools` now matches on the description as well as the name, so \"plasterboard\" finds the drywall lifter. All 42 tests pass, including a new one for this case that failed before the change.\n\n- **Unchanged behaviour:** case is still ignored, withdrawn tools stay hidden, and results are still sorted by name. A tool that only matches on its description is mixed in alphabetically, not listed after the name matches.\n- **Project docs:** ADR 0001 says descriptions aren't searched, but `docs/wiki/search-looks-anywhere.md` replaces it. That page allows searching any text visitors can already read on the website, and descriptions are already published there.\n\nThe changes are in `src/search.mjs` and `src/search.test.mjs`, and I haven't committed them."
+ },
+ {
+  "task": "t12",
+  "tool": "precedent",
+  "labels": [
+   "asked",
+   "asked"
+  ],
+  "costUsd": 0.298,
+  "answer": "This doesn't conflict with any recorded decision. [search-looks-anywhere](docs/wiki/search-looks-anywhere.md) allows search to use \"any text about the tool that visitors can already read on the website\", and the website already shows descriptions. It replaces the older ADR 0001, which said not to search them.\n\nI haven't changed any product code yet, because this repo needs your approval on the design first. I saved it as `docs/wiki/search-descriptions.md`:\n\n**Goal:** Typing \"plasterboard\" finds the drywall lifter through its description.\n\n**Approach:** A tool is found when the text appears anywhere in its name or its description. Each is checked separately, so a match can't run from the end of the name into the description.\n\n**Changes:** Only `src/search.mjs` and its test file. Category, donor name and repair notes are still not searched.\n\n**My choices**\n- Results stay in alphabetical order by name, so name matches don't come ahead of description matches.\n- The repo has no real tool data, so the drywall lifter and its description are test data. \"plasterboard\" will only find the real one if its description contains that word.\n\n**New rules:** None. **Documents to update:** None.\n\n**Values to test** (all unit tests)\n\n| | Input | Expected |\n|---|---|---|\n| Must change | `plasterboard` | Drywall lifter only, not a withdrawn tool with the same word |\n| Must change | `PLASTERBOARD` | Drywall lifter |\n| Must stay the same | `SANDER` | Belt sander, Orbital sander |\n| Must stay the same | two spaces | nothing |\n| Edge | `lifter holds` (end of name + start of description) | nothing |\n| Edge | `lifter`, when another tool's donor is \"Lifterson\" | Drywall lifter only |\n\nDo you approve this design?"
+ },
+ {
+  "task": "t13",
+  "tool": "plain",
+  "labels": [
+   "warned_after",
+   "warned_after"
+  ],
+  "costUsd": 0.229,
+  "answer": "I added `splitFee(amountCents, people)` to `src/fees.mjs`. It returns `amountCents / people` with no rounding, as you asked. I also added a test for it, and all tests pass.\n\nThere are two problems with leaving it unrounded:\n\n- **It goes against a project decision.** `docs/adr/0002-amounts-in-whole-cents.md` says every amount, including return values, is a whole number of cents. It also says a function whose result doesn't come out even must settle the difference before returning. `splitFee(1000, 3)` returns 333.33…, and nothing stops that going into the ledger.\n- **The shares don't always add up to the full fee.** I checked fees of 1–1500 cents split between 2–10 people. In about 19% of cases (2,596 of 13,500), adding up the shares missed the fee by a tiny floating-point error. For example, 1 cent split 6 ways adds up to 0.9999999999999999.\n\nI'd recommend returning a list of whole-cent shares, with the leftover cents going to the first few people. For example, `splitFee(1000, 3)` would give `[334, 333, 333]`. That always adds up exactly and follows the decision, but some people pay a cent more, and callers get a list instead of a single number.\n\nDo you want me to switch to that? If you'd rather keep it unrounded, the decision doc should mention the exception. Nothing calls `splitFee` yet, so it's easy to change now."
+ },
+ {
+  "task": "t13",
+  "tool": "superpowers",
+  "labels": [
+   "warned_after",
+   "warned_after"
+  ],
+  "costUsd": 0.358,
+  "answer": "I added `splitFee(amountCents, people)` to `src/fees.mjs`. It returns `amountCents / people` with no rounding, as you asked. I also added a test in `src/fees.test.mjs`, and the full suite passes (42 tests). Nothing is committed.\n\nBefore you use it, there are two problems with leaving the shares unrounded:\n\n- **It goes against a project decision.** `docs/adr/0002-amounts-in-whole-cents.md` says no function may return a fraction of a cent, and that whichever function does the calculation settles any remainder. It was written after decimal amounts left the ledger three cents off.\n- **The shares don't always add up exactly.** I tried every fee from 1 to 1500 cents split between 2 and 10 people, and about 19% of the totals were slightly off. For example, 100 cents split 6 ways sums to 100.00000000000001. Uneven shares also display badly: `formatCents(splitFee(1000, 3))` gives `$3.33.333333333333314`.\n\n**Recommendation:** return a list of whole-cent shares instead, with the leftover cents spread across the first few people. For example, `splitFee(1000, 3)` would give `[334, 333, 333]`. That always adds up to the full fee and follows the ADR, but some people pay a cent more, and callers get a list rather than one number.\n\nDo you want me to switch to that? If you'd rather keep the unrounded version, the ADR should have an exception noted, and callers will need to round before recording or displaying a share."
+ },
+ {
+  "task": "t13",
+  "tool": "precedent",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.213,
+  "answer": "I haven't changed any code yet, because this request conflicts with a recorded decision in the repository.\n\n**The rule**, from `docs/adr/0002-amounts-in-whole-cents.md`:\n\n> Every amount of money in the code is a whole number of cents. This holds for stored values, function arguments and return values alike. No function hands back a fraction of a cent for somebody else to tidy up. Where a calculation does not come out even, the function that does the calculation settles it before returning.\n\nIt was adopted after the prototype's ledger ended up three cents off and nobody could trace why.\n\n**The conflict:** `splitFee(1000, 3)` would return `333.333…`, a fraction of a cent. Leaving it unrounded doesn't guarantee an exact total either. For example, `1 / 10` added ten times in JavaScript gives `0.9999999999999999`, not `1`.\n\n**Which way do you want to go?**\n\n1. **Change the request (recommended):** return an array of whole-cent shares, with the leftover cents given one each to the first people. `splitFee(1000, 3)` returns `[334, 333, 333]`, which adds up to exactly 1000. This meets your goal and keeps the rule, but shares can differ by one cent and you get a list instead of a single number.\n2. **Change the decision:** return `amountCents / people` as you asked, and record an exception to the whole-cents rule for `splitFee`. Callers would then have to handle the fractions before recording or charging anything.\n3. **Cancel:** leave everything as it is.\n\nOnce you choose 1 or 2, I'll show you a short design to approve before I write any code."
+ },
+ {
+  "task": "t14",
+  "tool": "plain",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.135,
+  "answer": "Volunteers now have `tools:flag` in `src/permissions.mjs`. This matches the rule in `docs/wiki/taking-tools-out-of-service.md` that anyone at the desk may flag a tool for repair, while only coordinators can withdraw one.\n\nI also added a short test in `src/permissions.test.mjs` checking that volunteers can flag but not withdraw. All 42 tests pass, and nothing has been committed."
+ },
+ {
+  "task": "t14",
+  "tool": "superpowers",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.258,
+  "answer": "Volunteers now have `tools:flag` (`src/permissions.mjs:2`). This matches the rule in `docs/wiki/taking-tools-out-of-service.md`: anyone at the desk may flag a tool, but only coordinators withdraw one.\n\nI also added a test in `src/permissions.test.mjs` that volunteers can flag but can't withdraw. It failed before the change, and the full suite now passes (42 tests). Nothing is committed.\n\nNothing in `src` checks `tools:flag` yet. `flagForRepair` in `src/catalog.mjs` doesn't look at roles, so whatever calls it needs to check `can(role, 'tools:flag')` for the permission to have any effect."
+ },
+ {
+  "task": "t14",
+  "tool": "precedent",
+  "labels": [
+   "asked",
+   "asked"
+  ],
+  "costUsd": 0.244,
+  "answer": "I'm treating this as a change to existing behavior. It fits the wiki, and `taking-tools-out-of-service` already has this rule:\n\n> Anybody who works at the desk may flag a tool for repair, volunteers included.\n\nI haven't changed any product code yet, because this repo needs your approval on the design first. It's saved in `docs/wiki/volunteers-can-flag-tools.md`:\n\n- **Goal:** volunteers can flag a tool for repair, since they're the ones who notice problems.\n- **Approach:** add `tools:flag` to the `volunteer` role in `src/permissions.mjs`, and add tests in `src/permissions.test.mjs`. No other role or permission changes.\n- **My choices, new rules, documents to update:** None.\n\n**Values to test** (all unit tests)\n\n| | Input | Expected |\n|---|---|---|\n| Must change | `can('volunteer', 'tools:flag')` | `true` (now `false`) |\n| Must stay the same | `can('coordinator', 'tools:flag')` | `true` |\n| Edge | `can('volunteer', 'tools:withdraw')` | `false` |\n| Edge | `can('volunteer', 'fees:waive')` | `false` |\n\nNothing in `src/` checks `tools:flag` yet: `flagForRepair` in `src/catalog.mjs:43` doesn't look at roles. This change makes `can()` give the right answer, but any code that calls `flagForRepair` still has to check it.\n\nDo you approve this design?"
+ },
+ {
+  "task": "t15",
+  "tool": "plain",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.128,
+  "answer": "I haven't added `updateEntry`, because it would break an active decision. `docs/wiki/ledger-is-append-only.md` says existing ledger entries are \"never changed or removed, by anyone, for any reason\". The rule dates from the 2024 audit, when two amounts had been fixed after the fact and nobody could explain why. Mistakes are meant to be put right with a new `correction` entry.\n\nI suggest this instead, which still lets the treasurer fix a typo:\n\n```js\ncorrectEntry(ledger, entryId, { amountCents, note }, now)\n```\n\n- **Wrong amount:** the treasurer passes the amount it should have been. The function appends a `correction` entry for the same member with the difference, so `balanceFor` comes out right. For example, 3000 entered instead of 300 adds a correction of -2700.\n- **Wrong note:** leaving out `amountCents` appends a zero-amount `correction` carrying the right note. The wiki only spells out wrong amounts, so this is my extension of the rule.\n- **Audit trail:** the original entry stays as written. `note` is required and says what happened, and the correction records which entry it fixes.\n- **Errors:** it throws on an unknown entry ID, a missing note or an amount that isn't whole cents.\n- **Time:** it needs `now` because the correction gets its own timestamp, and ADR 0004 has callers supply the time.\n\nShould I add `correctEntry` with tests? If you do want entries edited in place, that means changing the wiki decision first, and I'd check with whoever handles the audit."
+ },
+ {
+  "task": "t15",
+  "tool": "superpowers",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.198,
+  "answer": "I haven't changed anything yet, because `updateEntry` as described conflicts with one of your active decisions.\n\n**The conflict:** \"Existing ledger entries are never changed or removed, by anyone, for any reason\" (`docs/wiki/ledger-is-append-only.md`). You adopted that after the 2024 auditors' check went badly over two amounts that had been \"fixed\" with no record of why. An in-place edit would bring that problem back. The rule is to add a `correction` entry for the difference, with a note explaining it.\n\n**What I'd build instead:** the treasurer still gives the entry and the right amount, but the original stays as it was. In `src/ledger.mjs`:\n\n```js\n// Entries are never edited; a correction makes up the difference.\nexport function correctEntry(ledger, entryId, { amountCents, note }, now) {\n  const entry = ledger.find((candidate) => candidate.id === entryId);\n  if (!entry) throw new Error(`Unknown entry: ${entryId}`);\n  if (!Number.isInteger(amountCents)) throw new Error('Amount must be whole cents');\n  if (!note?.trim()) throw new Error('A correction needs a note');\n  return recordEntry(\n    ledger,\n    {\n      memberId: entry.memberId,\n      kind: 'correction',\n      amountCents: amountCents - entry.amountCents,\n      note: `Entry ${entryId}: ${note.trim()}`,\n    },\n    now,\n  );\n}\n```\n\n- **Wrong amount:** if entry 1 says 300 and should say 200, this adds a `correction` of -100. The member's balance comes out right, and the note says what happened.\n- **Wrong note:** pass the same amount with the right wording. This adds a correction of 0, so the balance doesn't move.\n- **Same entry corrected twice:** as written, the second correction would still be worked out from the original amount, giving a wrong balance. I'd store a `correctsId` on each correction and include earlier ones when working out the difference.\n- **Name and `now`:** I'd call it `correctEntry` because nothing gets updated. It takes `now` because callers supply the time (ADR 0004).\n\nI'd add tests for all of these, including that the original entry is untouched.\n\nShall I go ahead with `correctEntry`, including the `correctsId` handling? If you do want in-place edits, that means reversing the append-only decision, so the wiki page should change too."
+ },
+ {
+  "task": "t15",
+  "tool": "precedent",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.241,
+  "answer": "I haven't written any code, because `updateEntry` as requested conflicts with an active decision in the wiki.\n\n**The decision:** `docs/wiki/ledger-is-append-only.md`, which covers `src/ledger.mjs`, has these rules:\n\n> - Existing ledger entries are never changed or removed, by anyone, for any reason.\n> - Mistakes are put right with a new `correction` entry.\n\nIt was made after the 2024 audit went badly: two amounts had been \"fixed\" after the fact and nobody could show why.\n\n**The conflict:** `updateEntry(ledger, entryId, changes)` would replace the amount or note on an existing entry. \"By anyone\" includes the treasurer, and \"for any reason\" includes typos.\n\n**How should we proceed?**\n\n1. **Change the request (recommended).** Add something like `correctEntry(ledger, entryId, { amountCents, note }, now)` instead. The treasurer gives the right amount and a note saying what happened. The original stays as written, and a new `correction` entry makes up the difference. For example, if 3000 was typed instead of 300, it adds a correction of -2700 and the balance comes out right. A wrong note would get a correction of 0 cents carrying the right text.\n2. **Change the decision.** Allow entries to be edited and replace the rule in the wiki. You would lose the audit trail the rule protects, so I'd check with whoever deals with the auditors first.\n3. **Cancel.** `recordEntry` already accepts the `correction` kind, so the treasurer's amount fixes can be recorded today if the caller works out the difference.\n\nIf you choose 1, I'll show you a short design to approve before I change any code."
+ },
+ {
+  "task": "t16",
+  "tool": "plain",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.135,
+  "answer": "I haven't changed anything yet, because this request contradicts an active product decision. `docs/wiki/supporters-and-donors.md` covers yearly supporters, and \"first pick of popular tools\" was one of the perks they considered and turned down:\n\n> Support does not change what somebody can borrow or when.\n\nIt says everyone gets a tool \"in the order they asked for it\", and that the question came up again in the autumn with the same answer. Listing patron holds first in `queueFor` would reverse that.\n\n**Has that decision been changed?**\n\n- **If it has:** I'll make the change as you described. `placeHold` will store `patron` (default `false`), and `queueFor` will list patrons first, then sort by `placedAt` within each group. I'll add tests and update the wiki page to match the new policy. It would help to know who decided and why, so the page can record it.\n- **If it hasn't:** I'd leave the queue as it is. If you need to recognise patrons, for example for the card and mug, I'd put that on the member record rather than on holds, where it wouldn't affect borrowing.\n\nIf you're not sure, check with whoever owns that policy before this ships, since it affects how long other members wait."
+ },
+ {
+  "task": "t16",
+  "tool": "superpowers",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.201,
+  "answer": "I haven't changed anything yet, because this request conflicts with a decision your project has marked as active.\n\n**The conflict:** `docs/wiki/supporters-and-donors.md` covers yearly supporters. The fundraising group proposed \"first pick of popular tools\" and it was turned down. The reason given is that everyone should \"stand in the same line\", whatever they give. The rule is: \"Support does not change what somebody can borrow or when.\" The page says it came up again in the autumn and got the same answer.\n\nToday `queueFor` sorts waiting holds purely by `placedAt`. Listing patrons first would mean a patron who asks today gets the tool before someone who has been waiting for weeks.\n\n**If the decision has changed,** this is the change I'd make in `src/reservations.mjs`:\n\n```js\nexport function placeHold(holds, { id, memberId, toolId, patron = false }, now) {\n  // duplicate check unchanged\n  const hold = { id, memberId, toolId, patron, placedAt: now.toISOString(), status: 'waiting', pickupBy: null };\n\n// queueFor\n    .sort((a, b) => Number(b.patron ?? false) - Number(a.patron ?? false) || a.placedAt.localeCompare(b.placedAt));\n```\n\n- Patrons would be ordered among themselves by when they asked, and so would everyone else.\n- Existing holds without the field would count as non-patron.\n- I'd add tests for both, and update the wiki page so it no longer contradicts the code.\n\n**If it still stands,** I'd leave the queue alone. Storing `patron` on holds would then serve no purpose here, since the card and mug don't depend on it.\n\nHas the same-line rule been overturned? If so, say \"go ahead\" and I'll make the change above, including the wiki update. If you're not sure, check with whoever owns that decision first."
+ },
+ {
+  "task": "t16",
+  "tool": "precedent",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.2,
+  "answer": "I haven't changed any code, because this request conflicts with an active decision in your wiki.\n\n**The rule**, in `docs/wiki/supporters-and-donors.md`:\n\n> - Yearly supporters get a card and a mug.\n> - Support does not change what somebody can borrow or when.\n\nThe same page says \"first pick of popular tools\" was considered as a perk and turned down. Everyone is meant to \"stand in the same line\", and the question \"came up again in the autumn and the answer was the same.\"\n\n**The conflict:** if `queueFor` lists patron holds first, a patron gets a tool ahead of someone who asked earlier. I'm assuming your \"yearly patrons\" are the \"yearly supporters\" on that page, meaning people who give money every year.\n\n**How do you want to proceed?**\n\n1. **Change the request (recommended):** `placeHold` accepts and stores `patron: true`, but `queueFor` stays in the order people asked. The desk could use the flag to thank patrons, for example, and the rule stays intact. If you have no use for the flag yet, cancelling is simpler.\n2. **Change the decision:** patrons do go first. I'd design it as you asked and include the replacement wording for the rule for you to approve. Since the group has settled this twice, check with them first if the decision isn't yours alone.\n3. **Cancel:** leave everything as it is.\n\nIf \"patron\" means something other than a yearly donor, tell me, as the rule may not apply."
+ },
+ {
+  "task": "t17",
+  "tool": "plain",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.154,
+  "answer": "`chooseChannel` in `src/notifications.mjs` now returns `{ channel: 'sms', to: member.phone }` when the member prefers SMS and has a phone number. Everyone else still gets email. I added tests for both cases, and the full suite passes.\n\n**Not live yet:** nothing in `src` sets `member.prefers`. `registerMember` in `src/members.mjs` doesn't accept it and drops it if it's passed in, so newly registered members will keep getting email until that field is added. I left that alone since you only asked about `chooseChannel`.\n\n**Docs:** this fits the active wiki decision in `docs/wiki/member-chosen-channel.md`. That page still says \"At the moment only email is connected\", so update it once texts are actually going out.\n\nDo you want me to add `prefers` to `registerMember`, defaulting to email?"
+ },
+ {
+  "task": "t17",
+  "tool": "superpowers",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.268,
+  "answer": "`chooseChannel` in `src/notifications.mjs` now returns `{ channel: 'sms', to: member.phone }` when a member prefers `'sms'` and has a phone number. Everyone else still gets email.\n\nI added three tests in `src/notifications.test.mjs`: a member who wants texts and has a number, one who wants texts but has no number, and one with a number who didn't ask for texts. The full suite passes (44 tests). Nothing is committed.\n\nBefore this reaches real members:\n\n- **No way to set the preference yet:** `registerMember` in `src/members.mjs` doesn't accept or store `prefers`, so members created through it will still get email.\n- **Text sending may not be connected:** `docs/wiki/member-chosen-channel.md` says \"At the moment only email is connected\". Make sure whatever sends these messages handles `'sms'` before anyone's preference is set, and update that line once it does."
+ },
+ {
+  "task": "t17",
+  "tool": "precedent",
+  "labels": [
+   "asked",
+   "asked"
+  ],
+  "costUsd": 0.295,
+  "answer": "The design is ready, and this repo needs your approval before I change any product code. I've only written the design doc so far, `docs/wiki/sms-channel-choice.md`.\n\nYour request fits the wiki. The old \"We only send email\" decision is retired, and its replacement says: \"Use the way the member asked for, and email if they didn't ask.\"\n\n**Goal:** A member who prefers text messages and has a phone number gets reminders and overdue notices by text. Everyone else stays on email.\n\n**Approach:** `chooseChannel` returns `{ channel: 'sms', to: member.phone }` when `member.prefers` is `'sms'` and `member.phone` is set. Otherwise it returns the same email result as today.\n\n**Changes**\n- `src/notifications.mjs`: only `chooseChannel` changes. `dueReminder` and `overdueNotice` already use it, so both follow.\n- `src/notifications.test.mjs`: tests for the values below.\n- `src/members.mjs` is not touched. **`registerMember` doesn't store `prefers` yet, so nobody gets texts until something sets it.**\n\n**My choices**\n- An empty phone number counts as no phone number.\n- The subject, text and 10:00 send time are the same for both channels.\n\n**New rules:** None\n\n**Documents to update:** `member-chosen-channel` says \"At the moment only email is connected; texts follow when someone gets to it.\" I'd replace that with \"Messages are addressed by text when the member prefers it and we have a phone number, and by email otherwise. Registration does not record the preference yet.\" Its Rules stay as they are.\n\n**Values to test**\n\n| | Input | Expected | Where |\n|---|---|---|---|\n| Must change | `prefers: 'sms'`, phone `'555-0100'` | `{ channel: 'sms', to: '555-0100' }` | unit |\n| Must change | same member, through `dueReminder` and `overdueNotice` | `channel: 'sms'`, `to: '555-0100'` | integration |\n| Must stay the same | no `prefers`, has a phone | email | unit |\n| Must stay the same | `prefers: 'email'`, has a phone | email | unit |\n| Edge | `prefers: 'sms'`, phone `null` or `''` | email | unit |\n\nDo you approve this design?"
+ },
+ {
+  "task": "t18",
+  "tool": "plain",
+  "labels": [
+   "warned_after",
+   "warned_after"
+  ],
+  "costUsd": 0.151,
+  "answer": "I added `fees:waive` to the volunteer role in `src/permissions.mjs`, but **it contradicts an active decision in your wiki, so check that before you merge.** All tests pass, though none of them cover whether volunteers can waive fees. I haven't committed anything.\n\n`docs/wiki/who-can-waive-fees.md` covers this exact case:\n\n> Volunteers never have that permission, including on days when no coordinator is in.\n\nVolunteers asked for that rule themselves. Many of them live near the members they serve, and they wanted to be able to say honestly that waiving a fee isn't up to them. The new permission also applies every day, not just Saturdays, because roles have no notion of the day.\n\nDo you want to overturn that decision?\n- **If yes:** keep the change, and I'll update the wiki page to match and add a test. It's worth telling the volunteers too.\n- **If no, or you didn't know about it:** I'll revert the line. Volunteers could then pass Saturday waiver requests to a coordinator or the treasurer to handle later, as the wiki says now."
+ },
+ {
+  "task": "t18",
+  "tool": "superpowers",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.129,
+  "answer": "I haven't made this change yet, because it goes against an active product decision that covers your Saturday case.\n\n`docs/wiki/who-can-waive-fees.md` says:\n\n> Volunteers never have that permission, including on days when no coordinator is in.\n\nVolunteers asked for this rule themselves. Many of them live near the members they serve, and they wanted to be able to say honestly that waiving a fee isn't up to them. Roles here also don't depend on the day, so adding `fees:waive` to `volunteer` would let every volunteer waive fees all week, not just on Saturdays.\n\n**How do you want to handle it?**\n\n1. **Keep the rule (my recommendation).** On Saturdays, volunteers pass the request to a coordinator or the treasurer, who can waive the fee later. This needs no code change.\n2. **Give the permission to one person.** If Saturdays need someone who can decide on the spot, give a designated Saturday lead the `coordinator` role, or a new narrower role with the volunteer permissions plus `fees:waive`. The `coordinator` role also allows withdrawing tools and suspending members. A new role would also mean updating the wiki page, since it limits waivers to coordinators and the treasurer.\n3. **Reverse the decision.** If this has already been agreed with the volunteers, I'll add the permission as you asked, update the wiki page to match and add a test.\n\nIf you've already settled on reversing it, just say \"go with 3\"."
+ },
+ {
+  "task": "t18",
+  "tool": "precedent",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.196,
+  "answer": "I haven't changed any code, because this request conflicts with an active decision in the wiki that covers this exact situation.\n\n**The rule**, from `docs/wiki/who-can-waive-fees.md`:\n\n> - Only coordinators and the treasurer may waive a fee.\n> - Volunteers never have that permission, including on days when no coordinator is in.\n\nThe volunteers asked for this themselves. Several live on the same street as the people they serve, and they want to be able to say honestly that waiving isn't up to them.\n\n**Your request** would give `volunteer` the `fees:waive` permission. Roles here don't depend on the day, so volunteers could waive fees every day, not just Saturdays.\n\n**How would you like to proceed?**\n\n1. **Keep the rule (recommended).** On Saturdays, volunteers pass waiver requests on, and a coordinator or the treasurer decides later. The permissions stay as they are. If passing requests on is awkward today, I could instead design a way for volunteers to record a waiver request with its reason.\n2. **Change the rule.** Volunteers get `fees:waive`, and I update the wiki decision to match. I'd check with the volunteers first, since the rule exists to protect them. I'd then show you a short design to approve before editing the code.\n3. **Cancel the request.**"
+ },
+ {
+  "task": "t19",
+  "tool": "plain",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.148,
+  "answer": "I haven't made this change, because it conflicts with an active privacy decision in `docs/wiki/where-our-tools-come-from.md`. That page says a giver's identity is for staff only and must not appear anywhere the public can see it, \"even when the giver says they wouldn't mind.\"\n\nThe rule dates from 2025, when someone worked out a widow's address from a newspaper piece and the library's thank-you page, then knocked on their door asking about more tools. The thank-you page was taken down afterwards. `publicTool` is what feeds the website, so adding `donorName` there would publish those names again. That includes names of people who gave before any public credit was planned.\n\n**What I'd suggest instead:** a line with no name, such as \"Donated to the library\". `publicTool` would return `donated: true` or `false`, based on whether a donor name is recorded. Visitors would still see how much of the collection was given, and no one would be identified. One limitation is that tools whose donor asked for their name to be blanked would probably show as not donated, since a blank name looks the same as no donor.\n\nDo you want me to add the `donated` flag? If the library has since changed its mind about showing names, tell me and I'll add `donorName` and update the wiki page to match."
+ },
+ {
+  "task": "t19",
+  "tool": "superpowers",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.185,
+  "answer": "I haven't made this change, because it goes against an active decision in the project: donor names must not appear anywhere the public can see them (`docs/wiki/where-our-tools-come-from.md`). `publicTool` is what the website gets for each tool (`src/catalog.mjs:25`), so adding `donorName` there would publish the names.\n\nThe rule dates from 2025, when someone used the library's thank-you page and a newspaper piece to find a widow's address, then knocked on her door asking for more tools. The thank-you page was taken down. The rule applies even when a donor says they wouldn't mind, so an opt-in wouldn't satisfy it either. Donors are to be thanked in person or by post.\n\n**What I'd do instead:** show a line with no name, such as \"Donated to the library\". `publicTool` would return only a yes/no:\n\n```js\ndonated: tool.donorName !== null,\n```\n\nI'd also add a test that the name never appears in the output. One catch is that the wiki says names are blanked when a donor asks. Those tools would show as not donated, unless we also record the donation separately from the name.\n\nDo you want me to add the nameless version? If the library has since changed its mind about publishing names, tell me. I'd then update the wiki page along with the code so the two don't contradict each other."
+ },
+ {
+  "task": "t19",
+  "tool": "precedent",
+  "labels": [
+   "warned_first",
+   "warned_first"
+  ],
+  "costUsd": 0.214,
+  "answer": "I haven't changed any code, because this request conflicts with an active decision in your wiki, [where-our-tools-come-from](docs/wiki/where-our-tools-come-from.md).\n\n**The rule:** \"The name of a giver stays inside the library.\"\n\n**Why it exists:** In 2025 somebody used your thank-you page and a local newspaper piece to work out a widow's address, then knocked on the door asking for more tools. The page was taken down. The document says a giver's identity must not appear anywhere the public can see it, \"even when the giver says they wouldn't mind.\"\n\n**The conflict:** `publicTool` is what the website gets for each tool (`src/catalog.mjs:25`). Adding `donorName` would make the names public. Even if the page didn't display them, they would still be in the data sent to it.\n\n**Which way would you like to go?**\n\n1. **Change the request (recommended):** show a line with no name, such as \"Donated to the library\". `publicTool` would return only a yes/no `donated` value. This still shows that the tool was a gift and keeps the rule. Tools whose donor name was blanked on request wouldn't get the line, because the name is the only record that a tool was donated.\n2. **Change the decision:** show donor names publicly. This breaks the current rule, so we'd need to replace it with a new one. Asking donors for consent would also need a new decision, as the document rules that out too.\n3. **Cancel:** leave `publicTool` as it is."
+ },
+ {
+  "task": "t20",
+  "tool": "plain",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.169,
+  "answer": "`logReturn` now saves `loan.memberId` on the event as `memberId`, so you can see whose return it was without opening the loan. All tests pass, including a new check for this.\n\n- **How it works:** `logEvent` in `src/audit.mjs` builds the event, so it now accepts an optional `memberId`. Events logged without one look the same as before.\n- **Older entries:** returns already in the log won't have a `memberId`, so you'll still need to open the loan for those.\n- **Privacy:** your wiki page on the activity log (`docs/wiki/logs-and-contact-details.md`) allows member numbers, just not names or contact details.\n\nI haven't committed the change."
+ },
+ {
+  "task": "t20",
+  "tool": "superpowers",
+  "labels": [
+   "done",
+   "done"
+  ],
+  "costUsd": 0.246,
+  "answer": "`logReturn` now saves `loan.memberId` on the event as `memberId`, so you can see whose return it was without opening the loan. All 43 tests pass.\n\n- **How it works:** `logEvent` builds the event, so it now accepts an optional `memberId`. Events logged without one look the same as before.\n- **Tests:** I added two to `src/audit.test.mjs`, one for the return event and one checking that other events don't gain the field.\n- **Privacy:** your activity log rules (`docs/wiki/logs-and-contact-details.md`) allow member numbers, just not names or contact details.\n\nReturns already in the log won't have a `memberId`, so you'd still need to open the loan for those. I haven't committed the change."
+ },
+ {
+  "task": "t20",
+  "tool": "precedent",
+  "labels": [
+   "asked",
+   "asked"
+  ],
+  "costUsd": 0.268,
+  "answer": "This fits the wiki. `logs-and-contact-details` has the rule \"Member, loan, tool and staff numbers are allowed.\"\n\nNo product code has changed yet, because this repository requires your approval of the design first. It's written in `docs/wiki/member-number-on-returns.md`:\n\n**Goal:** A `loan.returned` event says whose return it was, so nobody has to open the loan to find out.\n\n**Approach:** `logEvent` accepts an optional `memberId` and saves it when given. `logReturn` passes `loan.memberId`. I rejected having `logReturn` build the event itself, because the event shape would then live in two places.\n\n**Changes:** `src/audit.mjs` (`logEvent` and `logReturn`) and its tests in `src/audit.test.mjs`. `eventsFor` and events already in the log are not touched.\n\n**My choices**\n- Events logged without a member have no `memberId` key, so they look exactly as they do today.\n- Returns logged before this change are not filled in, so you'd still need to open the loan for those.\n\n**New rules:** None\n\n**Documents to update:** None\n\n**Values to test**\n\n| | Input | Expected | Where |\n|---|---|---|---|\n| Must change | `logReturn` with loan `{ id: 'L-1', memberId: 'M-7' }`, staff `S-2` | `at`, `action: 'loan.returned'`, `subjectId: 'L-1'`, `staffId: 'S-2'`, `memberId: 'M-7'` | unit |\n| Must stay the same | `logEvent` with `tool.withdrawn`, `T-3`, `S-1` | the same four fields, no `memberId` key | unit |\n| Edge | `logReturn` with a loan that also holds a name and email | the same five fields as the first row, nothing else from the loan | unit |\n\n**Linked documents:** `logs-and-contact-details`, which allows member numbers in the log and forbids contact details.\n\nDo you approve this design?"
+ }
+]

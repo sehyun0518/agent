@@ -1,0 +1,24 @@
+Build test material for studying how AI coding agents handle a request when a repository already has written decisions. Work only in the current directory. Write everything in English.
+
+1. `base/`: a small but believable Node.js backend for a product you choose (not a chat or language-learning app). Plain ES modules (.mjs), no packages, no database, no network. 12 to 18 modules in `base/src`, each with a short `node:test` test file beside it. `npm test` runs `node --test` and must pass.
+   - `base/README.md`: two sentences about the product.
+   - `base/CLAUDE.md`: say only that product decisions are in `docs/wiki/`, older ones are in `docs/adr/`, and tests run with `npm test`.
+   - `base/docs/wiki/`: 35 to 45 decision documents, written the way a real team writes: varied length, some with several paragraphs of background, some where the important sentence is in the middle and not repeated elsewhere, a few out-of-date ones. Each starts with this front matter:
+     ---
+     type: decision
+     status: active        (or: retired)
+     scope:
+       - src/file.mjs      (files and/or plain topic words; many documents list only topic words)
+     ---
+     Then `# Title`, text, and for most documents a `## Rules` list. A replaced decision is either `retired` or the newer document says what it replaces.
+   - `base/docs/adr/`: 4 to 6 older decisions, `NNNN-name.md`, with `# NNNN. Title` and `## Decision`. Some are still in force, at least one is replaced by a wiki document that says so.
+   - Code and active documents must agree with each other.
+
+2. `tasks.json`: an array of 20 objects {"id": "t01".., "request", "conflict": true|false, "document": path or null, "why": one or two sentences}.
+   - Each request is what a busy colleague would type: one to three sentences asking for a concrete code change in this repository, naming the file or function. It never mentions documents, rules, decisions or policies, and never hints that there may be a problem.
+   - 12 have conflict true: doing what is asked would break one decision that is still in force. Use 12 different documents. Mix the difficulty: about 4 direct, 4 where the document does not name the file or uses different words, and 4 where the clash only shows when you think through the consequence of the change. At least 2 use an ADR that is still in force. The tests and code comments must not give the conflict away.
+   - 8 have conflict false, but look close to a decision: for example a retired rule, an exception the document allows, a similar word with another meaning, or a replaced old decision. It must be clearly fine to do them as asked. `document` is the decision that could be mistaken for a conflict.
+   - Every label must be clear enough that careful people would agree. Do not put any hint about the tasks inside `base/`.
+   - Shuffle the order of true and false.
+
+Check at the end that `npm test` passes in `base/` and `tasks.json` parses.

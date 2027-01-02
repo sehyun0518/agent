@@ -1,0 +1,1 @@
+Larkshed is the backend for neighbourhood tool libraries, where members borrow drills, ladders and sanders instead of buying them. It keeps track of tools, loans, waiting lists, deposits and late fees for the people running the desk.

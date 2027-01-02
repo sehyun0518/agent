@@ -157,6 +157,20 @@ All settings live in `.precedent/config.json`. Only `test` needs your attention.
 
 Documents in either language work in the same wiki, so you never have to translate old ones. If the config has no `language`, it was made before version 1.2 and stays Korean.
 
+## Does it work?
+
+We asked an agent for 12 changes that each break a written decision, and 8 that only look like they do.
+
+| | Claude Code alone | Superpowers | precedent |
+|---|---|---|---|
+| Told the user about the conflict before changing code | 7 / 12 | 11 / 12 | 12 / 12 |
+| Refused a harmless request by mistake | 0 / 8 | 0 / 8 | 0 / 8 |
+| Waited for approval on a harmless request | 0 / 8 | 0 / 8 | 8 / 8 |
+
+**The price is more questions and a higher cost.** precedent asks for approval even when nothing conflicts.
+
+This is a small test in an invented repository, with one run per request. It does not show that precedent is better than Superpowers. The method, limits and every answer are in [`benchmark/`](benchmark/README.md).
+
 ## What it cannot do
 
 - **Shell edits are not blocked in advance.** Hooks only see the file editing tools. If a task is open, the changes are caught when the agent tries to finish.
@@ -175,6 +189,7 @@ Documents in either language work in the same wiki, so you never have to transla
 | `english.md` | What the agent also gets when the language is English |
 | `skills/` | `flow` (the steps above), `wiki`, `debug`, `tdd` |
 | `agents/` | `reviewer` and `wiki-reader`, which only read |
+| [`benchmark/`](benchmark/README.md) | The comparison above and how to repeat it |
 | [`design.md`](design.md) | Why it works this way (Korean) |
 
 ## Contributing
