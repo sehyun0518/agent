@@ -66,7 +66,15 @@ You need Claude Code, Node.js 22 or later, and git.
 { "test": ["npm run lint", "npm test"] }
 ```
 
-**4. Ask for a change as usual.** There are no special commands to learn. The agent runs the `precedent` commands itself.
+**4. Already have code? Bring in what you have decided.** Run this once for each area you care about:
+
+```text
+/precedent:import payments
+```
+
+It looks through your documents, code and tests, and shows you what it found with the source of each item. Nothing is written until you answer. What you confirm becomes an active rule. What you are not sure about is saved as `proposed` and never blocks work.
+
+**5. Ask for a change as usual.** There are no other commands to learn. The agent runs the `precedent` commands itself.
 
 ### Moving from `harness` 1.x
 
@@ -187,7 +195,7 @@ This is a small test in an invented repository, with one run per request. It doe
 | `hooks/hooks.json` | When each hook runs |
 | `session-start.md` | The rules given to the agent at the start |
 | `english.md` | What the agent also gets when the language is English |
-| `skills/` | `flow` (the steps above), `wiki`, `debug`, `tdd` |
+| `skills/` | `flow` (the steps above), `wiki`, `import`, `debug`, `tdd` |
 | `agents/` | `reviewer` and `wiki-reader`, which only read |
 | [`benchmark/`](benchmark/README.md) | The comparison above and how to repeat it |
 | [`design.md`](design.md) | Why it works this way (Korean) |

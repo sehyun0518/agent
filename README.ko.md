@@ -63,7 +63,15 @@ Claude Code, Node.js 22 이상, git이 필요합니다.
 { "test": ["npm run lint", "npm test"] }
 ```
 
-**4. 평소처럼 부탁합니다.** 따로 외울 명령은 없습니다. `precedent` 명령은 AI가 직접 씁니다.
+**4. 이미 만들던 저장소라면 정해 둔 것을 옮깁니다.** 중요한 영역마다 한 번씩 돌립니다.
+
+```text
+/precedent:import 결제
+```
+
+문서, 코드, 테스트를 훑고 찾은 것을 근거와 함께 보여 줍니다. 답하기 전에는 아무것도 쓰지 않습니다. 맞다고 한 것만 지킬 것이 됩니다. 잘 모르겠다고 한 것은 `제안`으로 남고 작업을 막지 않습니다.
+
+**5. 평소처럼 부탁합니다.** 따로 외울 명령은 더 없습니다. `precedent` 명령은 AI가 직접 씁니다.
 
 ### `harness` 1.x에서 옮기기
 
@@ -182,7 +190,7 @@ flowchart TD
 | `hooks/hooks.json` | 훅이 도는 때 |
 | `session-start.md` | 대화를 시작할 때 AI에게 주는 안내 |
 | `english.md` | 언어가 영어일 때 AI에게 더 주는 안내 |
-| `skills/` | `flow`(위의 순서) · `wiki` · `debug` · `tdd` |
+| `skills/` | `flow`(위의 순서) · `wiki` · `import` · `debug` · `tdd` |
 | `agents/` | `reviewer` · `wiki-reader`. 읽기만 한다 |
 | [`benchmark/`](benchmark/README.ko.md) | 위의 비교 시험과 다시 해 보는 방법 |
 | [`design.md`](design.md) | 이렇게 만든 까닭 |
