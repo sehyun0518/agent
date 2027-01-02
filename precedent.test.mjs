@@ -136,6 +136,7 @@ test('처음 준비하면 영어이고, 고르면 한국어이고, 언어 칸이
   const guide = readFileSync(join(HERE, 'english.md'), 'utf8')
   const en = make()
   assert.equal(en.config().language, 'en')
+  assert.match(en.stdout, /precedent:import/)
   assert.ok(session(en.root).includes(guide))
   const ko = make('--language', 'ko')
   assert.equal(ko.config().language, 'ko')

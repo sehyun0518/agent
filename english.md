@@ -24,6 +24,7 @@ This repository uses English. The instructions, skills and most command output a
 | 기존 변경 | change |
 | 지킬 것 | Rules |
 | 이어진 문서 | Linked documents |
+| 근거 | Source |
 | 바라는 결과 | Goal |
 | 방법 | Approach |
 | 바꿀 곳 | Changes |

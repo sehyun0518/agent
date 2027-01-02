@@ -579,7 +579,7 @@ function init({ language = 'en' }) {
     const text = existsSync(ignore) ? readFileSync(ignore, 'utf8') : ''
     writeFileSync(ignore, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${homeName(root)}/state/\n`)
   }
-  return `준비했다: ${root} (language: ${readConfig(root).language})\n${homeName(root)}/config.json의 test에 전체 테스트 명령을 적는다. 일하는 법은 새 대화부터 들어간다.`
+  return `준비했다: ${root} (language: ${readConfig(root).language})\n${homeName(root)}/config.json의 test에 전체 테스트 명령을 적는다. 일하는 법은 새 대화부터 들어간다.\n이미 만들던 저장소면 정해 둔 것을 precedent:import 스킬로 옮길 수 있다고 사용자에게 알린다.`
 }
 
 function showSearch(config, result, all, changes) {
