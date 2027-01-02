@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { ENGLISH, matchesScope, parseDoc } from './harness.mjs'
+import { MESSAGES } from './messages.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const BIN = join(HERE, 'bin', 'harness')
@@ -147,6 +148,43 @@ test('처음 준비하면 영어이고, 고르면 한국어이고, 언어 칸이
   assert.match(wrong.stderr, /en[\s\S]*ko/)
   assert.ok(!existsSync(join(wrong.root, '.harness')))
   repo({ language: 'fr' }).refused(/language/, 'wiki-check')
+})
+
+test('훅 메시지는 두 언어에 모두 있다', () => {
+  const shape = (texts) => Object.entries(texts).map(([key, text]) => [key, text.length])
+  assert.deepEqual(shape(MESSAGES.en), shape(MESSAGES.ko))
+  for (const [key, text] of Object.entries(MESSAGES.en)) {
+    const args = key === 'notFinished' ? [['A1']] : ['A1', 'B2'].slice(0, text.length)
+    for (const texts of [MESSAGES.en, MESSAGES.ko]) for (const arg of args.flat()) assert.ok(texts[key](...args).includes(arg), key)
+    assert.doesNotMatch(text(...args), /[가-힣]/, key)
+  }
+})
+
+test('영어 저장소에서는 훅이 영어로 말한다', () => {
+  const r = repo({ language: 'en' })
+  const said = (text, pattern) => {
+    assert.match(text, pattern)
+    assert.doesNotMatch(text, /[가-힣]/)
+  }
+  said(r.edit('src/add.mjs'), /No task is open/)
+  r.must('start', 'Fix add', '--kind', 'bug')
+  said(r.edit('src/add.mjs'), /Check the wiki first/)
+  r.must('search', '덧셈')
+  r.must('wiki-result', 'clear', '--read', 'sum', '--note', 'ok')
+  said(r.edit('src/add.mjs'), /not approved/)
+  r.put('docs/wiki/fix-add.md', design())
+  r.must('design', 'fix-add')
+  r.must('approve', '--answer', 'yes')
+  said(r.edit('src/log.mjs'), /have not checked: docs\/wiki\/record\.md/)
+  r.put('src/add.mjs', FIXED)
+  said(r.stop(), /not finished[\s\S]*tests have not passed[\s\S]*no review[\s\S]*not marked done/)
+  said(r.stop({ cwd: tmpdir() }), /Run the commands in/)
+  r.put('.harness/config.json', '{"language": "en", "test": "x"}')
+  said(r.stop(), /could not check[\s\S]*test must be a list/)
+  r.put('.harness/config.json', '{"language": "en",')
+  assert.match(r.edit('src/add.mjs'), /JSON is broken/)
+  r.put('.harness/config.json', '{"language": "fr"}')
+  said(r.edit('src/add.mjs'), /language must be en or ko/)
 })
 
 test('영어 안내에 적힌 이름을 모두 알아본다', () => {
@@ -781,7 +819,7 @@ test('준비하지 않은 저장소에서는 훅이 아무것도 하지 않는�
 
 test('플러그인 폴더 이름에 빈칸이 있어도 훅과 명령이 돈다', () => {
   const plugin = join(mkdtempSync(join(tmpdir(), 'nh-')), 'my plugin')
-  for (const path of ['bin', 'harness.mjs', 'session-start.md']) cpSync(join(HERE, path), join(plugin, path), { recursive: true })
+  for (const path of ['bin', 'harness.mjs', 'messages.mjs', 'english.md', 'session-start.md']) cpSync(join(HERE, path), join(plugin, path), { recursive: true })
   const r = repo()
   assert.match(runHook(r.root, 'SessionStart', { source: 'startup' }, plugin).hookSpecificOutput.additionalContext, /일하는 법/)
   assert.equal(spawnSync(join(plugin, 'bin/harness'), ['search', '덧셈'], { cwd: r.root }).status, 0)

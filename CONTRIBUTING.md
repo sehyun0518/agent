@@ -7,7 +7,7 @@ Thank you for helping. Issues and pull requests are welcome in English or Korean
 ## Where help is most useful
 
 - **Real problems.** Tell us where the agent broke a decision, skipped a step, or asked too much. These reports shape the project more than feature ideas do.
-- **English support.** The skills, hook messages and command output are Korean. Tell us where Korean text got in your way. Please open an issue before you translate anything, so we can agree on the approach.
+- **English support.** The skills and most command output are Korean. Tell us where Korean text got in your way. Please open an issue before you translate anything, so we can agree on the approach.
 - **Docs.** Point out anything you had to read twice.
 
 ## Report a problem
@@ -44,6 +44,7 @@ claude --plugin-dir /path/to/agent
 
 - Add a rule only when a real task showed the need for it. Every line is read by the agent and costs tokens.
 - Add no dependencies.
+- Change hook messages in both languages in `messages.mjs`.
 - Keep code comments to a minimum. Put the reasons in the pull request or `design.md`.
 - Hooks must do nothing in repositories that have not run `harness init`.
 - Do not include names, code or data from private projects.

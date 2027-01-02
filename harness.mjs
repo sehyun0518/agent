@@ -5,6 +5,7 @@ import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdir
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
+import { MESSAGES } from './messages.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const CLI = 'harness'
@@ -71,52 +72,59 @@ function findHome(from) {
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
+const configPath = (root) => join(root, '.harness', 'config.json')
+function say(root) {
+  const language = existsSync(configPath(root)) && /"language"\s*:\s*"(\w*)"/.exec(readFileSync(configPath(root), 'utf8'))?.[1]
+  return MESSAGES[!language || language === 'ko' ? 'ko' : 'en']
+}
+
 function readConfig(root) {
-  const wrong = (message) => refuse(`${join(root, '.harness', 'config.json')}의 ${message}`)
-  const raw = readJson(join(root, '.harness', 'config.json'))
-  if (!isObject(raw)) wrong('내용은 { }로 감싼다.')
-  if (raw.wiki !== undefined && !isObject(raw.wiki)) wrong('wiki는 { }로 감싼다.')
-  if (raw.language !== undefined && !LANGUAGES.includes(raw.language)) wrong(`language에는 ${LANGUAGES.join('나 ')}를 적는다.`)
+  const text = say(root)
+  const wrong = (message) => refuse(text.badConfig(configPath(root), message))
+  const raw = readJson(root, configPath(root))
+  if (!isObject(raw)) wrong(text.wantObject())
+  if (raw.wiki !== undefined && !isObject(raw.wiki)) wrong(text.wantWiki())
+  if (raw.language !== undefined && !LANGUAGES.includes(raw.language)) wrong(text.wantLanguage())
   const config = { language: 'ko', ...DEFAULTS, ...raw, wiki: { ...DEFAULTS.wiki, ...raw.wiki } }
   const { dir, old, ignore, agentReadKB: kb, staleCommits: stale } = config.wiki
-  if (!Array.isArray(config.test)) wrong('test는 목록이어야 한다. 예: ["npm test"]')
+  if (!Array.isArray(config.test)) wrong(text.wantTests())
   for (const [name, value] of [['notCode', config.notCode], ['wiki.old', old], ['wiki.ignore', ignore]]) {
-    if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) wrong(`${name}는 목록이어야 한다. 예: ["docs/"]`)
+    if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) wrong(text.wantList(name))
   }
-  if (typeof dir !== 'string' || dir.trim() === '') wrong('wiki.dir에는 폴더를 적는다.')
-  if (kb !== null && !(typeof kb === 'number' && kb >= 0)) wrong('wiki.agentReadKB는 0 이상의 수나 null이다.')
-  if (stale !== null && !(Number.isInteger(stale) && stale >= 1)) wrong('wiki.staleCommits는 1 이상의 정수나 null이다.')
+  if (typeof dir !== 'string' || dir.trim() === '') wrong(text.wantDir())
+  if (kb !== null && !(typeof kb === 'number' && kb >= 0)) wrong(text.wantKB())
+  if (stale !== null && !(Number.isInteger(stale) && stale >= 1)) wrong(text.wantStale())
   config.test = config.test.map((t) => (typeof t === 'string' ? { run: t, alone: false } : { run: t?.run, alone: t?.alone === true }))
-  if (config.test.some((t) => typeof t.run !== 'string' || t.run.trim() === '')) wrong('test에는 명령이나 {"run": 명령, "alone": true}를 적는다.')
+  if (config.test.some((t) => typeof t.run !== 'string' || t.run.trim() === '')) wrong(text.wantCommand())
   return config
 }
 
 const stateDir = (root) => join(root, '.harness', 'state')
 const taskPath = (root) => join(stateDir(root), 'task.json')
 const quickPath = (root) => join(stateDir(root), 'quick.json')
-function readJson(path) {
+function readJson(root, path) {
   if (!existsSync(path)) return null
   try {
     return JSON.parse(readFileSync(path, 'utf8'))
   } catch (error) {
-    return refuse(`${path}을 읽지 못했다. JSON이 깨졌다: ${error.message}`)
+    return refuse(say(root).badJson(path, error.message))
   }
 }
 function readTask(root) {
   const path = taskPath(root)
-  const again = '사용자에게 알리고, 되살릴 수 없으면 이 파일을 다른 곳으로 옮긴 뒤 새로 시작한다.'
+  const text = say(root)
   let task
   try {
-    task = readJson(path)
+    task = readJson(root, path)
   } catch (error) {
-    refuse(`${error.message}\n${again}`)
+    refuse(`${error.message}\n${text.moveTask()}`)
   }
   if (task === null && !existsSync(path)) return null
-  if (!isObject(task) || typeof task.base !== 'string' || !isObject(task.start) || !Array.isArray(task.searches)) refuse(`${path}에 있어야 할 기록이 없다. ${again}`)
+  if (!isObject(task) || typeof task.base !== 'string' || !isObject(task.start) || !Array.isArray(task.searches)) refuse(`${text.badTask(path)} ${text.moveTask()}`)
   try {
     git(root, 'cat-file', '-e', `${task.base}^{commit}`)
   } catch {
-    refuse(`작업을 시작한 커밋이 저장소에 없다: ${task.base} (${path}). ${again}`)
+    refuse(`${text.noCommit(task.base, path)} ${text.moveTask()}`)
   }
   return task
 }
@@ -384,50 +392,52 @@ const readDesign = (root, task) => (task.design && existsSync(join(root, task.de
 const fileHash = (root, path) => (existsSync(join(root, path)) ? sha(readFileSync(join(root, path))) : 'deleted')
 
 function startBlock(root, task) {
-  if (!task) return `열린 작업이 없다. 제품의 동작이 바뀌면 harness:flow 스킬을 읽고 ${CLI} start로 시작한다. 바뀌지 않으면 ${CLI} quick "<까닭>" --files <파일>`
-  if (!task.wiki) return `위키 확인이 먼저다. ${CLI} search로 찾고 wiki-result로 적는다.`
-  if (task.wiki.conflict) return `「지킬 것」과 부딪힌다: ${task.wiki.conflict.docs.map((d) => d.path).join(', ')}. 사용자에게 묻고 decide로 적는다.`
-  if (!task.approval) return '사용자가 설계를 승인하지 않았다. 설계 문서를 보여 주고 승인받은 뒤 approve로 적는다.'
+  const text = say(root)
+  if (!task) return text.noTask()
+  if (!task.wiki) return text.noSearch()
+  if (task.wiki.conflict) return text.conflict(task.wiki.conflict.docs.map((d) => d.path).join(', '))
+  if (!task.approval) return text.notApproved()
   const design = readDesign(root, task)
-  if (!design) return `설계 문서가 없다: ${task.design.path}`
-  if (approvedPart(design) !== task.approval.part) return '승인받은 뒤 설계의 방법 · 바꿀 곳 · 앞으로 지킬 것 · 함께 고칠 문서가 달라졌다. design부터 다시 하고 승인받는다.'
+  if (!design) return text.noDesign(task.design.path)
+  if (approvedPart(design) !== task.approval.part) return text.designChanged()
   return null
 }
 
 function editBlock(root, config, path) {
   if (!isCode(config, path) || TEST_FILE.test(path)) return null
-  if (readJson(quickPath(root))?.files.some((f) => nfc(f) === nfc(path))) return null
+  if (readJson(root, quickPath(root))?.files.some((f) => nfc(f) === nfc(path))) return null
   const task = readTask(root)
   const block = startBlock(root, task)
   if (block) return block
   const known = [...task.wiki.read, ...task.approval.rules.map((r) => `${config.wiki.dir}/${r.doc}.md`)].map(nfc)
   const unread = wikiDocs(root, config).filter((d) => guards(d) && !known.includes(nfc(d.path)) && d.scope.some((s) => matchesScope(s, path)))
   if (unread.length === 0) return null
-  return `${path}은 아직 확인하지 않은 문서의 범위다: ${unread.map((d) => d.path).join(', ')}. 읽고 ${CLI} wiki-result clear --read <문서> --note "<까닭>"으로 적는다. 부딪히면 conflict로 적고 사용자에게 묻는다.`
+  return say(root).unread(path, unread.map((d) => d.path).join(', '))
 }
 
 function openItems(root, config, task) {
   const block = startBlock(root, task)
   if (block) return [block]
   const open = []
-  if (!task.green) open.push(`전체 테스트 통과 기록이 없다 (${CLI} test).`)
-  else if (task.green.code !== snapshot(root, config, task.base).code) open.push(`테스트가 통과한 뒤 코드가 바뀌었다 (${CLI} test).`)
-  if (!task.review) open.push(`검토 기록이 없다. harness:reviewer에게 맡기고 ${CLI} review로 적는다.`)
+  const text = say(root)
+  if (!task.green) open.push(text.noTest())
+  else if (task.green.code !== snapshot(root, config, task.base).code) open.push(text.oldTest())
+  if (!task.review) open.push(text.noReview())
   const design = readDesign(root, task)
-  if (design.status !== '끝남') open.push(`설계 문서의 상태가 「끝남」이 아니다: ${task.design.path}`)
+  if (design.status !== '끝남') open.push(text.designOpen(task.design.path))
   const docs = wikiDocs(root, config)
   for (const rule of task.approval.rules) {
     const doc = docs.find((d) => d.name === rule.doc)
-    if (!doc || !guards(doc) || !squash(doc.rules).includes(rule.text)) open.push(`[[${rule.doc}]]의 「지킬 것」에 승인받은 내용이 없거나 문서가 「유효」가 아니다: ${rule.text}`)
+    if (!doc || !guards(doc) || !squash(doc.rules).includes(rule.text)) open.push(text.ruleMissing(rule.doc, rule.text))
   }
   for (const path of task.approval.related ?? []) {
-    if (!existsSync(join(root, path))) open.push(`함께 고치기로 한 문서가 없다: ${path}`)
-    else if (fileHash(root, path) === task.related[path]) open.push(`함께 고치기로 한 문서가 그대로다: ${path}`)
+    if (!existsSync(join(root, path))) open.push(text.relatedGone(path))
+    else if (fileHash(root, path) === task.related[path]) open.push(text.relatedSame(path))
   }
   for (const doc of task.wiki.changing ?? []) {
     if (doc.path.startsWith(`${config.wiki.dir}/`)) {
-      if (fileHash(root, doc.path) === doc.hash) open.push(`결정을 바꾸기로 했는데 문서가 그대로다: ${doc.path}`)
-    } else if (task.approval.rules.length === 0) open.push(`${doc.path}의 결정을 바꾸기로 했는데 새 「지킬 것」이 없다. 설계에 적고 다시 승인받는다.`)
+      if (fileHash(root, doc.path) === doc.hash) open.push(text.decisionSame(doc.path))
+    } else if (task.approval.rules.length === 0) open.push(text.decisionNoRule(doc.path))
   }
   return open
 }
@@ -442,7 +452,7 @@ function stage(root, config, task) {
 
 /* 훅 */
 
-const elsewhere = (root, cwd) => (findHome(cwd) === root ? '' : `\n${root}에서 명령을 돌린다.`)
+const elsewhere = (root, cwd) => (findHome(cwd) === root ? '' : `\n${say(root).elsewhere(root)}`)
 
 function openHomes(input) {
   const places = [input.cwd ?? process.cwd(), process.env.CLAUDE_PROJECT_DIR].filter(Boolean)
@@ -502,7 +512,7 @@ function hookEdit(input) {
     const reason = editBlock(root, readConfig(root), path)
     return reason && deny(reason + elsewhere(root, cwd))
   } catch (error) {
-    return deny(`하네스가 확인하지 못했다: ${error.message}`)
+    return deny(say(root).editUnchecked(error.message))
   }
 }
 
@@ -520,13 +530,14 @@ function stopBlock(root, input, cwd) {
     config = readConfig(root)
     task = readTask(root)
   } catch (error) {
-    return `열린 작업이 있는데 하네스가 확인하지 못했다.\n${error.message}\n고칠 수 있으면 고치고, 아니면 테스트와 검토를 확인하지 못했다고 사용자에게 말한다.`
+    return say(root).stopUnchecked(error.message)
   }
   const now = snapshot(root, config, task.base)
   const part = task.approval ? 'code' : 'product'
   if (now[part] === task.start[part] || task.paused?.code === now.code) return null
   const open = openItems(root, config, task)
-  return `코드를 바꿨는데 작업이 끝나지 않았다.\n${bullets(open.length > 0 ? open : [`남은 것은 ${CLI} finish 뿐이다.`])}\n사용자의 답을 기다리거나 막혔으면 ${CLI} pause "<까닭>"으로 적고, 끝나지 않았다고 사용자에게 말한다.${elsewhere(root, cwd)}`
+  const text = say(root)
+  return text.notFinished(open.length > 0 ? open : [text.onlyFinish()]) + elsewhere(root, cwd)
 }
 
 /* 명령 */
@@ -556,8 +567,7 @@ async function runTests(root, config, id) {
 function init({ language = 'en' }) {
   if (!LANGUAGES.includes(language)) refuse(`--language에는 ${LANGUAGES.join('나 ')}를 적는다.`)
   const root = findRoot(process.cwd()) ?? refuse('git 저장소가 아니다.')
-  const configPath = join(root, '.harness', 'config.json')
-  if (!existsSync(configPath)) writeJson(configPath, { language, ...DEFAULTS })
+  if (!existsSync(configPath(root))) writeJson(configPath(root), { language, ...DEFAULTS })
   mkdirSync(join(root, readConfig(root).wiki.dir), { recursive: true })
   try {
     git(root, 'check-ignore', '-q', '.harness/state/x')
@@ -782,7 +792,7 @@ async function main(argv) {
   const task = readTask(root)
   if (!task && !WITHOUT_TASK.includes(name)) refuse(`열린 작업이 없다. ${CLI} start "<요청>" --kind <종류>`)
   const save = (patch) => {
-    const now = readJson(taskPath(root))
+    const now = readJson(root, taskPath(root))
     if (now?.id !== task.id) return false
     writeJson(taskPath(root), { ...now, ...patch })
     return true
