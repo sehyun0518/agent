@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { matchesScope, parseDoc } from './harness.mjs'
+import { ENGLISH, matchesScope, parseDoc } from './harness.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const BIN = join(HERE, 'bin', 'harness')
 const HOOKS = JSON.parse(readFileSync(join(HERE, 'hooks', 'hooks.json'), 'utf8')).hooks
-const init = (root) => spawnSync(BIN, ['init'], { cwd: root, encoding: 'utf8' })
+const init = (root, ...args) => spawnSync(BIN, ['init', ...args], { cwd: root, encoding: 'utf8' })
 function runHook(root, event, input, plugin = HERE) {
   const r = spawnSync(HOOKS[event][0].hooks[0].command, { cwd: root, shell: true, encoding: 'utf8', input: JSON.stringify({ cwd: root, ...input }), env: { ...process.env, CLAUDE_PLUGIN_ROOT: plugin, CLAUDE_PROJECT_DIR: root } })
   assert.equal(r.status, 0, r.stderr)
@@ -88,6 +88,71 @@ test('문서를 읽는다', () => {
   const d = parseDoc('---\r\n상태: "유효"\r\n범위: [src/a.ts, 순위]\r\n---\r\n# 이름\r\n\r\n## 지킬 것\r\n- 하나\r\n\r\n### 덧붙임\r\n둘\r\n\r\n## 이어진 문서\r\n- [[b|비]] [c](./c.md) [밖](https://x.y/z.md)\r\n')
   assert.deepEqual([d.title, d.status, d.scope, d.links], ['이름', '유효', ['src/a.ts', '순위'], ['b', 'c']])
   assert.match(d.rules, /하나[\s\S]*둘/)
+})
+
+test('영어 이름으로 쓴 문서도 한국어와 똑같이 읽는다', () => {
+  const ko = parseDoc('---\n종류: 설계\n상태: 유효\n범위:\n  - src/a.ts\n---\n# A\n\n## 지킬 것\n- one\n\n## 방법\nx\n')
+  const en = parseDoc('---\nType: 설계\nstatus: Active\nscope:\n  - src/a.ts\n---\n# A\n\n## Rules\n- one\n\n## approach\nx\n')
+  assert.deepEqual(en, ko)
+  for (const [name, want] of [['proposed', '제안'], ['done', '끝남'], ['cancelled', '취소됨'], ['replaced', '대체됨'], ['actve', 'actve'], ['constructor', 'constructor']]) {
+    assert.equal(parseDoc(`---\nstatus: ${name}\n---\n`).status, want)
+  }
+  assert.match(parseDoc('## 지킬 것\n- one\n\n## Rules\n- two\n').rules, /one[\s\S]*two/)
+})
+
+test('영어 저장소에서 영어 문서로 처음부터 끝까지 간다', () => {
+  const r = repo({ language: 'en' })
+  const text = (status, related = '- [[rank]]: explain the sum') => `---\ntype: design\nstatus: ${status}\n---\n# Add\n\n## Goal\nAdd correctly\n\n## Approach\nUse plus\n\n## Changes\nsrc/add.mjs\n\n## My choices\n- None\n\n## New rules\n- [[add-rule]]: Adds two numbers\n\n## Documents to update\n${related}\n\n## Values to test\n| 1, 2 | 3 |\n`
+  assert.match(r.must('start', 'Fix add', '--kind', 'bug'), /버그/)
+  r.must('search', '덧셈')
+  r.must('wiki-result', 'clear', '--read', 'sum', '--note', 'ok')
+  r.put('docs/wiki/fix-add.md', text('done', 'None'))
+  r.refused(/제안/, 'design', 'fix-add')
+  r.put('docs/wiki/fix-add.md', text('proposed', 'None'))
+  r.must('design', 'fix-add')
+  r.put('docs/wiki/fix-add.md', text('proposed'))
+  r.must('design', 'fix-add')
+  r.must('approve', '--answer', 'yes')
+  r.put('src/add.mjs', FIXED)
+  r.must('test')
+  r.must('review', 'ok', '--note', 'none')
+  r.put('docs/wiki/fix-add.md', text('done'))
+  r.put('docs/wiki/rank.md', `${r.read('docs/wiki/rank.md')}\nMore.\n`)
+  r.refused(/add-rule/, 'finish')
+  r.put('docs/wiki/add-rule.md', '---\nstatus: active\nscope:\n  - src/add.mjs\n---\n# Add\n\n## Rules\n- Adds two numbers\n')
+  r.must('finish')
+  r.must('start', 'Next', '--kind', 'feature')
+  assert.match(r.must('wiki-check'), /고쳐야 함\n- 없음/)
+})
+
+test('처음 준비하면 영어이고, 고르면 한국어이고, 언어 칸이 없던 저장소는 한국어로 둔다', () => {
+  const make = (...args) => {
+    const root = mkdtempSync(join(tmpdir(), 'nh-'))
+    execFileSync('git', ['init', '-q'], { cwd: root })
+    return { root, ...init(root, ...args), config: () => JSON.parse(readFileSync(join(root, '.harness/config.json'), 'utf8')) }
+  }
+  const session = (root) => runHook(root, 'SessionStart', { source: 'startup' }).hookSpecificOutput.additionalContext
+  const guide = readFileSync(join(HERE, 'english.md'), 'utf8')
+  const en = make()
+  assert.equal(en.config().language, 'en')
+  assert.ok(session(en.root).includes(guide))
+  const ko = make('--language', 'ko')
+  assert.equal(ko.config().language, 'ko')
+  assert.ok(!session(ko.root).includes(guide))
+  init(ko.root, '--language', 'en')
+  assert.equal(ko.config().language, 'ko')
+  assert.ok(!session(repo().root).includes(guide))
+  const wrong = make('--language', 'fr')
+  assert.notEqual(wrong.status, 0)
+  assert.match(wrong.stderr, /en[\s\S]*ko/)
+  assert.ok(!existsSync(join(wrong.root, '.harness')))
+  repo({ language: 'fr' }).refused(/language/, 'wiki-check')
+})
+
+test('영어 안내에 적힌 이름을 모두 알아본다', () => {
+  const rows = [...readFileSync(join(HERE, 'english.md'), 'utf8').matchAll(/^\| ([가-힣 ]+) \| ([A-Za-z ]+) \|$/gm)].map((m) => [m[1], m[2]])
+  const table = Object.fromEntries(rows.map(([ko, en]) => [en.toLowerCase(), ko]))
+  for (const [en, ko] of Object.entries(ENGLISH)) assert.equal(table[en], ko, en)
 })
 
 test('범위를 파일 이름과 맞춘다', () => {
@@ -313,6 +378,8 @@ test('설계는 칸이 다 차고 제안 상태여야 한다', () => {
   r.refused(/테스트할 값/, 'design', 'fix-add')
   r.put('docs/wiki/fix-add.md', design({ status: '유효' }))
   r.refused(/제안/, 'design', 'fix-add')
+  r.put('docs/wiki/fix-add.md', `${design()}\n## New rules\nNone\n\n## 함께 고칠 문서\n- 없음\n`)
+  r.must('design', 'fix-add')
   r.put('docs/wiki/fix-add.md', design({ rules: '- 그냥 지키기' }))
   r.refused(/한 줄에 하나씩/, 'design', 'fix-add')
 })

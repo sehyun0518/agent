@@ -55,7 +55,7 @@ Claude Code, Node.js 22 이상, git이 필요합니다.
 /plugin install harness@sehyun0518
 ```
 
-**2. 쓸 저장소에서 켭니다.** Claude에게 「`harness init`을 돌려 줘」라고 합니다. `.harness/config.json`과 `docs/wiki/`가 생깁니다. 이렇게 하지 않은 저장소에서는 훅이 아무것도 하지 않습니다.
+**2. 쓸 저장소에서 켭니다.** Claude에게 「`harness init --language ko`를 돌려 줘」라고 합니다. `--language ko`를 빼면 영어로 준비됩니다. `.harness/config.json`과 `docs/wiki/`가 생깁니다. 이렇게 하지 않은 저장소에서는 훅이 아무것도 하지 않습니다. 그다음 새 대화를 시작해야 AI가 일하는 법을 받습니다.
 
 **3. `.harness/config.json`에 테스트 명령을 적습니다.**
 
@@ -125,6 +125,7 @@ flowchart TD
 
 | 칸 | 처음 값 | 뜻 |
 |---|---|---|
+| `language` | `"en"` | 새 위키 문서를 쓸 언어. `en`이나 `ko` |
 | `test` | `[]` | 전체 테스트 명령. 동시에 돌린다. 따로 돌려야 하는 것이 있으면 `["npm test", { "run": "npm run e2e", "alone": true }]` |
 | `notCode` | `["docs/"]` | 승인 없이 고쳐도 되는 곳. 폴더는 `/`로 끝낸다. `.md`는 언제나 고칠 수 있다 |
 | `wiki.dir` | `"docs/wiki"` | 위키 폴더 |
@@ -132,6 +133,12 @@ flowchart TD
 | `wiki.ignore` | `["docs/adr/README.md"]` | 찾을 때 뺄 파일. 문서 목록 파일을 적는다 |
 | `wiki.staleCommits` | `5` | 문서를 고친 뒤 범위의 코드가 이 수만큼 바뀌면 알린다. 적게 적을수록 많이 알린다. `null`이면 끈다 |
 | `wiki.agentReadKB` | `null` | 읽을 양이 이 KB보다 크면 따로 둔 에이전트가 읽는다. `null`이면 언제나 직접 읽는다 |
+
+### 언어
+
+`harness init`은 영어로, `harness init --language ko`는 한국어로 준비합니다. 나중에 설정의 `language`를 바꿔도 됩니다.
+
+한 위키에 두 언어로 쓴 문서가 함께 있어도 똑같이 읽으므로 옛 문서를 번역하지 않아도 됩니다. 설정에 `language`가 없으면 1.2 전에 만든 것으로 보고 한국어로 씁니다.
 
 ## 막지 못하는 것
 
@@ -147,6 +154,7 @@ flowchart TD
 | `harness.mjs` | 명령과 훅. 다른 패키지가 필요 없다 |
 | `hooks/hooks.json` | 훅이 도는 때 |
 | `session-start.md` | 대화를 시작할 때 AI에게 주는 안내 |
+| `english.md` | 언어가 영어일 때 AI에게 더 주는 안내 |
 | `skills/` | `flow`(위의 순서) · `wiki` · `debug` · `tdd` |
 | `agents/` | `reviewer` · `wiki-reader`. 읽기만 한다 |
 | [`design.md`](design.md) | 이렇게 만든 까닭 |

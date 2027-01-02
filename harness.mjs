@@ -13,6 +13,29 @@ const KINDS = ['버그', '새 기능', '기존 변경']
 const TEST_FILE = /[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|(^|\/)(tests?|__tests__|e2e)\//
 const DESIGN = ['바라는 결과', '방법', '바꿀 곳', '제가 정한 것', '앞으로 지킬 것', '함께 고칠 문서', '테스트할 값']
 const APPROVED = ['방법', '바꿀 곳', '앞으로 지킬 것', '함께 고칠 문서']
+export const ENGLISH = {
+  type: '종류',
+  status: '상태',
+  scope: '범위',
+  active: '유효',
+  proposed: '제안',
+  done: '끝남',
+  cancelled: '취소됨',
+  replaced: '대체됨',
+  bug: '버그',
+  feature: '새 기능',
+  change: '기존 변경',
+  rules: '지킬 것',
+  goal: '바라는 결과',
+  approach: '방법',
+  changes: '바꿀 곳',
+  'my choices': '제가 정한 것',
+  'new rules': '앞으로 지킬 것',
+  'documents to update': '함께 고칠 문서',
+  'values to test': '테스트할 값',
+  none: '없음',
+}
+const LANGUAGES = ['en', 'ko']
 const DEFAULTS = {
   wiki: { dir: 'docs/wiki', old: ['docs/adr'], agentReadKB: null, staleCommits: 5, ignore: ['docs/adr/README.md'] },
   test: [],
@@ -24,6 +47,7 @@ const refuse = (message) => {
   throw new Refused(message)
 }
 const required = (value, message) => (typeof value === 'string' && value.trim() !== '' ? value.trim() : refuse(message))
+const named = (name) => (Object.hasOwn(ENGLISH, name.toLowerCase()) ? ENGLISH[name.toLowerCase()] : name)
 const nfc = (text) => text.normalize('NFC')
 const sha = (body) => createHash('sha256').update(body).digest('hex')
 const bullets = (items) => items.map((i) => `- ${i}`).join('\n')
@@ -52,7 +76,8 @@ function readConfig(root) {
   const raw = readJson(join(root, '.harness', 'config.json'))
   if (!isObject(raw)) wrong('내용은 { }로 감싼다.')
   if (raw.wiki !== undefined && !isObject(raw.wiki)) wrong('wiki는 { }로 감싼다.')
-  const config = { ...DEFAULTS, ...raw, wiki: { ...DEFAULTS.wiki, ...raw.wiki } }
+  if (raw.language !== undefined && !LANGUAGES.includes(raw.language)) wrong(`language에는 ${LANGUAGES.join('나 ')}를 적는다.`)
+  const config = { language: 'ko', ...DEFAULTS, ...raw, wiki: { ...DEFAULTS.wiki, ...raw.wiki } }
   const { dir, old, ignore, agentReadKB: kb, staleCommits: stale } = config.wiki
   if (!Array.isArray(config.test)) wrong('test는 목록이어야 한다. 예: ["npm test"]')
   for (const [name, value] of [['notCode', config.notCode], ['wiki.old', old], ['wiki.ignore', ignore]]) {
@@ -147,7 +172,7 @@ export function parseDoc(source) {
     const pair = /^([^\s:][^:]*):\s*(.*)$/.exec(line)
     if (item && key) fields[key] = [...(Array.isArray(fields[key]) ? fields[key] : []), unquote(item[1])]
     else if (pair) {
-      key = pair[1].trim()
+      key = named(pair[1].trim())
       const value = pair[2].trim()
       fields[key] = /^\[.*\]$/.test(value) ? value.slice(1, -1).split(',').map(unquote).filter(Boolean) : unquote(value)
     }
@@ -156,7 +181,10 @@ export function parseDoc(source) {
   const sections = {}
   for (const part of body.split(/^(?=## )/m)) {
     const head = /^## +(.+)\n?/.exec(part)
-    if (head) sections[head[1].trim()] = part.slice(head[0].length).trim()
+    if (!head) continue
+    const name = named(head[1].trim())
+    const content = part.slice(head[0].length).trim()
+    sections[name] = Object.hasOwn(sections, name) ? `${sections[name]}\n${content}` : content
   }
   const links = [
     ...[...body.matchAll(/\[\[([^\]|#]+)[^\]]*\]\]/g)].map((m) => m[1]),
@@ -165,7 +193,7 @@ export function parseDoc(source) {
   const scope = fields['범위'] ? [fields['범위']].flat() : []
   return {
     title: /^# +(.+)$/m.exec(body)?.[1].trim() ?? '',
-    status: typeof fields['상태'] === 'string' ? fields['상태'] : '',
+    status: typeof fields['상태'] === 'string' ? named(fields['상태']) : '',
     kind: typeof fields['종류'] === 'string' ? fields['종류'] : '',
     scope,
     rules: sections['지킬 것'] ?? '',
@@ -333,8 +361,7 @@ const RULE_LINE = /^[-*]\s+\[\[([^\]|#]+)[^\]]*\]\]\s*[:：—-]\s*(.+)$/
 const squash = (text) => text.replace(/\s+/g, ' ').trim()
 
 function docLines(doc, section) {
-  const lines = (doc.sections[section] ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
-  if (lines.length === 1 && /^([-*]\s+)?없음\.?$/.test(lines[0])) return []
+  const lines = (doc.sections[section] ?? '').split('\n').map((l) => l.trim()).filter((l) => l !== '' && !/^([-*]\s+)?(없음|none)\.?$/i.test(l))
   return lines.map((line) => {
     const m = RULE_LINE.exec(line)
     return m ? { doc: basename(m[1].trim(), '.md'), text: squash(m[2]) } : refuse(`「${section}」은 한 줄에 하나씩 「- [[문서]]: 내용」으로 적거나 「없음」으로 적는다: ${line}`)
@@ -426,12 +453,14 @@ function hookSession(input) {
   const [root] = openHomes(input)
   if (!root) return null
   let now
+  let english = ''
   try {
+    if (readConfig(root).language === 'en') english = readFileSync(join(HERE, 'english.md'), 'utf8')
     now = currentWork(root)
   } catch (error) {
     now = `\n## 깨진 파일\n\n${error.message}\n고치기 전에는 하네스가 확인하지 못한다. 먼저 사용자에게 알린다.\n`
   }
-  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: readFileSync(join(HERE, 'session-start.md'), 'utf8') + now } }
+  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: readFileSync(join(HERE, 'session-start.md'), 'utf8') + english + now } }
 }
 
 function currentWork(root) {
@@ -524,10 +553,11 @@ async function runTests(root, config, id) {
   return [...together, ...alone]
 }
 
-function init() {
+function init({ language = 'en' }) {
+  if (!LANGUAGES.includes(language)) refuse(`--language에는 ${LANGUAGES.join('나 ')}를 적는다.`)
   const root = findRoot(process.cwd()) ?? refuse('git 저장소가 아니다.')
   const configPath = join(root, '.harness', 'config.json')
-  if (!existsSync(configPath)) writeJson(configPath, DEFAULTS)
+  if (!existsSync(configPath)) writeJson(configPath, { language, ...DEFAULTS })
   mkdirSync(join(root, readConfig(root).wiki.dir), { recursive: true })
   try {
     git(root, 'check-ignore', '-q', '.harness/state/x')
@@ -536,7 +566,7 @@ function init() {
     const text = existsSync(ignore) ? readFileSync(ignore, 'utf8') : ''
     writeFileSync(ignore, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}.harness/state/\n`)
   }
-  return `준비했다: ${root}\n.harness/config.json의 test에 전체 테스트 명령을 적는다.`
+  return `준비했다: ${root} (language: ${readConfig(root).language})\n.harness/config.json의 test에 전체 테스트 명령을 적는다. 일하는 법은 새 대화부터 들어간다.`
 }
 
 function showSearch(config, result, all, changes) {
@@ -568,7 +598,8 @@ const COMMANDS = {
   start({ root, config, task, text, values }) {
     if (task) refuse(`열린 작업이 있다: ${task.title}. 끝내거나 cancel로 닫는다.`)
     const title = required(text, '요청을 적는다.')
-    if (!KINDS.includes(values.kind)) refuse(`--kind에 ${KINDS.join(' · ')} 가운데 하나를 적는다.`)
+    const kind = named(values.kind ?? '')
+    if (!KINDS.includes(kind)) refuse(`--kind에 ${KINDS.join(' · ')} 가운데 하나를 적는다.`)
     let base
     try {
       base = git(root, 'rev-parse', '--verify', 'HEAD').trim()
@@ -576,8 +607,8 @@ const COMMANDS = {
       refuse('아직 커밋이 없어 무엇이 바뀌었는지 견줄 수 없다. 사용자에게 묻고 첫 커밋을 먼저 한다.')
     }
     const startedAt = new Date().toISOString()
-    writeJson(taskPath(root), { id: startedAt.replace(/[:.]/g, '-'), title, kind: values.kind, base, startedAt, start: snapshot(root, config, base), searches: [] })
-    return `시작했다: ${values.kind} — ${title}\n다음: ${CLI} search <낱말...>`
+    writeJson(taskPath(root), { id: startedAt.replace(/[:.]/g, '-'), title, kind, base, startedAt, start: snapshot(root, config, base), searches: [] })
+    return `시작했다: ${kind} — ${title}\n다음: ${CLI} search <낱말...>`
   },
   quick({ root, text, values }) {
     const why = required(text, '제품의 동작이 바뀌지 않는 까닭을 적는다.')
@@ -724,9 +755,21 @@ const COMMANDS = {
 }
 const WITHOUT_TASK = ['start', 'quick', 'search', 'wiki-check', 'test']
 
+function readArgs(args) {
+  try {
+    return parseArgs({
+      args,
+      allowPositionals: true,
+      options: { all: { type: 'boolean' }, ...Object.fromEntries(['kind', 'files', 'read', 'with', 'note', 'answer', 'title', 'language'].map((k) => [k, { type: 'string' }])) },
+    })
+  } catch (error) {
+    return refuse(error.message)
+  }
+}
+
 async function main(argv) {
   const [name, ...rest] = argv
-  if (name === 'init') return init()
+  if (name === 'init') return init(readArgs(rest).values)
   const hook = { 'hook-session': hookSession, 'hook-edit': hookEdit, 'hook-stop': hookStop }[name]
   if (hook) {
     const out = hook(JSON.parse(readFileSync(0, 'utf8')))
@@ -735,16 +778,7 @@ async function main(argv) {
   if (!Object.hasOwn(COMMANDS, name ?? '')) refuse(`쓸 수 있는 것: init · ${Object.keys(COMMANDS).join(' · ')}`)
   const root = findHome(process.cwd()) ?? refuse(`.harness/config.json이 없다. git 저장소에서 ${CLI} init을 먼저 한다.`)
   const config = readConfig(root)
-  let parsed
-  try {
-    parsed = parseArgs({
-      args: rest,
-      allowPositionals: true,
-      options: { all: { type: 'boolean' }, ...Object.fromEntries(['kind', 'files', 'read', 'with', 'note', 'answer', 'title'].map((k) => [k, { type: 'string' }])) },
-    })
-  } catch (error) {
-    refuse(error.message)
-  }
+  const parsed = readArgs(rest)
   const task = readTask(root)
   if (!task && !WITHOUT_TASK.includes(name)) refuse(`열린 작업이 없다. ${CLI} start "<요청>" --kind <종류>`)
   const save = (patch) => {

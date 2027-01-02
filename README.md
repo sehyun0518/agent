@@ -17,8 +17,8 @@ A [Claude Code](https://code.claude.com/docs) plugin for two problems:
 
 harness keeps your decisions in a small Markdown wiki inside your repository. The agent has to check that wiki, get your approval on a short design, and pass the full test suite. Hooks stop it when it skips a step.
 
-> [!IMPORTANT]
-> **The docs are in English and Korean, but the plugin itself is in Korean for now.** Its instructions, command output and wiki field names are Korean. Using it in another language has not been tested. The [glossary](#glossary) translates the words you will meet, and [help with English support](CONTRIBUTING.md#where-help-is-most-useful) is welcome.
+> [!NOTE]
+> **You work in English, but the agent's own instructions are in Korean.** Your wiki and the agent's answers are in English by default. The skills, hook messages and command output are still Korean, so you may see some Korean when a hook stops the agent. To use Korean instead, see [Language](#language).
 
 ## See it in action
 
@@ -58,7 +58,7 @@ You need Claude Code, Node.js 22 or later, and git.
 /plugin install harness@sehyun0518
 ```
 
-**2. Turn it on in a repository.** Ask Claude: "Run `harness init`." This creates `.harness/config.json` and `docs/wiki/`. In repositories where you have not done this, the hooks do nothing.
+**2. Turn it on in a repository.** Ask Claude: "Run `harness init`." This creates `.harness/config.json` and `docs/wiki/`. In repositories where you have not done this, the hooks do nothing. Then start a new session so the agent gets its instructions.
 
 **3. Add your test commands** to `.harness/config.json`:
 
@@ -100,20 +100,20 @@ Each document in `docs/wiki/` covers one thing. A decision lists the files it ap
 
 ```markdown
 ---
-종류: 결정
-상태: 유효
-범위:
+type: decision
+status: active
+scope:
   - src/quota.mjs
 ---
 # Free messages
 
 Let new users keep a conversation going before they pay.
 
-## 지킬 것
+## Rules
 - Free messages are 5 a day.
 ```
 
-The Korean names must be written exactly as shown. Here they mean type: decision, status: in force, scope, and rules to keep.
+Only `active` documents can block work. Finished designs stay as `done`, and old decisions as `replaced`.
 
 - **Only you change the rules.** The agent proposes the new wording in the design, and you approve it.
 - **Related documents change together.** If a change makes another document wrong, the design lists it, and the task cannot finish until that document is updated.
@@ -130,6 +130,7 @@ All settings live in `.harness/config.json`. Only `test` needs your attention.
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `language` | `"en"` | Language for new wiki documents: `en` or `ko` |
 | `test` | `[]` | Full test commands. They run at the same time. For one that must run by itself: `["npm test", { "run": "npm run e2e", "alone": true }]` |
 | `notCode` | `["docs/"]` | Places the agent may edit without approval. End folders with `/`. `.md` files are always allowed |
 | `wiki.dir` | `"docs/wiki"` | Where the wiki lives |
@@ -137,6 +138,12 @@ All settings live in `.harness/config.json`. Only `test` needs your attention.
 | `wiki.ignore` | `["docs/adr/README.md"]` | Files to leave out of searches, such as indexes |
 | `wiki.staleCommits` | `5` | Flag a document after this many commits to its code. Lower means more notices. `null` turns it off |
 | `wiki.agentReadKB` | `null` | Hand wiki reading to a separate agent above this size. `null` means never |
+
+### Language
+
+`harness init` sets up English. For Korean, run `harness init --language ko`, or change `language` in the config later.
+
+Documents in either language work in the same wiki, so you never have to translate old ones. If the config has no `language`, it was made before version 1.2 and stays Korean.
 
 ## What it cannot do
 
@@ -152,23 +159,10 @@ All settings live in `.harness/config.json`. Only `test` needs your attention.
 | `harness.mjs` | The commands and hooks, with no dependencies |
 | `hooks/hooks.json` | When each hook runs |
 | `session-start.md` | The rules given to the agent at the start |
+| `english.md` | What the agent also gets when the language is English |
 | `skills/` | `flow` (the steps above), `wiki`, `debug`, `tdd` |
 | `agents/` | `reviewer` and `wiki-reader`, which only read |
 | [`design.md`](design.md) | Why it works this way (Korean) |
-
-## Glossary
-
-| Korean | English |
-|---|---|
-| 종류: 결정 · 설계 | Type: decision · design |
-| 상태: 유효 · 제안 · 끝남 · 취소됨 · 대체됨 | Status: in force · proposed · done · cancelled · replaced |
-| 범위 | Scope: the files and features it covers |
-| 지킬 것 | Rules to keep |
-| 앞으로 지킬 것 | New rules to keep after this task |
-| 함께 고칠 문서 | Other documents to update |
-| 테스트할 값 | Values to test |
-| 이어진 문서 | Linked documents |
-| 확인 | Date the document was last confirmed correct |
 
 ## Contributing
 
