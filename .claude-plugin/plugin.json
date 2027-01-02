@@ -1,8 +1,8 @@
 {
-  "name": "harness",
-  "version": "1.2.0",
+  "name": "precedent",
+  "version": "2.0.0",
   "description": "Checks past decisions before work starts and runs the tests before it finishes · 작업 전에 정한 것과 부딪히는지 알아내고, 언제나 테스트를 거쳐 끝낸다",
   "author": { "name": "sehyun0518" },
-  "repository": "https://github.com/sehyun0518/agent",
+  "repository": "https://github.com/sehyun0518/precedent-harness",
   "license": "MIT"
 }

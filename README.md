@@ -1,10 +1,10 @@
-<h1 align="center">harness</h1>
+<h1 align="center">precedent-harness</h1>
 
 <p align="center"><strong>Your coding agent checks past decisions before it starts, and runs the tests before it finishes.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/sehyun0518/agent/actions/workflows/harness.yml"><img alt="Tests" src="https://github.com/sehyun0518/agent/actions/workflows/harness.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/sehyun0518/agent/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/sehyun0518/agent"></a>
+  <a href="https://github.com/sehyun0518/precedent-harness/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/sehyun0518/precedent-harness/actions/workflows/test.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/sehyun0518/precedent-harness/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/sehyun0518/precedent-harness"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
 </p>
 
@@ -15,7 +15,7 @@ A [Claude Code](https://code.claude.com/docs) plugin for two problems:
 1. **The agent breaks something you already decided.** You find out after the code is written.
 2. **The agent says "done" without proof.** The tests were never run, or ran before the last edit.
 
-harness keeps your decisions in a small Markdown wiki inside your repository. The agent has to check that wiki, get your approval on a short design, and pass the full test suite. Hooks stop it when it skips a step.
+precedent-harness keeps your decisions in a small Markdown wiki inside your repository. The agent has to check that wiki, get your approval on a short design, and pass the full test suite. Hooks stop it when it skips a step.
 
 > [!NOTE]
 > **You work in English, but the agent's own instructions are in Korean.** Your wiki, the agent's answers and the hook messages are in English by default. The skills and most command output are still Korean, so you may see some Korean if you look at what the agent reads. To use Korean instead, see [Language](#language).
@@ -54,19 +54,31 @@ You need Claude Code, Node.js 22 or later, and git.
 **1. Install the plugin** in Claude Code:
 
 ```text
-/plugin marketplace add sehyun0518/agent
-/plugin install harness@sehyun0518
+/plugin marketplace add sehyun0518/precedent-harness
+/plugin install precedent@sehyun0518
 ```
 
-**2. Turn it on in a repository.** Ask Claude: "Run `harness init`." This creates `.harness/config.json` and `docs/wiki/`. In repositories where you have not done this, the hooks do nothing. Then start a new session so the agent gets its instructions.
+**2. Turn it on in a repository.** Ask Claude: "Run `precedent init`." This creates `.precedent/config.json` and `docs/wiki/`. In repositories where you have not done this, the hooks do nothing. Then start a new session so the agent gets its instructions.
 
-**3. Add your test commands** to `.harness/config.json`:
+**3. Add your test commands** to `.precedent/config.json`:
 
 ```json
 { "test": ["npm run lint", "npm test"] }
 ```
 
-**4. Ask for a change as usual.** There are no special commands to learn. The agent runs the `harness` commands itself.
+**4. Ask for a change as usual.** There are no special commands to learn. The agent runs the `precedent` commands itself.
+
+### Moving from `harness` 1.x
+
+This project was called `harness` until version 2.0. Remove the old plugin first, because two plugins would run the same hooks twice. In a terminal:
+
+```bash
+claude plugin uninstall harness@sehyun0518
+claude plugin marketplace update sehyun0518
+claude plugin install precedent@sehyun0518
+```
+
+Repositories that already have a `.harness/` folder keep working as they are.
 
 ## How it works
 
@@ -122,11 +134,11 @@ Only `active` documents can block work. Finished designs stay as `done`, and old
 
 ### Check the wiki's health
 
-`harness wiki-check` looks for broken links, missing files, invalid statuses, and documents whose code has changed a lot since they were last edited. It uses no AI and never blocks your work.
+`precedent wiki-check` looks for broken links, missing files, invalid statuses, and documents whose code has changed a lot since they were last edited. It uses no AI and never blocks your work.
 
 ## Configuration
 
-All settings live in `.harness/config.json`. Only `test` needs your attention.
+All settings live in `.precedent/config.json`. Only `test` needs your attention.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -141,7 +153,7 @@ All settings live in `.harness/config.json`. Only `test` needs your attention.
 
 ### Language
 
-`harness init` sets up English. For Korean, run `harness init --language ko`, or change `language` in the config later.
+`precedent init` sets up English. For Korean, run `precedent init --language ko`, or change `language` in the config later.
 
 Documents in either language work in the same wiki, so you never have to translate old ones. If the config has no `language`, it was made before version 1.2 and stays Korean.
 
@@ -156,7 +168,7 @@ Documents in either language work in the same wiki, so you never have to transla
 
 | Path | Purpose |
 |---|---|
-| `harness.mjs` | The commands and hooks, with no dependencies |
+| `precedent.mjs` | The commands and hooks, with no dependencies |
 | `messages.mjs` | Hook messages in English and Korean |
 | `hooks/hooks.json` | When each hook runs |
 | `session-start.md` | The rules given to the agent at the start |

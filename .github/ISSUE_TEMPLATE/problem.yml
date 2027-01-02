@@ -28,4 +28,4 @@ body:
     id: version
     attributes:
       label: Versions / 버전
-      placeholder: harness 1.0.0, Claude Code 2.1.0, Node.js 22, macOS
+      placeholder: precedent 2.0.0, Claude Code 2.1.0, Node.js 22, macOS

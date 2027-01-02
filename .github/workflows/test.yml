@@ -1,4 +1,4 @@
-name: harness
+name: test
 
 on:
   push:

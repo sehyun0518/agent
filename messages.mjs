@@ -1,9 +1,9 @@
-const CLI = 'harness'
+const CLI = 'precedent'
 const bullets = (items) => items.map((i) => `- ${i}`).join('\n')
 
 export const MESSAGES = {
   ko: {
-    noTask: () => `열린 작업이 없다. 제품의 동작이 바뀌면 harness:flow 스킬을 읽고 ${CLI} start로 시작한다. 바뀌지 않으면 ${CLI} quick "<까닭>" --files <파일>`,
+    noTask: () => `열린 작업이 없다. 제품의 동작이 바뀌면 precedent:flow 스킬을 읽고 ${CLI} start로 시작한다. 바뀌지 않으면 ${CLI} quick "<까닭>" --files <파일>`,
     noSearch: () => `위키 확인이 먼저다. ${CLI} search로 찾고 wiki-result로 적는다.`,
     conflict: (docs) => `「지킬 것」과 부딪힌다: ${docs}. 사용자에게 묻고 decide로 적는다.`,
     notApproved: () => '사용자가 설계를 승인하지 않았다. 설계 문서를 보여 주고 승인받은 뒤 approve로 적는다.',
@@ -12,7 +12,7 @@ export const MESSAGES = {
     unread: (path, docs) => `${path}은 아직 확인하지 않은 문서의 범위다: ${docs}. 읽고 ${CLI} wiki-result clear --read <문서> --note "<까닭>"으로 적는다. 부딪히면 conflict로 적고 사용자에게 묻는다.`,
     noTest: () => `전체 테스트 통과 기록이 없다 (${CLI} test).`,
     oldTest: () => `테스트가 통과한 뒤 코드가 바뀌었다 (${CLI} test).`,
-    noReview: () => `검토 기록이 없다. harness:reviewer에게 맡기고 ${CLI} review로 적는다.`,
+    noReview: () => `검토 기록이 없다. precedent:reviewer에게 맡기고 ${CLI} review로 적는다.`,
     designOpen: (path) => `설계 문서의 상태가 「끝남」이 아니다: ${path}`,
     ruleMissing: (doc, rule) => `[[${doc}]]의 「지킬 것」에 승인받은 내용이 없거나 문서가 「유효」가 아니다: ${rule}`,
     relatedGone: (path) => `함께 고치기로 한 문서가 없다: ${path}`,
@@ -22,8 +22,8 @@ export const MESSAGES = {
     onlyFinish: () => `남은 것은 ${CLI} finish 뿐이다.`,
     notFinished: (items) => `코드를 바꿨는데 작업이 끝나지 않았다.\n${bullets(items)}\n사용자의 답을 기다리거나 막혔으면 ${CLI} pause "<까닭>"으로 적고, 끝나지 않았다고 사용자에게 말한다.`,
     elsewhere: (root) => `${root}에서 명령을 돌린다.`,
-    editUnchecked: (why) => `하네스가 확인하지 못했다: ${why}`,
-    stopUnchecked: (why) => `열린 작업이 있는데 하네스가 확인하지 못했다.\n${why}\n고칠 수 있으면 고치고, 아니면 테스트와 검토를 확인하지 못했다고 사용자에게 말한다.`,
+    editUnchecked: (why) => `precedent가 확인하지 못했다: ${why}`,
+    stopUnchecked: (why) => `열린 작업이 있는데 precedent가 확인하지 못했다.\n${why}\n고칠 수 있으면 고치고, 아니면 테스트와 검토를 확인하지 못했다고 사용자에게 말한다.`,
     badJson: (path, why) => `${path}을 읽지 못했다. JSON이 깨졌다: ${why}`,
     badConfig: (path, why) => `${path}의 ${why}`,
     wantObject: () => '내용은 { }로 감싼다.',
@@ -40,7 +40,7 @@ export const MESSAGES = {
     moveTask: () => '사용자에게 알리고, 되살릴 수 없으면 이 파일을 다른 곳으로 옮긴 뒤 새로 시작한다.',
   },
   en: {
-    noTask: () => `No task is open. If product behavior changes, read the harness:flow skill and begin with ${CLI} start. If not, run ${CLI} quick "<reason>" --files <files>`,
+    noTask: () => `No task is open. If product behavior changes, read the precedent:flow skill and begin with ${CLI} start. If not, run ${CLI} quick "<reason>" --files <files>`,
     noSearch: () => `Check the wiki first. Run ${CLI} search, then record the result with wiki-result.`,
     conflict: (docs) => `This conflicts with the rules in ${docs}. Ask the user, then record the answer with decide.`,
     notApproved: () => 'The user has not approved the design. Show them the design document, then record their approval with approve.',
@@ -49,7 +49,7 @@ export const MESSAGES = {
     unread: (path, docs) => `${path} is covered by a document you have not checked: ${docs}. Read it, then run ${CLI} wiki-result clear --read <document> --note "<reason>". If it conflicts, record conflict instead and ask the user.`,
     noTest: () => `The full tests have not passed yet (${CLI} test).`,
     oldTest: () => `The code has changed since the tests passed (${CLI} test).`,
-    noReview: () => `There is no review yet. Ask harness:reviewer, then record it with ${CLI} review.`,
+    noReview: () => `There is no review yet. Ask precedent:reviewer, then record it with ${CLI} review.`,
     designOpen: (path) => `The design document is not marked done: ${path}`,
     ruleMissing: (doc, rule) => `[[${doc}]] is not active, or its rules do not include what was approved: ${rule}`,
     relatedGone: (path) => `A document you agreed to update is missing: ${path}`,
@@ -59,8 +59,8 @@ export const MESSAGES = {
     onlyFinish: () => `Only ${CLI} finish is left.`,
     notFinished: (items) => `The code has changed, but the task is not finished.\n${bullets(items)}\nIf you are waiting for the user or are stuck, run ${CLI} pause "<reason>" and tell the user the task is not finished.`,
     elsewhere: (root) => `Run the commands in ${root}.`,
-    editUnchecked: (why) => `harness could not check this edit: ${why}`,
-    stopUnchecked: (why) => `A task is open, but harness could not check it.\n${why}\nFix this if you can. If not, tell the user that the tests and review could not be checked.`,
+    editUnchecked: (why) => `precedent could not check this edit: ${why}`,
+    stopUnchecked: (why) => `A task is open, but precedent could not check it.\n${why}\nFix this if you can. If not, tell the user that the tests and review could not be checked.`,
     badJson: (path, why) => `Could not read ${path}. The JSON is broken: ${why}`,
     badConfig: (path, why) => `${path}: ${why}`,
     wantObject: () => 'wrap the contents in { }.',
