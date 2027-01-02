@@ -1,10 +1,10 @@
-<h1 align="center">harness</h1>
+<h1 align="center">precedent-harness</h1>
 
 <p align="center"><strong>코딩 AI가 이미 정한 것을 확인한 뒤 시작하고, 테스트를 돌린 뒤 끝내게 합니다.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/sehyun0518/agent/actions/workflows/harness.yml"><img alt="테스트" src="https://github.com/sehyun0518/agent/actions/workflows/harness.yml/badge.svg?branch=main"></a>
-  <a href="https://github.com/sehyun0518/agent/releases/latest"><img alt="최신 릴리스" src="https://img.shields.io/github/v/release/sehyun0518/agent"></a>
+  <a href="https://github.com/sehyun0518/precedent-harness/actions/workflows/test.yml"><img alt="테스트" src="https://github.com/sehyun0518/precedent-harness/actions/workflows/test.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/sehyun0518/precedent-harness/releases/latest"><img alt="최신 릴리스" src="https://img.shields.io/github/v/release/sehyun0518/precedent-harness"></a>
   <a href="LICENSE"><img alt="라이선스: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
 </p>
 
@@ -15,7 +15,7 @@
 1. **AI가 이미 정한 것을 어깁니다.** 코드를 다 쓴 뒤에야 알게 됩니다.
 2. **AI가 확인 없이 「됐다」고 합니다.** 테스트를 돌리지 않았거나, 마지막으로 고치기 전에 돌렸습니다.
 
-harness는 정한 것을 저장소 안의 작은 위키에 Markdown으로 남깁니다. AI는 위키를 확인하고, 짧은 설계를 승인받고, 전체 테스트를 통과해야 합니다. 단계를 건너뛰면 훅이 멈춥니다.
+precedent-harness는 정한 것을 저장소 안의 작은 위키에 Markdown으로 남깁니다. AI는 위키를 확인하고, 짧은 설계를 승인받고, 전체 테스트를 통과해야 합니다. 단계를 건너뛰면 훅이 멈춥니다.
 
 ## 이렇게 일합니다
 
@@ -51,19 +51,31 @@ Claude Code, Node.js 22 이상, git이 필요합니다.
 **1. Claude Code에서 설치합니다.**
 
 ```text
-/plugin marketplace add sehyun0518/agent
-/plugin install harness@sehyun0518
+/plugin marketplace add sehyun0518/precedent-harness
+/plugin install precedent@sehyun0518
 ```
 
-**2. 쓸 저장소에서 켭니다.** Claude에게 「`harness init --language ko`를 돌려 줘」라고 합니다. `--language ko`를 빼면 영어로 준비됩니다. `.harness/config.json`과 `docs/wiki/`가 생깁니다. 이렇게 하지 않은 저장소에서는 훅이 아무것도 하지 않습니다. 그다음 새 대화를 시작해야 AI가 일하는 법을 받습니다.
+**2. 쓸 저장소에서 켭니다.** Claude에게 「`precedent init --language ko`를 돌려 줘」라고 합니다. `--language ko`를 빼면 영어로 준비됩니다. `.precedent/config.json`과 `docs/wiki/`가 생깁니다. 이렇게 하지 않은 저장소에서는 훅이 아무것도 하지 않습니다. 그다음 새 대화를 시작해야 AI가 일하는 법을 받습니다.
 
-**3. `.harness/config.json`에 테스트 명령을 적습니다.**
+**3. `.precedent/config.json`에 테스트 명령을 적습니다.**
 
 ```json
 { "test": ["npm run lint", "npm test"] }
 ```
 
-**4. 평소처럼 부탁합니다.** 따로 외울 명령은 없습니다. `harness` 명령은 AI가 직접 씁니다.
+**4. 평소처럼 부탁합니다.** 따로 외울 명령은 없습니다. `precedent` 명령은 AI가 직접 씁니다.
+
+### `harness` 1.x에서 옮기기
+
+2.0 전까지 이름이 `harness`였습니다. 플러그인이 둘이면 같은 훅이 두 번 돌기 때문에 옛것을 먼저 지웁니다. 터미널에서 이렇게 합니다.
+
+```bash
+claude plugin uninstall harness@sehyun0518
+claude plugin marketplace update sehyun0518
+claude plugin install precedent@sehyun0518
+```
+
+`.harness/` 폴더가 이미 있는 저장소는 그대로 쓸 수 있습니다.
 
 ## 일하는 순서
 
@@ -117,11 +129,11 @@ flowchart TD
 
 ### 위키 검사
 
-`harness wiki-check`는 끊긴 링크, 없는 파일, 잘못 적은 상태, 그리고 마지막으로 고친 뒤 코드가 많이 바뀐 문서를 찾습니다. AI를 쓰지 않고, 작업을 막지도 않습니다. 확인한 문서가 그대로 맞으면 `확인: 2027-01-02`처럼 적고 커밋합니다.
+`precedent wiki-check`는 끊긴 링크, 없는 파일, 잘못 적은 상태, 그리고 마지막으로 고친 뒤 코드가 많이 바뀐 문서를 찾습니다. AI를 쓰지 않고, 작업을 막지도 않습니다. 확인한 문서가 그대로 맞으면 `확인: 2027-01-02`처럼 적고 커밋합니다.
 
 ## 설정
 
-모두 `.harness/config.json`에 있습니다. 꼭 적어야 하는 것은 `test`뿐입니다.
+모두 `.precedent/config.json`에 있습니다. 꼭 적어야 하는 것은 `test`뿐입니다.
 
 | 칸 | 처음 값 | 뜻 |
 |---|---|---|
@@ -136,7 +148,7 @@ flowchart TD
 
 ### 언어
 
-`harness init`은 영어로, `harness init --language ko`는 한국어로 준비합니다. 나중에 설정의 `language`를 바꿔도 됩니다.
+`precedent init`은 영어로, `precedent init --language ko`는 한국어로 준비합니다. 나중에 설정의 `language`를 바꿔도 됩니다.
 
 한 위키에 두 언어로 쓴 문서가 함께 있어도 똑같이 읽으므로 옛 문서를 번역하지 않아도 됩니다. 설정에 `language`가 없으면 1.2 전에 만든 것으로 보고 한국어로 씁니다.
 
@@ -151,7 +163,7 @@ flowchart TD
 
 | 경로 | 하는 일 |
 |---|---|
-| `harness.mjs` | 명령과 훅. 다른 패키지가 필요 없다 |
+| `precedent.mjs` | 명령과 훅. 다른 패키지가 필요 없다 |
 | `messages.mjs` | 훅 메시지. 영어와 한국어 |
 | `hooks/hooks.json` | 훅이 도는 때 |
 | `session-start.md` | 대화를 시작할 때 AI에게 주는 안내 |

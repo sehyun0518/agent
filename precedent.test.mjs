@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { ENGLISH, matchesScope, parseDoc } from './harness.mjs'
+import { ENGLISH, matchesScope, parseDoc } from './precedent.mjs'
 import { MESSAGES } from './messages.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const BIN = join(HERE, 'bin', 'harness')
+const BIN = join(HERE, 'bin', 'precedent')
 const HOOKS = JSON.parse(readFileSync(join(HERE, 'hooks', 'hooks.json'), 'utf8')).hooks
 const init = (root, ...args) => spawnSync(BIN, ['init', ...args], { cwd: root, encoding: 'utf8' })
 function runHook(root, event, input, plugin = HERE) {
@@ -39,7 +39,7 @@ function repo(config = {}, folder = '') {
   put('docs/adr/README.md', '# 덧셈 목록\n')
   const ready = init(root)
   assert.equal(ready.status, 0, ready.stderr)
-  put('.harness/config.json', JSON.stringify({ test: ['node src/add.test.mjs'], ...config }))
+  put('.precedent/config.json', JSON.stringify({ test: ['node src/add.test.mjs'], ...config }))
   git('add', '-A')
   git('commit', '-qm', 'init')
   const run = (...args) => {
@@ -130,7 +130,7 @@ test('처음 준비하면 영어이고, 고르면 한국어이고, 언어 칸이
   const make = (...args) => {
     const root = mkdtempSync(join(tmpdir(), 'nh-'))
     execFileSync('git', ['init', '-q'], { cwd: root })
-    return { root, ...init(root, ...args), config: () => JSON.parse(readFileSync(join(root, '.harness/config.json'), 'utf8')) }
+    return { root, ...init(root, ...args), config: () => JSON.parse(readFileSync(join(root, '.precedent/config.json'), 'utf8')) }
   }
   const session = (root) => runHook(root, 'SessionStart', { source: 'startup' }).hookSpecificOutput.additionalContext
   const guide = readFileSync(join(HERE, 'english.md'), 'utf8')
@@ -146,7 +146,7 @@ test('처음 준비하면 영어이고, 고르면 한국어이고, 언어 칸이
   const wrong = make('--language', 'fr')
   assert.notEqual(wrong.status, 0)
   assert.match(wrong.stderr, /en[\s\S]*ko/)
-  assert.ok(!existsSync(join(wrong.root, '.harness')))
+  assert.ok(!existsSync(join(wrong.root, '.precedent')))
   repo({ language: 'fr' }).refused(/language/, 'wiki-check')
 })
 
@@ -179,11 +179,11 @@ test('영어 저장소에서는 훅이 영어로 말한다', () => {
   r.put('src/add.mjs', FIXED)
   said(r.stop(), /not finished[\s\S]*tests have not passed[\s\S]*no review[\s\S]*not marked done/)
   said(r.stop({ cwd: tmpdir() }), /Run the commands in/)
-  r.put('.harness/config.json', '{"language": "en", "test": "x"}')
+  r.put('.precedent/config.json', '{"language": "en", "test": "x"}')
   said(r.stop(), /could not check[\s\S]*test must be a list/)
-  r.put('.harness/config.json', '{"language": "en",')
+  r.put('.precedent/config.json', '{"language": "en",')
   assert.match(r.edit('src/add.mjs'), /JSON is broken/)
-  r.put('.harness/config.json', '{"language": "fr"}')
+  r.put('.precedent/config.json', '{"language": "fr"}')
   said(r.edit('src/add.mjs'), /language must be en or ko/)
 })
 
@@ -253,15 +253,15 @@ test('단계마다 제품 코드를 막고, 승인받으면 연다', () => {
 
 test('문서 · 테스트 · 저장소 밖은 막지 않는다', () => {
   const r = repo()
-  for (const path of ['docs/wiki/new.md', 'README.md', 'src/add.test.mjs', 'src/new/__tests__/x.mjs', '.harness/config.json', '../밖.mjs']) assert.equal(r.edit(path), 'allow', path)
+  for (const path of ['docs/wiki/new.md', 'README.md', 'src/add.test.mjs', 'src/new/__tests__/x.mjs', '.precedent/config.json', '../밖.mjs']) assert.equal(r.edit(path), 'allow', path)
   assert.notEqual(r.edit('src/new/deep/x.mjs'), 'allow')
 })
 
 test('설정이 깨지면 막고 까닭을 말한다', () => {
   const r = repo()
-  r.put('.harness/config.json', '{')
+  r.put('.precedent/config.json', '{')
   assert.match(r.edit('src/add.mjs'), /확인하지 못했다/)
-  assert.equal(r.edit('.harness/config.json'), 'allow')
+  assert.equal(r.edit('.precedent/config.json'), 'allow')
 })
 
 test('동작이 바뀌지 않는 일은 적은 파일만, 그 답이 끝날 때까지 연다', () => {
@@ -372,9 +372,9 @@ test('낡은 문서 기준은 끄거나 바꿀 수 있고 잘못 적으면 알�
 test('승인 뒤에 검토자가 찾아도 작업 기록은 그대로다', () => {
   const r = repo()
   approved(r)
-  const before = r.read('.harness/state/task.json')
+  const before = r.read('.precedent/state/task.json')
   r.must('search', '정수')
-  assert.equal(r.read('.harness/state/task.json'), before)
+  assert.equal(r.read('.precedent/state/task.json'), before)
 })
 
 test('부딪히면 멈추고, 결정을 바꾸면 문서가 바뀌어야 끝난다', () => {
@@ -552,12 +552,12 @@ async function during(r, work) {
   let text = ''
   for (const out of [child.stdout, child.stderr]) out.on('data', (d) => (text += d))
   const closed = new Promise((done) => child.on('close', done))
-  for (let i = 0; i < 100 && !existsSync(join(r.root, '.harness/state/on')); i++) await new Promise((done) => setTimeout(done, 50))
+  for (let i = 0; i < 100 && !existsSync(join(r.root, '.precedent/state/on')); i++) await new Promise((done) => setTimeout(done, 50))
   work()
-  r.put('.harness/state/go', '')
+  r.put('.precedent/state/go', '')
   return { ok: (await closed) === 0, text }
 }
-const waits = (exit) => ({ test: [`touch .harness/state/on; for i in $(seq 100); do [ -e .harness/state/go ] && break; sleep 0.05; done; echo 결과; exit ${exit}`] })
+const waits = (exit) => ({ test: [`touch .precedent/state/on; for i in $(seq 100); do [ -e .precedent/state/go ] && break; sleep 0.05; done; echo 결과; exit ${exit}`] })
 
 test('테스트가 도는 동안 적은 것을 지우지 않는다', async () => {
   for (const exit of [0, 1]) {
@@ -568,7 +568,7 @@ test('테스트가 도는 동안 적은 것을 지우지 않는다', async () =>
       r.must('pause', '답을 기다린다')
     })
     assert.equal(ran.ok, exit === 0)
-    const task = JSON.parse(r.read('.harness/state/task.json'))
+    const task = JSON.parse(r.read('.precedent/state/task.json'))
     assert.equal(task.paused.why, '답을 기다린다')
     assert.ok(task.wiki.read.includes('docs/wiki/record.md'))
     assert.equal(Boolean(task.green), exit === 0)
@@ -585,8 +585,8 @@ test('테스트가 도는 동안 닫은 작업을 되살리지 않고, 새 작�
     })
     assert.equal(ran.ok, exit === 0)
     assert.match(ran.text, /결과[\s\S]*작업이 닫혀/)
-    if (exit === 0) assert.ok(!existsSync(join(r.root, '.harness/state/task.json')))
-    else assert.equal(JSON.parse(r.read('.harness/state/task.json')).title, '다른 일')
+    if (exit === 0) assert.ok(!existsSync(join(r.root, '.precedent/state/task.json')))
+    else assert.equal(JSON.parse(r.read('.precedent/state/task.json')).title, '다른 일')
   }
 })
 
@@ -646,7 +646,7 @@ test('저장소 안에 든 다른 저장소는 바깥 규칙을 따르고, 거�
   assert.equal(spawnSync(BIN, ['search', '덧셈'], { cwd: inner }).status, 0)
 })
 
-test('끝낼 때와 시작할 때 작업 위치에 하네스가 없으면 처음 켠 폴더를 본다', () => {
+test('끝낼 때와 시작할 때 작업 위치에 설정이 없으면 처음 켠 폴더를 본다', () => {
   const r = repo()
   approved(r)
   r.put('src/add.mjs', FIXED)
@@ -672,19 +672,19 @@ test('끝낼 때 작업 위치와 처음 켠 폴더의 저장소를 모두 본�
 })
 
 const BROKEN = [
-  ['.harness/config.json', '{', /config\.json.*JSON/],
-  ['.harness/config.json', '[]', /config\.json.*\{ \}/],
-  ['.harness/config.json', '{"test":"npm test"}', /config\.json의 test는 목록이어야 한다.*\["npm test"\]/],
-  ['.harness/config.json', '{"test":null}', /test는 목록/],
-  ['.harness/config.json', '{"test":[null]}', /test에는 명령/],
-  ['.harness/config.json', '{"notCode":"docs/"}', /notCode는 목록/],
-  ['.harness/config.json', '{"wiki":"docs/wiki"}', /wiki는 \{ \}/],
-  ['.harness/config.json', '{"wiki":{"old":"docs/adr"}}', /wiki\.old는 목록/],
-  ['.harness/config.json', '{"wiki":{"ignore":[1]}}', /wiki\.ignore는 목록/],
-  ['.harness/config.json', '{"wiki":{"dir":1}}', /wiki\.dir/],
-  ['.harness/config.json', '{"wiki":{"agentReadKB":"30"}}', /agentReadKB/],
-  ['.harness/state/task.json', '{', /task\.json.*JSON/],
-  ['.harness/state/task.json', '{}', /task\.json/],
+  ['.precedent/config.json', '{', /config\.json.*JSON/],
+  ['.precedent/config.json', '[]', /config\.json.*\{ \}/],
+  ['.precedent/config.json', '{"test":"npm test"}', /config\.json의 test는 목록이어야 한다.*\["npm test"\]/],
+  ['.precedent/config.json', '{"test":null}', /test는 목록/],
+  ['.precedent/config.json', '{"test":[null]}', /test에는 명령/],
+  ['.precedent/config.json', '{"notCode":"docs/"}', /notCode는 목록/],
+  ['.precedent/config.json', '{"wiki":"docs/wiki"}', /wiki는 \{ \}/],
+  ['.precedent/config.json', '{"wiki":{"old":"docs/adr"}}', /wiki\.old는 목록/],
+  ['.precedent/config.json', '{"wiki":{"ignore":[1]}}', /wiki\.ignore는 목록/],
+  ['.precedent/config.json', '{"wiki":{"dir":1}}', /wiki\.dir/],
+  ['.precedent/config.json', '{"wiki":{"agentReadKB":"30"}}', /agentReadKB/],
+  ['.precedent/state/task.json', '{', /task\.json.*JSON/],
+  ['.precedent/state/task.json', '{}', /task\.json/],
 ]
 
 test('설정이나 작업 기록이 깨지면 끝낼 때 한 번 멈추고 어디가 잘못됐는지 알린다', () => {
@@ -713,7 +713,7 @@ test('시작한 커밋이 없어지면 기록을 옮기고 새로 시작하라�
   const r = repo()
   approved(r)
   r.put('src/add.mjs', FIXED)
-  r.put('.harness/state/task.json', JSON.stringify({ ...JSON.parse(r.read('.harness/state/task.json')), base: '1'.repeat(40) }))
+  r.put('.precedent/state/task.json', JSON.stringify({ ...JSON.parse(r.read('.precedent/state/task.json')), base: '1'.repeat(40) }))
   assert.match(r.stop(), /시작한 커밋[\s\S]*옮/)
   assert.match(r.session(), /일하는 법[\s\S]*시작한 커밋/)
   assert.match(r.run('cancel', '그만').text, /시작한 커밋/)
@@ -721,7 +721,7 @@ test('시작한 커밋이 없어지면 기록을 옮기고 새로 시작하라�
 
 test('열린 작업이 없으면 설정이 깨져도 끝낼 때 막지 않는다', () => {
   const r = repo()
-  r.put('.harness/config.json', '{')
+  r.put('.precedent/config.json', '{')
   assert.equal(r.stop(), 'allow')
 })
 
@@ -799,14 +799,38 @@ test('준비는 저장소에 설정 · 위키 폴더 · 무시 규칙만 만들�
   mkdirSync(join(root, '.claude'))
   writeFileSync(join(root, '.claude/settings.json'), '{"mine":true}')
   assert.equal(init(root).status, 0)
-  assert.deepEqual(readdirSync(root).sort(), ['.claude', '.git', '.gitignore', '.harness', 'docs'])
-  assert.deepEqual(readdirSync(join(root, '.harness')), ['config.json'])
+  assert.deepEqual(readdirSync(root).sort(), ['.claude', '.git', '.gitignore', '.precedent', 'docs'])
+  assert.deepEqual(readdirSync(join(root, '.precedent')), ['config.json'])
   assert.ok(existsSync(join(root, 'docs/wiki')))
-  writeFileSync(join(root, '.harness/config.json'), '{"test":["true"]}')
+  writeFileSync(join(root, '.precedent/config.json'), '{"test":["true"]}')
   assert.equal(init(root).status, 0)
-  assert.equal(readFileSync(join(root, '.harness/config.json'), 'utf8'), '{"test":["true"]}')
-  assert.equal(readFileSync(join(root, '.gitignore'), 'utf8'), '.harness/state/\n')
+  assert.equal(readFileSync(join(root, '.precedent/config.json'), 'utf8'), '{"test":["true"]}')
+  assert.equal(readFileSync(join(root, '.gitignore'), 'utf8'), '.precedent/state/\n')
   assert.equal(readFileSync(join(root, '.claude/settings.json'), 'utf8'), '{"mine":true}')
+})
+
+test('이름을 바꾸기 전에 준비한 저장소는 옛 폴더를 그대로 쓴다', () => {
+  const r = repo()
+  renameSync(join(r.root, '.precedent'), join(r.root, '.harness'))
+  r.put('.gitignore', '.harness/state/\n')
+  r.git('add', '-A')
+  r.git('commit', '-qm', '옛 이름')
+  assert.equal(init(r.root).status, 0)
+  assert.equal(r.read('.gitignore'), '.harness/state/\n')
+  assert.match(r.edit('src/add.mjs'), /열린 작업이 없다/)
+  assert.equal(r.edit('.harness/config.json'), 'allow')
+  built(r)
+  r.put('.harness/config.json', `${r.read('.harness/config.json')}\n`)
+  r.put('docs/wiki/fix-add.md', design({ status: '끝남' }))
+  assert.match(r.must('finish'), /\.harness\/state\/done/)
+  assert.ok(!existsSync(join(r.root, '.precedent')))
+  assert.equal(r.git('status', '--porcelain', '--', '.harness'), ' M .harness/config.json\n')
+  r.put('.gitignore', '')
+  init(r.root)
+  assert.equal(r.read('.gitignore'), '.harness/state/\n')
+  r.put('.precedent/config.json', '{"test":["true"]}')
+  r.put('.harness/config.json', '{')
+  assert.match(r.edit('src/add.mjs'), /열린 작업이 없다/)
 })
 
 test('준비하지 않은 저장소에서는 훅이 아무것도 하지 않는다', () => {
@@ -819,17 +843,17 @@ test('준비하지 않은 저장소에서는 훅이 아무것도 하지 않는�
 
 test('플러그인 폴더 이름에 빈칸이 있어도 훅과 명령이 돈다', () => {
   const plugin = join(mkdtempSync(join(tmpdir(), 'nh-')), 'my plugin')
-  for (const path of ['bin', 'harness.mjs', 'messages.mjs', 'english.md', 'session-start.md']) cpSync(join(HERE, path), join(plugin, path), { recursive: true })
+  for (const path of ['bin', 'precedent.mjs', 'messages.mjs', 'english.md', 'session-start.md']) cpSync(join(HERE, path), join(plugin, path), { recursive: true })
   const r = repo()
   assert.match(runHook(r.root, 'SessionStart', { source: 'startup' }, plugin).hookSpecificOutput.additionalContext, /일하는 법/)
-  assert.equal(spawnSync(join(plugin, 'bin/harness'), ['search', '덧셈'], { cwd: r.root }).status, 0)
+  assert.equal(spawnSync(join(plugin, 'bin/precedent'), ['search', '덧셈'], { cwd: r.root }).status, 0)
 })
 
 test('안내가 가리키는 스킬과 에이전트와 명령이 모두 있다', () => {
   const skills = readdirSync(join(HERE, 'skills'))
   const agents = readdirSync(join(HERE, 'agents')).map((f) => f.replace('.md', ''))
-  const texts = [join(HERE, 'session-start.md'), join(HERE, 'harness.mjs'), ...skills.map((s) => join(HERE, 'skills', s, 'SKILL.md')), ...agents.map((a) => join(HERE, 'agents', `${a}.md`))].map((p) => readFileSync(p, 'utf8'))
-  const names = new Set(texts.flatMap((t) => [...t.matchAll(/harness:([a-z-]+)/g)].map((m) => m[1])))
+  const texts = [join(HERE, 'session-start.md'), join(HERE, 'precedent.mjs'), ...skills.map((s) => join(HERE, 'skills', s, 'SKILL.md')), ...agents.map((a) => join(HERE, 'agents', `${a}.md`))].map((p) => readFileSync(p, 'utf8'))
+  const names = new Set(texts.flatMap((t) => [...t.matchAll(/precedent:([a-z-]+)/g)].map((m) => m[1])))
   assert.deepEqual([...names].sort(), [...skills, ...agents].sort())
-  for (const t of texts) assert.doesNotMatch(t, /\.harness\/(harness\.mjs|flow\.md)|\.claude\/skills/)
+  for (const t of texts) assert.doesNotMatch(t, /\.precedent\/(precedent\.mjs|flow\.md)|\.claude\/skills/)
 })

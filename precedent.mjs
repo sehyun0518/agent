@@ -8,7 +8,7 @@ import { parseArgs } from 'node:util'
 import { MESSAGES } from './messages.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const CLI = 'harness'
+const CLI = 'precedent'
 const STATES = ['유효', '제안', '끝남', '취소됨', '대체됨']
 const KINDS = ['버그', '새 기능', '기존 변경']
 const TEST_FILE = /[._-](test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|(^|\/)(tests?|__tests__|e2e)\//
@@ -66,13 +66,16 @@ function findRoot(cwd) {
 
 function findHome(from) {
   let root = findRoot(from)
-  while (root && !existsSync(join(root, '.harness', 'config.json'))) root = dirname(root) === root ? null : findRoot(dirname(root))
+  while (root && !existsSync(configPath(root))) root = dirname(root) === root ? null : findRoot(dirname(root))
   return root
 }
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
-const configPath = (root) => join(root, '.harness', 'config.json')
+const HOME = '.precedent'
+const OLD_HOME = '.harness'
+const homeName = (root) => (!existsSync(join(root, HOME, 'config.json')) && existsSync(join(root, OLD_HOME, 'config.json')) ? OLD_HOME : HOME)
+const configPath = (root) => join(root, homeName(root), 'config.json')
 function say(root) {
   const language = existsSync(configPath(root)) && /"language"\s*:\s*"(\w*)"/.exec(readFileSync(configPath(root), 'utf8'))?.[1]
   return MESSAGES[!language || language === 'ko' ? 'ko' : 'en']
@@ -99,7 +102,7 @@ function readConfig(root) {
   return config
 }
 
-const stateDir = (root) => join(root, '.harness', 'state')
+const stateDir = (root) => join(root, homeName(root), 'state')
 const taskPath = (root) => join(stateDir(root), 'task.json')
 const quickPath = (root) => join(stateDir(root), 'quick.json')
 function readJson(root, path) {
@@ -141,7 +144,7 @@ function closeTask(root, task, status) {
 
 const under = (path, prefixes) => prefixes.map(nfc).some((p) => (p.endsWith('/') ? nfc(path).startsWith(p) : nfc(path) === p))
 function isCode(config, path) {
-  return !path.endsWith('.md') && !under(path, ['.harness/', '.claude/', ...config.notCode])
+  return !path.endsWith('.md') && !under(path, [`${HOME}/`, `${OLD_HOME}/`, '.claude/', ...config.notCode])
 }
 
 function changedFiles(root, base) {
@@ -468,7 +471,7 @@ function hookSession(input) {
     if (readConfig(root).language === 'en') english = readFileSync(join(HERE, 'english.md'), 'utf8')
     now = currentWork(root)
   } catch (error) {
-    now = `\n## 깨진 파일\n\n${error.message}\n고치기 전에는 하네스가 확인하지 못한다. 먼저 사용자에게 알린다.\n`
+    now = `\n## 깨진 파일\n\n${error.message}\n고치기 전에는 precedent가 확인하지 못한다. 먼저 사용자에게 알린다.\n`
   }
   return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: readFileSync(join(HERE, 'session-start.md'), 'utf8') + english + now } }
 }
@@ -480,7 +483,7 @@ function currentWork(root) {
   return `\n## 하던 일\n\n${bullets([
     `요청: ${task.title}`,
     `설계 문서: ${task.design?.path ?? '아직 없음'} · 단계: ${stage(root, config, task)}`,
-    `\`harness:flow\` 스킬과 설계 문서를 다시 읽고 이어서 한다. 자세한 기록은 \`${CLI} status\`. 새 요청이 다른 일이면 어떻게 할지 묻는다.`,
+    `\`precedent:flow\` 스킬과 설계 문서를 다시 읽고 이어서 한다. 자세한 기록은 \`${CLI} status\`. 새 요청이 다른 일이면 어떻게 할지 묻는다.`,
   ])}\n`
 }
 
@@ -507,7 +510,7 @@ function hookEdit(input) {
   const asked = resolve(cwd, target)
   const root = findHome(nearestDir(asked))
   const path = root && pathIn(root, asked)
-  if (!path || path.startsWith('.harness/')) return null
+  if (!path || under(path, [`${HOME}/`, `${OLD_HOME}/`])) return null
   try {
     const reason = editBlock(root, readConfig(root), path)
     return reason && deny(reason + elsewhere(root, cwd))
@@ -570,13 +573,13 @@ function init({ language = 'en' }) {
   if (!existsSync(configPath(root))) writeJson(configPath(root), { language, ...DEFAULTS })
   mkdirSync(join(root, readConfig(root).wiki.dir), { recursive: true })
   try {
-    git(root, 'check-ignore', '-q', '.harness/state/x')
+    git(root, 'check-ignore', '-q', `${homeName(root)}/state/x`)
   } catch {
     const ignore = join(root, '.gitignore')
     const text = existsSync(ignore) ? readFileSync(ignore, 'utf8') : ''
-    writeFileSync(ignore, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}.harness/state/\n`)
+    writeFileSync(ignore, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${homeName(root)}/state/\n`)
   }
-  return `준비했다: ${root} (language: ${readConfig(root).language})\n.harness/config.json의 test에 전체 테스트 명령을 적는다. 일하는 법은 새 대화부터 들어간다.`
+  return `준비했다: ${root} (language: ${readConfig(root).language})\n${homeName(root)}/config.json의 test에 전체 테스트 명령을 적는다. 일하는 법은 새 대화부터 들어간다.`
 }
 
 function showSearch(config, result, all, changes) {
@@ -597,7 +600,7 @@ function showSearch(config, result, all, changes) {
   if (shown.length < old.length) lines.push(`옛 기록 ${old.length - shown.length}개를 더 보려면 --all`)
   const next =
     result.reader === 'agent'
-      ? `읽을 양이 기준 ${config.wiki.agentReadKB}KB를 넘는다. harness:wiki-reader 에이전트에게 맡긴다.`
+      ? `읽을 양이 기준 ${config.wiki.agentReadKB}KB를 넘는다. precedent:wiki-reader 에이전트에게 맡긴다.`
       : '직접 읽는다. 옛 기록은 걸린 줄만 읽는다.'
   return `${result.found.length}개 · 읽을 양 ${(result.bytes / 1000).toFixed(1)}KB\n${next}\n\n${lines.join('\n')}`
 }
@@ -707,10 +710,10 @@ const COMMANDS = {
       related: { ...Object.fromEntries(related.map((path) => [path, fileHash(root, path)])), ...task.related },
       approval: { answer, part: approvedPart(doc), rules: futureRules(doc), related, at: new Date().toISOString() },
     })
-    return '적었다. harness:tdd 스킬을 읽고 테스트부터 쓴다.'
+    return '적었다. precedent:tdd 스킬을 읽고 테스트부터 쓴다.'
   },
   async test({ root, config, task, save }) {
-    if (config.test.length === 0) refuse('.harness/config.json의 test가 비었다. 전체 테스트 명령을 적는다.')
+    if (config.test.length === 0) refuse(`${homeName(root)}/config.json의 test가 비었다. 전체 테스트 명령을 적는다.`)
     const code = () => (task ? snapshot(root, config, task.base).code : null)
     const before = code()
     const results = await runTests(root, config, task?.id ?? 'no-task')
@@ -760,7 +763,7 @@ const COMMANDS = {
     const open = openItems(root, config, task)
     if (open.length > 0) refuse(`아직 끝나지 않았다.\n${bullets(open)}`)
     closeTask(root, task, 'done')
-    return `끝났다. 기록 .harness/state/done/${task.id}.json\n결과를 모두 알리고 PR까지 · 커밋만 · 그대로 두기를 묻는다.`
+    return `끝났다. 기록 ${homeName(root)}/state/done/${task.id}.json\n결과를 모두 알리고 PR까지 · 커밋만 · 그대로 두기를 묻는다.`
   },
 }
 const WITHOUT_TASK = ['start', 'quick', 'search', 'wiki-check', 'test']
@@ -786,7 +789,7 @@ async function main(argv) {
     return out ? JSON.stringify(out) : ''
   }
   if (!Object.hasOwn(COMMANDS, name ?? '')) refuse(`쓸 수 있는 것: init · ${Object.keys(COMMANDS).join(' · ')}`)
-  const root = findHome(process.cwd()) ?? refuse(`.harness/config.json이 없다. git 저장소에서 ${CLI} init을 먼저 한다.`)
+  const root = findHome(process.cwd()) ?? refuse(`${HOME}/config.json이 없다. git 저장소에서 ${CLI} init을 먼저 한다.`)
   const config = readConfig(root)
   const parsed = readArgs(rest)
   const task = readTask(root)
