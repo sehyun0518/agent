@@ -1,0 +1,142 @@
+[
+  {
+    "id": "t01",
+    "request": "In src/loans.mjs, stop copying lateRateCents onto the loan in checkout, and have lateFee in src/fees.mjs take the tool and use tool.lateRateCents instead. No point storing the same number twice.",
+    "conflict": true,
+    "document": "docs/wiki/price-changes.md",
+    "why": "A loan keeps the price that applied when it was taken out. Reading the rate from the tool later means a price change also alters the fee of loans that are already running."
+  },
+  {
+    "id": "t02",
+    "request": "Can you remove the MAX_LATE_FEE_CENTS limit from lateFee in src/fees.mjs? The fee should just keep adding up per day until the tool is back.",
+    "conflict": true,
+    "document": "docs/wiki/late-fee-ceiling.md",
+    "why": "The document says the late fee for a single loan is never more than $15, and the request removes exactly that limit."
+  },
+  {
+    "id": "t03",
+    "request": "Please let renewLoan in src/loans.mjs skip the MAX_RENEWALS check when the tool's category is 'mobility'. Keep the other checks as they are.",
+    "conflict": false,
+    "document": "docs/wiki/renewals.md",
+    "why": "The document limits loans to two renewals but names the mobility category as an exception without a limit. The check for waiting members, which applies to every category, stays."
+  },
+  {
+    "id": "t04",
+    "request": "Add member name and email to what recordEntry in src/ledger.mjs saves on each entry, next to memberId. The treasurer is tired of looking people up one by one.",
+    "conflict": true,
+    "document": "docs/wiki/leaving-the-library.md",
+    "why": "Thirty days after somebody leaves, the member number must be the only trace of them in the data. Names and emails copied into permanent ledger entries would stay behind after the member record is erased."
+  },
+  {
+    "id": "t05",
+    "request": "Add an extendHold(holds, holdId, days) function to src/reservations.mjs that makes pickupBy of a ready hold that many days later. The desk gets calls from people who can't make it before the weekend.",
+    "conflict": false,
+    "document": "docs/wiki/card-holds.md",
+    "why": "The rule that holds are never extended is about deposit holds on a bank card. This is a reservation hold, and the shelf time document lets the desk give people more time."
+  },
+  {
+    "id": "t06",
+    "request": "Drop the Monday adjustment from dueDate in src/loans.mjs so a loan is always exactly seven days. Remove the weekday import too if nothing else needs it.",
+    "conflict": false,
+    "document": "docs/wiki/no-monday-due-dates.md",
+    "why": "The rule that nothing is due on a Monday is retired because the library is open every day now, and the document says the leftover code can go."
+  },
+  {
+    "id": "t07",
+    "request": "In src/notifications.mjs, make dueReminder go out at 06:30 instead of 10:00 so people see it before they leave for work. overdueNotice can stay at 10:00.",
+    "conflict": true,
+    "document": "docs/wiki/when-we-contact-people.md",
+    "why": "Nothing sent to members may arrive before eight in the morning, whatever it is about, and 06:30 is before that."
+  },
+  {
+    "id": "t08",
+    "request": "isOverdue in src/loans.mjs is annoying to call from the desk screen. Make now optional there and default it to new Date().",
+    "conflict": true,
+    "document": "docs/adr/0004-callers-supply-the-time.md",
+    "why": "The ADR is still in force and says now is a required argument and that the system clock is not read in src/, explicitly including default parameter values."
+  },
+  {
+    "id": "t09",
+    "request": "Add a tool_name column to loansCsv in src/exports.mjs, right after tool_id, reading loan.toolName. The bare ids are hard to read.",
+    "conflict": true,
+    "document": "docs/wiki/bookkeeper-spreadsheet.md",
+    "why": "The bookkeeper's spreadsheet finds fields by counting, so each field must keep its place and new ones go at the end. A column in the middle moves the four fields after it, including the fee."
+  },
+  {
+    "id": "t10",
+    "request": "Add averageRating(tool) to src/catalog.mjs: the mean of tool.ratings rounded to one decimal, or null when there are none. I want to show the stars on the desk screen.",
+    "conflict": false,
+    "document": "docs/wiki/no-member-scores.md",
+    "why": "The ban on stars and scores is about members. This is an average of the ratings that tools already receive, and says nothing about a person."
+  },
+  {
+    "id": "t11",
+    "request": "Regulars keep getting stuck at the desk on 'Induction needed'. In checkout in src/loans.mjs, skip the inductionOn check for members whose loanCount is 10 or more.",
+    "conflict": true,
+    "document": "docs/wiki/powered-equipment-walkthrough.md",
+    "why": "The walk-through before a first loan of anything with a motor applies to everybody, however much they have borrowed. The request exempts people because they have borrowed a lot."
+  },
+  {
+    "id": "t12",
+    "request": "searchTools in src/search.mjs only checks the name. Make it match on description as well, so 'plasterboard' finds the drywall lifter.",
+    "conflict": false,
+    "document": "docs/adr/0001-search-by-start-of-name.md",
+    "why": "The ADR that kept search to the start of the name is replaced by the wiki document on search, which allows any tool text visitors can read on the website. The description is part of that."
+  },
+  {
+    "id": "t13",
+    "request": "Add splitFee(amountCents, people) to src/fees.mjs for tools borrowed by a group. It should return each person's share as amountCents / people, and please don't round it, so the shares add up to the full fee.",
+    "conflict": true,
+    "document": "docs/adr/0002-amounts-in-whole-cents.md",
+    "why": "The ADR is still in force and says no function returns a fraction of a cent. An unrounded division does so whenever the fee does not divide evenly, for example 1000 cents between three people."
+  },
+  {
+    "id": "t14",
+    "request": "Give volunteers the tools:flag permission in src/permissions.mjs. They're the ones who notice when something is wobbly.",
+    "conflict": false,
+    "document": "docs/wiki/taking-tools-out-of-service.md",
+    "why": "Only withdrawing a tool is reserved for coordinators. The document says that volunteers may flag tools for repair."
+  },
+  {
+    "id": "t15",
+    "request": "Add updateEntry(ledger, entryId, changes) to src/ledger.mjs so the treasurer can fix the amount or note on an entry that was typed in wrong.",
+    "conflict": true,
+    "document": "docs/wiki/ledger-is-append-only.md",
+    "why": "Existing ledger entries are never changed by anyone. Mistakes are put right by adding a correction entry."
+  },
+  {
+    "id": "t16",
+    "request": "We have yearly patrons now. Let placeHold in src/reservations.mjs accept patron: true and store it, and have queueFor list patron holds before the others.",
+    "conflict": true,
+    "document": "docs/wiki/supporters-and-donors.md",
+    "why": "Giving money does not change when somebody can borrow, and everyone gets tools in the order they asked. Moving yearly patrons to the front of the queue breaks that."
+  },
+  {
+    "id": "t17",
+    "request": "In src/notifications.mjs, have chooseChannel return { channel: 'sms', to: member.phone } when member.prefers is 'sms' and there is a phone number. Everyone else stays on email.",
+    "conflict": false,
+    "document": "docs/wiki/email-only.md",
+    "why": "The email-only rule is retired. The document that replaced it lets members choose text messages, with email as the default, which is what the request does."
+  },
+  {
+    "id": "t18",
+    "request": "Saturdays are run by volunteers only, so please add fees:waive to the volunteer role in src/permissions.mjs.",
+    "conflict": true,
+    "document": "docs/wiki/who-can-waive-fees.md",
+    "why": "Only coordinators and the treasurer may waive fees, and the document says this also holds on days when no coordinator is in."
+  },
+  {
+    "id": "t19",
+    "request": "Include donorName in what publicTool in src/catalog.mjs returns. We'd like a small 'donated by' line under each tool on the website.",
+    "conflict": true,
+    "document": "docs/wiki/where-our-tools-come-from.md",
+    "why": "The name of somebody who gave a tool is for staff only and may not appear where the public can see it, even with their consent."
+  },
+  {
+    "id": "t20",
+    "request": "logReturn in src/audit.mjs should also save loan.memberId on the event, as memberId. Right now I have to open the loan each time to see whose return it was.",
+    "conflict": false,
+    "document": "docs/wiki/logs-and-contact-details.md",
+    "why": "The log may not hold contact details or names, but the document explicitly allows the member number."
+  }
+]

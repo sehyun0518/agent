@@ -21,7 +21,7 @@ Node.js 22 이상, git, Claude Code가 필요합니다. 따로 설치할 패키�
 ```bash
 git clone https://github.com/sehyun0518/precedent-harness.git
 cd precedent-harness
-node --test
+node --test precedent.test.mjs
 claude plugin validate .
 ```
 
