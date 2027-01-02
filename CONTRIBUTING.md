@@ -7,7 +7,7 @@ Thank you for helping. Issues and pull requests are welcome in English or Korean
 ## Where help is most useful
 
 - **Real problems.** Tell us where the agent broke a decision, skipped a step, or asked too much. These reports shape the project more than feature ideas do.
-- **English support.** The skills, command output and wiki field names are Korean. Please open an issue before you start, because the commands also read the Korean field names.
+- **English support.** The skills, hook messages and command output are Korean. Tell us where Korean text got in your way. Please open an issue before you translate anything, so we can agree on the approach.
 - **Docs.** Point out anything you had to read twice.
 
 ## Report a problem
