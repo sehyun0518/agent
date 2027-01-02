@@ -152,6 +152,7 @@ flowchart TD
 | 경로 | 하는 일 |
 |---|---|
 | `harness.mjs` | 명령과 훅. 다른 패키지가 필요 없다 |
+| `messages.mjs` | 훅 메시지. 영어와 한국어 |
 | `hooks/hooks.json` | 훅이 도는 때 |
 | `session-start.md` | 대화를 시작할 때 AI에게 주는 안내 |
 | `english.md` | 언어가 영어일 때 AI에게 더 주는 안내 |

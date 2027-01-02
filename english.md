@@ -1,7 +1,7 @@
 
 ## Language: English
 
-This repository uses English. The instructions, skills and command output are written in Korean. Follow them, but never show Korean names to the user.
+This repository uses English. The instructions, skills and most command output are written in Korean. Follow them, but never show Korean names to the user.
 
 - Answer in the language the user writes in.
 - Write wiki documents in English and use the names below. Older documents may use the Korean names. Both are read the same way, so do not rewrite them just to translate.

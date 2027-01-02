@@ -18,7 +18,7 @@ A [Claude Code](https://code.claude.com/docs) plugin for two problems:
 harness keeps your decisions in a small Markdown wiki inside your repository. The agent has to check that wiki, get your approval on a short design, and pass the full test suite. Hooks stop it when it skips a step.
 
 > [!NOTE]
-> **You work in English, but the agent's own instructions are in Korean.** Your wiki and the agent's answers are in English by default. The skills, hook messages and command output are still Korean, so you may see some Korean when a hook stops the agent. To use Korean instead, see [Language](#language).
+> **You work in English, but the agent's own instructions are in Korean.** Your wiki, the agent's answers and the hook messages are in English by default. The skills and most command output are still Korean, so you may see some Korean if you look at what the agent reads. To use Korean instead, see [Language](#language).
 
 ## See it in action
 
@@ -157,6 +157,7 @@ Documents in either language work in the same wiki, so you never have to transla
 | Path | Purpose |
 |---|---|
 | `harness.mjs` | The commands and hooks, with no dependencies |
+| `messages.mjs` | Hook messages in English and Korean |
 | `hooks/hooks.json` | When each hook runs |
 | `session-start.md` | The rules given to the agent at the start |
 | `english.md` | What the agent also gets when the language is English |
